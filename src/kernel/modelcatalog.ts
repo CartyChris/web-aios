@@ -14,6 +14,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useSettings } from "./settings";
 import { getProvider } from "@/lib/providers";
+import { localModelFetch } from "./bridge";
 import {
   mergeModelLists, normaliseEntries, parseOpenAIModels,
   type ModelEntry, type RefreshRecord, type ListSource,
@@ -32,9 +33,11 @@ interface ModelCatalogState {
 
 /** Local providers answer on the user's own machine, so only the browser can
  *  reach them. Nothing running there is a normal state, not an error. */
-async function listLocal(baseUrl: string): Promise<ModelEntry[]> {
+async function listLocal(baseUrl: string, providerId = ""): Promise<ModelEntry[]> {
   try {
-    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/models`, { signal: AbortSignal.timeout(4000) });
+    // Through the paired bridge when the provider is on its stock local address.
+    const f = localModelFetch(providerId, baseUrl) ?? ((u: string, i: RequestInit) => fetch(u, i));
+    const res = await f(`${baseUrl.replace(/\/+$/, "")}/models`, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) return [];
     return parseOpenAIModels(await res.json());
   } catch {
@@ -61,7 +64,7 @@ export const useModelCatalog = create<ModelCatalogState>()(
         let reason: string | undefined;
 
         if (provider.local) {
-          live = base ? await listLocal(base) : [];
+          live = base ? await listLocal(base, providerId) : [];
           if (live.length) source = "live";
           else reason = `nothing answered at ${base || "(no base URL)"} — is ${provider.name.replace(/ \(local\)$/, "")} running?`;
         } else {

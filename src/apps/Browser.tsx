@@ -15,6 +15,8 @@ import { cn } from "@/lib/cn";
 import { mediaEmbedFor } from "@/lib/media-embed";
 import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
+import { bridgeFetch, useBridge } from "@/kernel/bridge";
+import { computerSrcdoc, textSrcdoc, readComputerNav } from "@/lib/computer-page";
 import {
   type BrowserMode, type BrowserView, type TabsState, type BrowserTab, type Bookmark, type Visit, type HostMemory,
   initialTabs, newTab, openTab, closeTab, switchTab, moveTab, patchTab, pushEntry, stepTab, applyShimReport,
@@ -50,13 +52,14 @@ type View = BrowserView;
 interface CloudState { id: string; liveUrl: string; startedAt: number; timeoutMs: number }
 interface ReaderPage { title: string; text: string; url: string }
 
-const MODES: Mode[] = ["auto", "frame", "web", "reader", "cloud"];
+const MODES: Mode[] = ["auto", "frame", "web", "reader", "cloud", "computer"];
 const MODE_HINT: Record<Mode, string> = {
   auto: "Frame when the site allows it, otherwise Web",
   frame: "Plain iframe (many sites refuse)",
   web: "Rewriting proxy: free, no key, sandboxed",
   reader: "Text only, through the OS proxy",
   cloud: "Remote Chromium: any site, uses your Steel credits",
+  computer: "Fetched by your own computer through the bridge: any public page, no CORS, no proxy server",
 };
 const CLOUD_PROVIDER = "steel";
 const CLOUD_SIGNUP = "https://app.steel.dev/settings/api-keys";
@@ -151,6 +154,9 @@ export default function Browser({ args }: AppProps) {
   const [reloads, setReloads] = useState<Record<string, number>>({});
   const [autoNotes, setAutoNotes] = useState<Record<string, string>>({});
   const [readers, setReaders] = useState<Record<string, ReaderPage>>({});
+  /** Computer mode: each tab's page as fetched by the person's computer. */
+  const [computerPages, setComputerPages] = useState<Record<string, { doc: string; url: string }>>({});
+  const bridgeOnline = useBridge((s) => s.status === "online");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sid] = useState(newSid);
@@ -165,6 +171,7 @@ export default function Browser({ args }: AppProps) {
   const [pending, setPending] = useState<{ tabId: string; url: string } | null>(null);
   /** Each web-mode tab's iframe, so a postMessage is attributed by its source window. */
   const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const computerFrames = useRef(new Map<string, HTMLIFrameElement>());
   const cloudRef = useRef<{ id: string; key: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -239,14 +246,40 @@ export default function Browser({ args }: AppProps) {
     catch (e) { setError(e instanceof Error ? `Could not release the session: ${e.message}` : "Could not release the session."); }
   }, [cloudCall]);
 
+  const loadComputer = useCallback(async (tabId: string, target: string) => {
+    if (!useBridge.getState().token) { setError("Computer mode fetches pages with your own computer: connect it in the Bridge app first."); return; }
+    setBusy("Fetching through your computer...");
+    try {
+      const r = await bridgeFetch("/proxy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: target }) });
+      const finalUrl = r.headers.get("x-final-url") || target;
+      const type = r.headers.get("content-type") || "";
+      if (!r.ok && /json/.test(type)) { const j = (await r.json()) as { error?: string }; throw new Error(j.error ?? `${r.status}`); }
+      const body = await r.text();
+      const doc = /html|xml/i.test(type) || /^\s*</.test(body) ? computerSrcdoc(body, finalUrl) : textSrcdoc(body, finalUrl);
+      setComputerPages((p) => ({ ...p, [tabId]: { doc, url: finalUrl } }));
+      const title = /<title[^>]*>([^<]{1,300})<\/title>/i.exec(body)?.[1]?.trim() ?? "";
+      if (title) useBrowserData.getState().retitle(target, title);
+      updateTab(tabId, (t) => {
+        const e = currentEntry(t);
+        if (!e || e.url !== target) return t;
+        const entries = t.entries.slice();
+        entries[t.index] = { ...e, title: title || e.title, url: finalUrl };
+        return { ...t, entries };
+      });
+    } catch (e) {
+      setError(`Your computer could not fetch it: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setBusy(null); }
+  }, [updateTab]);
+
   /** Show `target` in `view` for tab `tabId` without touching its history stack. */
   const show = useCallback(async (tabId: string, target: string, v: View) => {
     setError(null);
     if (v !== "reader") setReaders((r) => { if (!(tabId in r)) return r; const { [tabId]: _gone, ...rest } = r; void _gone; return rest; });
     if (v === "reader") await loadReader(tabId, target);
     if (v === "cloud") await cloudGo(target);
+    if (v === "computer") await loadComputer(tabId, target);
     setReloads((n) => ({ ...n, [tabId]: (n[tabId] ?? 0) + 1 }));
-  }, [loadReader, cloudGo]);
+  }, [loadReader, cloudGo, loadComputer]);
 
   const go = useCallback(async (tabId: string, raw: string, forceMode?: Mode) => {
     const target = normalizeAddress(raw, template);
@@ -369,6 +402,20 @@ export default function Browser({ args }: AppProps) {
       const owner = tabId;
       setTabs((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === owner ? applyShimReport(t, reported, title) : t)) }));
       if (title) useBrowserData.getState().retitle(reported, title);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  // Computer mode: a link clicked in the page asks for the next page by message, and it
+  // is fetched through the computer too. Attributed by source window, as above.
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      const url = readComputerNav(ev.data);
+      if (!url) return;
+      let tabId: string | null = null;
+      for (const [id, el] of computerFrames.current) if (el.contentWindow && ev.source === el.contentWindow) { tabId = id; break; }
+      if (tabId) setPending({ tabId, url });
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -523,7 +570,7 @@ export default function Browser({ args }: AppProps) {
             <button
               key={m}
               onClick={() => switchView(m)}
-              title={MODE_HINT[m]}
+              title={m === "computer" && !bridgeOnline ? "Connect your computer in the Bridge app first: pages are then fetched by it, with no CORS" : MODE_HINT[m]}
               aria-pressed={tab.mode === m}
               className={cn("os-btn !py-1 text-[11px]", tab.mode === m && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
             >
@@ -666,9 +713,26 @@ export default function Browser({ args }: AppProps) {
         {/* Frame and web tabs stay mounted while hidden, so switching tabs does not reload them. */}
         {tabsState.tabs.map((t) => {
           const e = currentEntry(t);
-          if (!e || (e.view !== "frame" && e.view !== "web")) return null;
+          if (!e || (e.view !== "frame" && e.view !== "web" && e.view !== "computer")) return null;
           const hidden = t.id !== tab.id;
           const n = reloads[t.id] ?? 0;
+          if (e.view === "computer") {
+            const page = computerPages[t.id];
+            if (!page) return null;
+            // srcdoc with no allow-same-origin: an opaque origin that cannot read this OS's storage.
+            return (
+              <iframe
+                key={`c${t.id}${n}`}
+                ref={(el) => { if (el) computerFrames.current.set(t.id, el); else computerFrames.current.delete(t.id); }}
+                srcDoc={page.doc}
+                className={cn("absolute inset-0 h-full w-full border-0 bg-white", hidden && "invisible")}
+                sandbox="allow-scripts allow-forms allow-popups"
+                referrerPolicy="no-referrer"
+                title={e.title || "Page fetched by your computer"}
+                data-computer-frame
+              />
+            );
+          }
           if (e.view === "frame") {
             return (
               <iframe

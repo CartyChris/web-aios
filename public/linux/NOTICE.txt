@@ -1,0 +1,15 @@
+Linux in Web-AIOS: what these files are, and where their sources are
+
+unkernel.wasm (copied from the npm package "unkernel" 0.3.0-261211-8c60aa6 at build time)
+  The Linux kernel (7.3) compiled to WebAssembly by the unkernel project, with BusyBox
+  and unkernel's tools in its initramfs.
+  License: GPL-2.0 (kernel, BusyBox, unkernel's kernel patches); the unkernel SDK is MIT.
+  Source: https://github.com/pithings/unkernel (and THIRD-PARTY.md in the package)
+
+alpine.erofs (from the unkernel v0.3.0-261211-8c60aa6 release, unmodified)
+  Alpine Linux 3.24.4 (aarch64) root filesystem.
+  SHA-256 562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc
+  Its packages keep their own licenses. Sources: https://gitlab.alpinelinux.org/alpine/aports
+  and https://github.com/pithings/unkernel (image build).
+
+Web-AIOS distributes these unmodified. Source for each component is at the addresses above.

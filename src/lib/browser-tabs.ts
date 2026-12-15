@@ -7,7 +7,8 @@
 
    No DOM, no clock, no randomness: ids and timestamps are passed in. */
 
-export type BrowserView = "frame" | "web" | "reader" | "cloud";
+/** "computer": fetched by the person's own computer through the bridge (lib/computer-page.ts). */
+export type BrowserView = "frame" | "web" | "reader" | "cloud" | "computer";
 export type BrowserMode = "auto" | BrowserView;
 
 export interface TabEntry {

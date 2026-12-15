@@ -13,6 +13,7 @@ import { LAYOUTS } from "@/lib/zones";
 import { describeScene } from "@/lib/scenes";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
+import { turnOnLinux, turnOffLinux } from "@/kernel/linux";
 
 interface Command {
   id: string;
@@ -80,6 +81,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     for (const pos of ["bottom", "left", "right", "top", "hidden"] as const) {
       out.push({ id: `dock:${pos}`, label: `Dock position: ${pos}`, group: "Appearance", icon: "layout", run: () => settings.set("dockPosition", pos) });
     }
+
+    // Linux in this tab, and the person's own computer through the bridge.
+    out.push(
+      { id: "linux:on", label: "Turn on Linux", hint: "a real Linux kernel in this tab", group: "System", icon: "linux", run: () => { void turnOnLinux(); bus.emit("app:open", { appId: "linux" }); } },
+      { id: "linux:off", label: "Turn off Linux", group: "System", icon: "power", run: () => void turnOffLinux() },
+      { id: "bridge:connect", label: "Connect my computer (Bridge)", hint: "terminals, local models, no CORS", group: "System", icon: "bridge", run: () => bus.emit("app:open", { appId: "bridge" }) },
+      ...[["claude", "Claude Code"], ["codex", "Codex"], ["kimi", "Kimi Code"], ["gemini", "Gemini CLI"], ["shell", "a shell on my computer"]].map(([id, name]) => ({
+        id: `console:${id}`, label: `Start ${name}`, hint: "Agent Console, on your computer", group: "Agents", icon: "terminal",
+        run: () => bus.emit("app:open", { appId: "console", args: { start: id } }),
+      })),
+    );
 
     out.push(
       ...LAYOUTS.map((l) => ({

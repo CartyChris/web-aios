@@ -8,6 +8,7 @@ import { bus } from "@/kernel/bus";
 import { getProvider, estimateCost, estimateTokens } from "./providers";
 import { streamChat, messageText, ToolCallAccumulator, type ChatMessage, type ToolCall, type ToolSpec } from "./ai-transport";
 import { promptOnDevice } from "./ondevice";
+import { localModelFetch } from "@/kernel/bridge";
 
 export interface AskOptions {
   messages: ChatMessage[];
@@ -199,6 +200,8 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
   } else if (provider.local) {
     for await (const chunk of streamChat({
       dialect: provider.dialect, baseUrl, apiKey, model, messages,
+      // Ollama / LM Studio through the paired bridge, past their CORS allowlist.
+      fetchImpl: localModelFetch(providerId, baseUrl),
       temperature: opts.temperature ?? s.ai.temperature,
       maxTokens: opts.maxTokens ?? s.ai.maxTokens,
       web: opts.web ?? s.ai.webAccess,

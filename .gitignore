@@ -19,3 +19,6 @@ tsconfig.tsbuildinfo
 # Rust build output. public/deflate.wasm is the committed artifact, so a clone
 # needs no Rust toolchain to build or deploy.
 wasm/**/target
+
+# Copied from node_modules/unkernel at dev and build time (scripts/copy-linux-assets.mjs).
+public/linux/unkernel.wasm

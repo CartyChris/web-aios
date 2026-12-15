@@ -36,6 +36,7 @@ import { installRewind } from "@/kernel/rewind";
 import { installWebMcp } from "./webmcp";
 import { chordMatches } from "@/lib/keyhelp";
 import { installViewportFit } from "@/kernel/viewport";
+import { installBridgePairing } from "@/kernel/bridge";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 
@@ -68,6 +69,7 @@ export function Desktop() {
   // harness all have the same way in. See lib/aios-api.ts for why this exists.
   useEffect(() => {
     installViewportFit();
+    installBridgePairing();
     installAiosApi();
     installTriggers();
     // The span ring is the OS's, not Observatory's. A trace lost by closing a

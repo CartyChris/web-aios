@@ -15,6 +15,7 @@ import { ModelPicker } from "./ModelPicker";
 import { AiosChat } from "./AiosChat";
 import { useJobs, isActive } from "@/kernel/jobs";
 import { JobRow, NotificationRow, Spinner } from "./LiveToasts";
+import { useLinux } from "@/kernel/linux";
 
 export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPalette: () => void }) {
   const wm = useWM();
@@ -26,6 +27,7 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
   const [online, setOnline] = useState(true);
   const jobs = useJobs((s) => s.jobs);
   const clearFinished = useJobs((s) => s.clearFinished);
+  const linuxOn = useLinux((s) => s.status === "on");
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -132,6 +134,12 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
         </button>
       )}
       {picker && <ModelPicker onClose={() => setPicker(false)} />}
+
+      {linuxOn && (
+        <button className="os-chip inline-flex hover:!border-[var(--accent)]" onClick={() => bus.emit("app:open", { appId: "linux" })} title="Linux is running in this tab" aria-label="Linux is running. Open it" data-topbar-linux>
+          <Icon name="linux" size={12} /><span className="hidden sm:inline">Linux</span>
+        </button>
+      )}
 
       {has("net") && (
         // On a phone-width bar only "offline" is worth the room (globals.css).
