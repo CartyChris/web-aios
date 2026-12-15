@@ -373,6 +373,16 @@ const lineAt = (src, index) => src.slice(0, index).split("\n").length;
   notes.push(`${scanned} source files checked for raw control bytes`);
 }
 
+/* ── The bridge daemon and its generated copy agree ──────────────────────────
+   The app shows and the tests run src/lib/bridge-daemon-source.ts; people download
+   public/web-aios-bridge.mjs. Editing one without regenerating would ship two daemons. */
+{
+  const { generated } = await import("./gen-bridge.mjs");
+  const cur = existsSync(join(SRC, "lib/bridge-daemon-source.ts")) ? read(join(SRC, "lib/bridge-daemon-source.ts")) : "";
+  if (cur !== generated) problems.push("src/lib/bridge-daemon-source.ts is stale: run node scripts/gen-bridge.mjs");
+  else notes.push("bridge daemon and its generated copy agree");
+}
+
 /* ── Report ──────────────────────────────────────────────────────────────── */
 for (const n of notes) console.error(`  · ${n}`);
 if (problems.length) {

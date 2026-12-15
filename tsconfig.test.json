@@ -135,6 +135,7 @@
     "src/lib/customize.ts",
     "src/lib/petlife.ts",
     "src/lib/aios-resume.ts",
-    "src/lib/backup.ts"
+    "src/lib/backup.ts",
+    "src/lib/bridge-daemon-source.ts"
   ]
 }
