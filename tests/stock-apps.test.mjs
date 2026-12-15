@@ -35,7 +35,7 @@ test("calendar: a file written here reads back the same, and foreign ones are re
   const text = C.writeIcs(list, "20260101T000000Z");
   assert.ok(text.split("\r\n").every((l) => Buffer.byteLength(l) <= 75));
   const back = C.readIcs(text);
-  assert.deepEqual(back.events, list.map(({ id: _i, color: _c, ...e }) => ({ ...e, notes: e.notes })));
+  assert.deepEqual(back.events, list.map((e) => { const x = { ...e, notes: e.notes }; delete x.id; delete x.color; return x; }));
   const f = C.readIcs("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20260306T140000Z\nSUMMARY:Z\nRRULE:FREQ=MONTHLY;BYDAY=2TU\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:no date\nEND:VEVENT\nEND:VCALENDAR");
   assert.equal(new Date(f.events[0].start).getHours(), 9); assert.equal(f.simplified, 1); assert.equal(f.skipped, 1);
 });
