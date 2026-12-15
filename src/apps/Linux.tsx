@@ -44,7 +44,7 @@ export default function Linux({ args }: AppProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-linux={L.status}>
-      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-2 py-1.5 text-[12px]">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-2 py-1.5 text-[12px]">
         <button
           className="os-btn !py-1 text-[12px]"
           data-variant={on ? undefined : "primary"}

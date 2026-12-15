@@ -7,6 +7,7 @@ import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
 import { DOMAINS, RESOURCES, searchResources, type Resource, type ResourceDomain } from "@/lib/resources";
 import { Empty } from "./_ui";
+import { useViewport } from "@/lib/useViewport";
 
 /* Resources: the best free places to learn, build and look things up, by domain
    (lib/resources.ts holds the list and the rules for what gets in). Each opens in
@@ -18,18 +19,20 @@ export default function Resources({}: AppProps) {
   const list = useMemo(() => searchResources(q, domain), [q, domain]);
   const counts = useMemo(() => Object.fromEntries(DOMAINS.map((d) => [d.id, RESOURCES.filter((r) => r.domain === d.id).length])), []);
 
+  // On a phone the domains are a scrolling row above the list.
+  const narrow = useViewport().isPhone;
   const open = (r: Resource) => bus.emit("app:open", { appId: "browser", args: { url: r.url } });
   const ask = (r: Resource) => bus.emit("aios-chat:ask", { prompt: `How can I get the most out of ${r.name} (${r.url})? Give me three concrete things to try first.`, context: { label: r.name, text: `${r.name}: ${r.blurb} ${r.url}` } });
 
   return (
-    <div className="flex h-full min-h-0" data-resources>
-      <nav className="w-48 shrink-0 overflow-y-auto border-r border-[var(--border)] p-1.5" aria-label="Domains">
+    <div className={cn("flex h-full min-h-0", narrow && "flex-col")} data-resources>
+      <nav className={cn("shrink-0 p-1.5", narrow ? "flex gap-1 overflow-x-auto border-b border-[var(--border)]" : "w-48 overflow-y-auto border-r border-[var(--border)]")} aria-label="Domains">
         {[{ id: "all" as const, name: "Everything", icon: "grid" }, ...DOMAINS].map((d) => (
           <button
             key={d.id}
             onClick={() => setDomain(d.id)}
             aria-pressed={domain === d.id}
-            className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--hover)]", domain === d.id && "bg-[var(--hover)] font-medium")}
+            className={cn("flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--hover)]", narrow ? "shrink-0 whitespace-nowrap" : "w-full", domain === d.id && "bg-[var(--hover)] font-medium")}
           >
             <Icon name={d.icon} size={14} />
             <span className="flex-1 truncate">{d.name}</span>

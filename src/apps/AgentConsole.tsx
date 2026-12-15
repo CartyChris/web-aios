@@ -10,6 +10,7 @@ import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
 import { Empty, ErrorNote } from "./_ui";
 import { TermView, bridgePtyBackend } from "./_term";
+import { useViewport } from "@/lib/useViewport";
 
 /* ────────────────────────────────────────────────────────────────────────────
    Agent Console: Claude Code, Codex, Kimi Code, Gemini CLI and the person's own
@@ -60,6 +61,8 @@ export default function AgentConsole({ args }: AppProps) {
   const [agentArgs, setAgentArgs] = useState("");
   const online = b.status === "online";
   const found = new Set(b.info?.agents?.map((a) => a.id) ?? []);
+  // On a phone the launcher is a row above the terminal, so the terminal gets the width.
+  const narrow = useViewport().isPhone;
 
   const refresh = useCallback(async () => {
     try {
@@ -123,8 +126,17 @@ export default function AgentConsole({ args }: AppProps) {
 
   const activeSession = sessions.find((s) => s.id === active);
   return (
-    <div className="flex h-full min-h-0" data-agent-console>
-      <aside className="flex w-56 shrink-0 flex-col border-r border-[var(--border)]">
+    <div className={cn("flex h-full min-h-0", narrow && "flex-col")} data-agent-console>
+      {narrow && (
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border)] p-1.5" data-console-strip>
+          <button className="os-btn shrink-0 !py-1 text-[11.5px]" onClick={() => void start("shell")} disabled={starting !== null}><Icon name="terminal" size={12} /> Shell</button>
+          {KNOWN.filter((a) => found.has(a.id)).map((a) => (
+            <button key={a.id} className="os-btn shrink-0 !py-1 text-[11.5px]" onClick={() => void start(a.id)} disabled={starting !== null} data-start={a.id}>{a.name}</button>
+          ))}
+          <button className="os-btn shrink-0 !py-1 text-[11.5px]" onClick={() => bus.emit("app:open", { appId: "linux", args: { autostart: true } })}><Icon name="linux" size={12} /> Linux</button>
+        </div>
+      )}
+      <aside className={cn("flex w-56 shrink-0 flex-col border-r border-[var(--border)]", narrow && "hidden")}>
         <div className="space-y-1.5 border-b border-[var(--border)] p-2">
           <label className="os-label block" htmlFor="console-cwd">Working folder</label>
           <input id="console-cwd" className="os-input !py-1 font-[family-name:var(--font-mono)] text-[11px]" placeholder={b.info?.root ?? "~/web-aios-workspace"} value={prefs.cwd} onChange={(e) => prefs.set({ cwd: e.target.value })} spellCheck={false} title="Where new terminals start, e.g. ~/code/my-project" />
