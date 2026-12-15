@@ -5,6 +5,7 @@ import { useWM } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { preloadApp } from "@/kernel/registry";
 import { bus } from "@/kernel/bus";
+import { RingLayer } from "./RingLayer";
 import { notePress, farewell, hop, celebrate } from "./motion";
 
 /** Watches the window list and animates what changed, so every route to it (mouse, keys,
@@ -39,5 +40,5 @@ export function MotionLayer() {
       if (window.cancelIdleCallback) window.cancelIdleCallback(ric); else clearTimeout(ric);
     };
   }, []);
-  return null;
+  return <RingLayer />;
 }

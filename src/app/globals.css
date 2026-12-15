@@ -415,3 +415,20 @@ input, textarea, select, button { font: inherit; color: inherit; }
 .words-pop { animation: words-pop 110ms ease; }
 .words-shake { animation: words-shake 320ms ease; }
 .words-won { animation: words-won 460ms 1050ms ease; }
+
+/* ── Clock, weather and beats ─────────────────────────────────────────────── */
+@keyframes ring-in { from { transform: translateY(-30px) scale(.95); opacity: 0; } }
+@keyframes ring-bell { 0%, 60%, 100% { transform: none; } 10%, 30%, 50% { transform: rotate(16deg); } 20%, 40% { transform: rotate(-16deg); } }
+.ring-card { animation: ring-in 260ms cubic-bezier(.2, 1.3, .4, 1); }
+.ring-bell { display: inline-block; transform-origin: 50% 10%; animation: ring-bell 1.6s infinite; }
+@keyframes calendar-editor { from { transform: translateY(10px) scale(.98); opacity: 0; } }
+.calendar-editor { animation: calendar-editor 150ms ease-out; }
+@keyframes weather-sun { to { transform: rotate(360deg); } }
+@keyframes weather-fall { from { transform: translateY(-5px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(9px); opacity: 0; } }
+@keyframes weather-flash { 0%, 88%, 94% { opacity: 1; } 91%, 97% { opacity: .15; } }
+.weather-sun { animation: weather-sun 40s linear infinite; }
+.weather-fall { animation: weather-fall 1.3s linear infinite; }
+.weather-flash { animation: weather-flash 4s infinite; }
+.weather-in { animation: calendar-editor 220ms ease-out; }
+.beats-step { transition: transform 90ms, filter 90ms; }
+.beats-step[data-now] { filter: brightness(1.55); transform: scale(1.08); }
