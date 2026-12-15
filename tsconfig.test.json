@@ -155,6 +155,7 @@
     "src/lib/weather.ts",
     "src/lib/paint.ts",
     "src/lib/beats.ts",
-    "src/lib/framed.ts"
+    "src/lib/framed.ts",
+    "src/lib/gguf.ts"
   ]
 }

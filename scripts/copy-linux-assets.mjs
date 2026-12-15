@@ -16,3 +16,16 @@ if (!existsSync(dest) || statSync(dest).size !== statSync(src).size) {
   copyFileSync(src, dest);
   console.error(`copied ${src} -> public/linux/unkernel.wasm`);
 }
+
+/* The llama.cpp WebAssembly engine behind "Your own model file (GGUF)": the main build and
+   the "compat" build iPhone Safari needs. Served from /wllama/, fetched only when a GGUF model
+   is imported or used. Not in git (the files are 11 and 18 MB). */
+for (const [pkg, from, to] of [
+  ["@wllama/wllama", "esm/wasm/wllama.wasm", "public/wllama/main/wllama.wasm"],
+  ["@wllama/wllama-compat", "wasm/wllama.wasm", "public/wllama/compat/wllama.wasm"],
+]) {
+  const file = ROOT + "node_modules/" + pkg + "/" + from;
+  if (!existsSync(file)) { console.error(`${pkg} is not installed; GGUF models will not be available`); continue; }
+  mkdirSync(ROOT + to.replace(/\/[^/]+$/, ""), { recursive: true });
+  if (!existsSync(ROOT + to) || statSync(ROOT + to).size !== statSync(file).size) { copyFileSync(file, ROOT + to); console.error(`copied ${pkg} -> ${to}`); }
+}

@@ -36,6 +36,15 @@ self.addEventListener("fetch", (event) => {
   // Never serve a stale model response or a stale proxied page.
   if (url.pathname.startsWith("/api/")) return;
 
+  // The 28 MB model engine never changes between builds: serve it from cache, fetch once.
+  if (url.pathname.startsWith("/wllama/")) {
+    event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(ASSETS).then((c) => c.put(request, copy)); }
+      return res;
+    })));
+    return;
+  }
+
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)

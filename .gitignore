@@ -22,3 +22,6 @@ wasm/**/target
 
 # Copied from node_modules/unkernel at dev and build time (scripts/copy-linux-assets.mjs).
 public/linux/unkernel.wasm
+
+# llama.cpp WebAssembly builds, copied from node_modules at dev and build time (scripts/copy-linux-assets.mjs).
+public/wllama/

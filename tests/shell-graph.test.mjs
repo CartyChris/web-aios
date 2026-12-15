@@ -80,11 +80,11 @@ test("startup does not statically import any app (apps load when opened)", () =>
 /* Linux (unkernel: the SDK plus a 13 MB kernel) and the terminal emulator (xterm.js) load
    when Linux is turned on or a terminal opens, never with the shell. The walk above only
    follows local files, so the package specifiers are checked in every module it reached. */
-test("startup does not statically import unkernel or xterm.js", () => {
+test("startup does not statically import unkernel, xterm.js or the GGUF engine (wllama)", () => {
   const offenders = [];
   for (const f of graph.keys()) {
     for (const m of readFileSync(f, "utf8").matchAll(IMPORT)) {
-      if (/^(unkernel|@xterm\/)/.test(m[2])) offenders.push(`${chain(f)} imports ${m[2]}`);
+      if (/^(unkernel|@xterm\/|@wllama\/)/.test(m[2])) offenders.push(`${chain(f)} imports ${m[2]}`);
     }
   }
   assert.deepEqual(offenders, []);

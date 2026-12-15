@@ -5,6 +5,7 @@ import { useSettings, DEFAULT_KEYBINDS } from "@/kernel/settings";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { ModelRefreshButton, ModelRefreshStatus } from "@/shell/ModelRefresh";
 import { OnDeviceSetup } from "@/shell/OnDeviceSetup";
+import { GgufSetup } from "@/shell/GgufSetup";
 import { useVFS } from "@/kernel/vfs";
 import { useWM } from "@/kernel/wm";
 import { PROVIDERS, getProvider } from "@/lib/providers";
@@ -247,6 +248,7 @@ export default function Settings({ args }: AppProps) {
               <datalist id="settings-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
             </Field>
             <OnDeviceSetup />
+            <GgufSetup />
             {loadingModels && <div className="mt-1"><Spinner label="Querying provider…" /></div>}
 
             <div className="mt-4">
@@ -389,6 +391,8 @@ export default function Settings({ args }: AppProps) {
                   // Snapshots and framed apps' files are in databases, not in localStorage.
                   const dbs = (await indexedDB.databases?.().catch(() => [])) ?? [];
                   for (const d of dbs) if (d.name?.startsWith("webaios")) indexedDB.deleteDatabase(d.name);
+                  // Model files the user imported (GGUF) live in the browser's private file storage.
+                  await (await navigator.storage?.getDirectory?.().catch(() => undefined))?.removeEntry("cache", { recursive: true }).catch(() => {});
                   location.reload();
                 }}
               >

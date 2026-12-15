@@ -76,6 +76,18 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - **Remember** iCloud offloads root files too (package.json, next.config.ts, .git/index).
   Rehydrate the whole repo, not just src/, before tools run.
 
+## Your own model file (GGUF), added 2026-12-15
+
+- **Don't** put `accept=".gguf"` on the file input. iOS greys out files whose type it does not know.
+  Check the first four bytes (`GGUF`) instead (`readGgufHeader`).
+- **Don't** import `@wllama/wllama` statically. It loads only when a model is imported or used
+  (`src/kernel/gguf-engine.ts`); the startup-graph test enforces it. The two wasm builds (11 and 18 MB)
+  are copied to `public/wllama/` at build time and are not in git; the service worker serves them cache-first.
+- **Remember** the page is not cross-origin isolated, so the engine runs on one thread. Keep advice to
+  small Q4 models (about 1 GB on a phone: `memoryAdvice`); WebAssembly memory is 4 GB at most.
+- **Remember** "Erase all local data" must also remove the OPFS `cache` folder, where the model files live.
+- **Never** download or run a model to test this (standing rule). The code path with a real model is not verified.
+
 ## Verifying anything
 
 - **Do** give every stage a check that can fail, and prove each new test fails against the old

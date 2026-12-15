@@ -242,6 +242,7 @@ npm run lint                       # must be 0 errors AND 0 warnings
 
 | Subsystem | Where | § |
 |---|---|---|
+| **Your own model file (GGUF)** on phone or computer: import a .gguf, it is copied to private storage (OPFS) and run in the page by llama.cpp in WebAssembly (wllama; compat build for iPhone Safari). Single thread (the page is not cross-origin isolated). NOT verified with a real model | `src/lib/gguf.ts`, `src/kernel/gguf-engine.ts`, `src/shell/GgufSetup.tsx`, `scripts/copy-linux-assets.mjs`, `public/sw.js` | 26 |
 | **Chris's HTML apps**, framed with their own storage; AI Studio apps get it too | `src/lib/framed.ts`, `src/kernel/frames.ts`, `scripts/port-html.py`, `public/ported/` | 25 |
 | **Operator:** agents see and use the whole desktop, also over MCP through bridge 2.1 | `src/lib/operator*.ts`, `src/kernel/operator*.ts` | 25 |
 | **Games and stock apps:** 11 new, rules in pure tested modules; alarms ring with the window closed | `src/lib/`, `src/apps/`, `src/kernel/alarms.ts` | 25 |

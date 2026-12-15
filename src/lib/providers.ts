@@ -154,6 +154,18 @@ export const PROVIDERS: ProviderDef[] = [
     docs: "https://developer.chrome.com/docs/ai/prompt-api",
   },
   {
+    // A GGUF model file the user picked from their own storage (phone or computer),
+    // run in the page by llama.cpp compiled to WebAssembly. kernel/gguf-engine.ts;
+    // the model id is the imported file's name.
+    id: "gguf",
+    name: "Your own model file (GGUF, on-device)",
+    dialect: "openai",
+    baseUrl: "",
+    models: [],
+    local: true,
+    docs: "https://github.com/ggml-org/llama.cpp/blob/master/docs/gguf.md",
+  },
+  {
     // A local AI CLI (Claude Code or Codex) through the Bridge companion
     // daemon (lib/bridge-cli.ts). The "key" is the Bridge pairing token; the
     // "model" names the CLI, optionally with its own model: "claude:sonnet".

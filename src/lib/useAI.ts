@@ -8,6 +8,7 @@ import { bus } from "@/kernel/bus";
 import { getProvider, estimateCost, estimateTokens } from "./providers";
 import { streamChat, messageText, ToolCallAccumulator, type ChatMessage, type ToolCall, type ToolSpec } from "./ai-transport";
 import { promptOnDevice } from "./ondevice";
+import { promptGguf } from "@/kernel/gguf-engine";
 import { localModelFetch } from "@/kernel/bridge";
 
 export interface AskOptions {
@@ -194,6 +195,12 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
   } else if (providerId === "browser") {
     // The on-device model. Usage is estimated below from text length; it costs nothing.
     for await (const delta of promptOnDevice(system ?? "", messages, opts.signal)) {
+      text += delta;
+      opts.onDelta?.(delta, text);
+    }
+  } else if (providerId === "gguf") {
+    // The user's own GGUF file, run in this page. Costs nothing; usage is estimated below.
+    for await (const delta of promptGguf(model, system ?? "", messages, { signal: opts.signal, temperature: opts.temperature ?? s.ai.temperature, maxTokens: opts.maxTokens ?? s.ai.maxTokens })) {
       text += delta;
       opts.onDelta?.(delta, text);
     }

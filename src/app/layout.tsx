@@ -37,7 +37,7 @@ export const viewport: Viewport = {
   ],
 };
 
-const BOOT_SCRIPT = `(function(){try{var d=document.documentElement,n=navigator;var sa=n.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;d.dataset.displayMode=sa?'standalone':'browser';var p='solid';try{var st=JSON.parse(localStorage.getItem('webaios.settings.v1')||'{}').state;if(st&&st.statusBar==='translucent')p='translucent';}catch(e){}var m=document.createElement('meta');m.name='apple-mobile-web-app-status-bar-style';m.id='os-status-bar';m.content=p==='translucent'?'black-translucent':'default';document.head.appendChild(m);}catch(e){}})();`;
+const BOOT_SCRIPT = `(function(){try{var d=document.documentElement,n=navigator;var sa=n.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;d.dataset.displayMode=sa?'standalone':'browser';if(n.deviceMemory<=3||n.hardwareConcurrency<=2||(n.connection&&n.connection.saveData))d.dataset.lite='1';var p='solid';try{var st=JSON.parse(localStorage.getItem('webaios.settings.v1')||'{}').state;if(st&&st.statusBar==='translucent')p='translucent';}catch(e){}var m=document.createElement('meta');m.name='apple-mobile-web-app-status-bar-style';m.id='os-status-bar';m.content=p==='translucent'?'black-translucent':'default';document.head.appendChild(m);}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

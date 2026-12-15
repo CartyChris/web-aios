@@ -121,6 +121,12 @@ html, body {
 
 /* Transparency and contrast are accessibility settings too, and the glass
    surface is exactly what they are about. Neither was honoured before. */
+/* A phone with little memory or few cores (older Android, mainly) pays most for the
+   blurred glass: every window and panel re-blurs what is behind it on each frame. Drop the
+   blur there and paint the solid panel colour; motion is untouched. Set before first paint
+   by the script in layout.tsx (deviceMemory <= 3 GB, 2 cores or fewer, or Save-Data). */
+:root[data-lite] .glass { backdrop-filter: none; background: var(--panel-solid); }
+
 @media (prefers-reduced-transparency: reduce) {
   .glass { backdrop-filter: none; background: var(--panel-solid); }
 }
