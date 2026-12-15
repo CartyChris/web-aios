@@ -40,6 +40,7 @@ type Vm = {
   write(d: string | Uint8Array): void;
   resize(c: number, r: number): void;
   stop(o?: { code?: number; reason?: string }): unknown;
+  exec(file: string, args?: readonly string[], opts?: { input?: string }): Promise<{ stdout: string; stderr: string; exitCode: number | null; signal?: string | null }>;
   exited: Promise<unknown>;
 };
 let vm: Vm | null = null;
@@ -143,6 +144,20 @@ export function attachLinux(onData: (b: Uint8Array) => void): () => void {
   return () => { listeners.delete(onData); };
 }
 export function writeLinux(d: string) { vm?.write(d); }
+
+/** Run one shell command in the VM (booting it first if needed) and collect its output.
+ *  Used by AIOS Chat's linux_exec tool: a real sandbox for the assistant, in this tab. */
+export async function execLinux(command: string, timeoutMs = 60_000): Promise<{ stdout: string; stderr: string; exitCode: number | null; timedOut: boolean }> {
+  if (!vm && !(await turnOnLinux())) throw new Error(useLinux.getState().problem ?? "Linux could not start in this browser.");
+  const v = vm;
+  if (!v) throw new Error("Linux is not running.");
+  let timer = 0;
+  const timeout = new Promise<null>((res) => { timer = window.setTimeout(() => res(null), timeoutMs); });
+  const r = await Promise.race([v.exec("sh", ["-c", command]), timeout]);
+  clearTimeout(timer);
+  if (!r) return { stdout: "", stderr: `Still running after ${Math.round(timeoutMs / 1000)} s; it was left running in the Linux window.`, exitCode: null, timedOut: true };
+  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode, timedOut: false };
+}
 export function resizeLinux(cols: number, rows: number) {
   size = { cols, rows };
   try { vm?.resize(cols, rows); } catch { /* not booted yet */ }

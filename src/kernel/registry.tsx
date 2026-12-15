@@ -520,6 +520,18 @@ export const APPS: AppManifest[] = [
     accent: "#facc15",
   },
   {
+    id: "resources",
+    name: "Resources",
+    icon: "layers",
+    category: "productivity",
+    description: "The best free places to learn, build and look things up, across sixteen domains.",
+    component: lazy(() => import("@/apps/Resources")),
+    defaultSize: { w: 960, h: 640 },
+    permissions: ["network"],
+    singleton: true,
+    accent: "#38bdf8",
+  },
+  {
     id: "mediadeck",
     name: "Media Deck",
     icon: "mediadeck",

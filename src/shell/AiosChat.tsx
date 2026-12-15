@@ -240,6 +240,19 @@ export async function execTool(tool: string, args: Record<string, unknown>): Pro
     case "notify":
       bus.emit("notify", { title: str(args.title), body: str(args.body) || undefined, kind: "info" });
       return { text: "Notification shown." };
+    case "linux_exec": {
+      const command = str(args.command).slice(0, 4000);
+      if (!command.trim()) return { text: "No command given." };
+      try {
+        // Loaded on first use: the VM code and the kernel never load with the shell.
+        const { execLinux } = await import("@/kernel/linux");
+        const r = await execLinux(command);
+        const out = [r.stdout && `stdout:\n${clip(r.stdout, 6000)}`, r.stderr && `stderr:\n${clip(r.stderr, 2000)}`].filter(Boolean).join("\n");
+        return { text: `${r.timedOut ? "Timed out." : `Exit code ${r.exitCode}.`}\n${out || "(no output)"}` };
+      } catch (e) {
+        return { text: `Linux could not run it: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
     default:
       return { text: `Unknown tool ${tool}.` };
   }

@@ -46,6 +46,12 @@ export const AGENT_TOOLS: AgentToolSpec[] = [
   { name: "send_email", args: ["to", "subject", "body"], desc: "Prepare an email. It is never sent automatically: the user gets a draft and a link to open in their mail app.", sideEffect: true },
   { name: "set_theme", args: ["themeId"], desc: "Switch the OS theme. Unknown ids return the list of valid ones.", sideEffect: false },
   { name: "notify", args: ["title", "body?"], desc: "Show the user a notification.", sideEffect: false },
+  {
+    name: "linux_exec",
+    args: ["command"],
+    desc: "Run a shell command in the real Linux (Alpine, aarch64) running in this browser tab and get its output: a sandbox for code, data and tools. apk add installs packages when the user's computer is connected. Linux boots on first use.",
+    sideEffect: true,
+  },
 ];
 
 const BY_NAME = new Map(AGENT_TOOLS.map((t) => [t.name, t]));
@@ -274,6 +280,7 @@ export function describeCall(tool: string, args: Record<string, unknown>): strin
     case "create_app": return `Install a new app "${s("name")}"`;
     case "send_email": return `Draft an email to ${s("to")}: "${s("subject")}"`;
     case "close_window": return `Close window ${s("windowId")}`;
+    case "linux_exec": return `Run in the Linux in this tab: ${s("command").slice(0, 160)}`;
     case "create_calendar_event": {
       const n = Array.isArray(args.events) ? args.events.length : 1;
       return n > 1 ? `Create a calendar file with ${n} events` : `Create calendar event "${s("title")}" at ${s("start")}`;

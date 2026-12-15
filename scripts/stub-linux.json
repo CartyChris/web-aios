@@ -1,0 +1,5 @@
+[
+  {"when": "Result of linux_exec", "reply": "{\"final\":\"LINUX-DONE: {{last}}\"}"},
+  {"when": "LINUX-TEST", "reply": "{\"tool\":\"linux_exec\",\"args\":{\"command\":\"echo PRODUCT=$((6*7)); uname -m\"}}"},
+  {"when": ".", "reply": "{\"final\":\"STUB: no rule matched\"}"}
+]
