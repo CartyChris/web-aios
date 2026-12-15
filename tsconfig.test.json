@@ -154,6 +154,7 @@
     "src/lib/calendar.ts",
     "src/lib/weather.ts",
     "src/lib/paint.ts",
-    "src/lib/beats.ts"
+    "src/lib/beats.ts",
+    "src/lib/framed.ts"
   ]
 }

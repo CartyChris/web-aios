@@ -91,11 +91,11 @@ export const useUserApps = create<UserAppState>()(
       // Removing an app takes its history with it. Orphaned version arrays are
       // invisible and each one holds whole documents — that is how a quota
       // fills up with data nothing can reach.
-      remove: (id) => set((s) => {
+      remove: (id) => { void import("./frames").then((m) => m.forgetFrame(id)).catch(() => {}); set((s) => {
         const versions = { ...s.versions };
         delete versions[id];
         return { apps: s.apps.filter((a) => a.id !== id), versions };
-      }),
+      }); },
       get: (id) => get().apps.find((a) => a.id === id),
 
       // Compute first, commit after. A zustand updater must stay pure, so the

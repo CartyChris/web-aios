@@ -1,0 +1,2289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#11131a">
+<title>FrameForge Mobile Video Editor V2.1</title>
+<style>
+  :root {
+    --accent: #8b7cff;
+    --accent-rgb: 139, 124, 255;
+    --bg: #0b0d13;
+    --surface: rgba(22, 25, 35, 0.88);
+    --surface-strong: rgba(28, 32, 44, 0.96);
+    --surface-soft: rgba(255, 255, 255, 0.055);
+    --text: #f7f8fc;
+    --muted: #a8afc2;
+    --border: rgba(255, 255, 255, 0.11);
+    --danger: #ff667c;
+    --success: #62dfac;
+    --warning: #ffc86b;
+    --shadow: 0 24px 70px rgba(0, 0, 0, 0.34);
+    --button-pad-y: 0.78rem;
+    --button-pad-x: 1rem;
+    --button-radius: 16px;
+    --card-radius: 24px;
+    --custom-app-bg: none;
+    font-family: Inter, ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html { min-height: 100%; background: var(--bg); }
+  body {
+    min-height: 100vh;
+    margin: 0;
+    color: var(--text);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+  body::before,
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -2;
+  }
+  body::before {
+    background-image: var(--custom-app-bg);
+    background-size: cover;
+    background-position: center;
+    opacity: 0.38;
+    filter: saturate(1.08) contrast(1.02);
+  }
+  body::after {
+    z-index: -1;
+    background:
+      radial-gradient(circle at 18% 0%, rgba(var(--accent-rgb), 0.24), transparent 36%),
+      linear-gradient(180deg, rgba(6, 8, 13, 0.26), rgba(6, 8, 13, 0.88));
+  }
+
+  body[data-theme="light"] {
+    --bg: #eef1f8;
+    --surface: rgba(255, 255, 255, 0.82);
+    --surface-strong: rgba(255, 255, 255, 0.97);
+    --surface-soft: rgba(26, 32, 46, 0.055);
+    --text: #151824;
+    --muted: #667086;
+    --border: rgba(31, 39, 58, 0.13);
+    --shadow: 0 24px 70px rgba(48, 57, 82, 0.18);
+  }
+  body[data-theme="light"]::after {
+    background:
+      radial-gradient(circle at 18% 0%, rgba(var(--accent-rgb), 0.18), transparent 38%),
+      linear-gradient(180deg, rgba(238, 241, 248, 0.15), rgba(238, 241, 248, 0.82));
+  }
+
+  body[data-scene="stars"]::before {
+    opacity: 0.78;
+    background-image:
+      radial-gradient(circle at 10% 20%, rgba(255,255,255,.92) 0 1px, transparent 1.8px),
+      radial-gradient(circle at 74% 14%, rgba(255,255,255,.72) 0 1.2px, transparent 2px),
+      radial-gradient(circle at 36% 72%, rgba(255,255,255,.65) 0 1px, transparent 1.8px),
+      radial-gradient(circle at 88% 76%, rgba(255,255,255,.75) 0 1.3px, transparent 2px),
+      radial-gradient(circle at 50% 45%, rgba(var(--accent-rgb), .34), transparent 34%),
+      linear-gradient(145deg, #090b18, #14102c 58%, #07111d);
+    background-size: 110px 120px, 160px 150px, 140px 170px, 190px 180px, cover, cover;
+  }
+  body[data-scene="flowers"]::before {
+    opacity: .7;
+    background-image:
+      radial-gradient(circle at 25% 25%, rgba(255,255,255,.48) 0 7px, transparent 8px),
+      radial-gradient(circle at 75% 25%, rgba(255,170,220,.42) 0 7px, transparent 8px),
+      radial-gradient(circle at 25% 75%, rgba(255,216,120,.38) 0 7px, transparent 8px),
+      radial-gradient(circle at 75% 75%, rgba(170,240,210,.36) 0 7px, transparent 8px),
+      linear-gradient(135deg, #24142d, #102d2e);
+    background-size: 86px 86px, 86px 86px, 86px 86px, 86px 86px, cover;
+    background-position: 0 0, 43px 0, 0 43px, 43px 43px, center;
+  }
+  body[data-scene="fire"]::before {
+    opacity: .72;
+    background-image:
+      radial-gradient(ellipse at 50% 110%, #ffd26b 0 12%, #ff744d 32%, transparent 58%),
+      radial-gradient(ellipse at 20% 112%, #ffb347 0 10%, #d63e55 30%, transparent 54%),
+      radial-gradient(ellipse at 80% 115%, #fff0a8 0 8%, #ff4d3d 34%, transparent 56%),
+      linear-gradient(180deg, #130c16 20%, #411424 70%, #8e251d);
+    background-size: 420px 520px, 380px 480px, 360px 500px, cover;
+    background-position: 50% 100%, 0 100%, 100% 100%, center;
+    background-repeat: repeat-x, repeat-x, repeat-x, no-repeat;
+  }
+  body[data-scene="film"]::before {
+    opacity: .62;
+    background-image:
+      repeating-linear-gradient(90deg, transparent 0 28px, rgba(255,255,255,.12) 29px 37px, transparent 38px 66px),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 66px, transparent 66px 132px),
+      linear-gradient(140deg, #12141d, #2a1b2a 54%, #111b25);
+    background-size: auto 20px, auto 100%, cover;
+    background-position: top, center, center;
+    background-repeat: repeat-x, repeat, no-repeat;
+  }
+  body[data-scene="aurora"]::before {
+    opacity: .8;
+    background-image:
+      radial-gradient(ellipse at 15% 10%, rgba(88,255,196,.3), transparent 40%),
+      radial-gradient(ellipse at 85% 22%, rgba(122,110,255,.36), transparent 42%),
+      radial-gradient(ellipse at 50% 100%, rgba(255,90,180,.22), transparent 44%),
+      linear-gradient(150deg, #07151b, #17112d 55%, #111822);
+  }
+
+  button, input, select, textarea { font: inherit; }
+  button, .button-like {
+    min-height: 44px;
+    border: 1px solid var(--border);
+    border-radius: var(--button-radius);
+    padding: var(--button-pad-y) var(--button-pad-x);
+    color: var(--text);
+    background: var(--surface-soft);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform .16s ease, border-color .16s ease, background .16s ease, opacity .16s ease;
+  }
+  button:hover { border-color: rgba(var(--accent-rgb), .56); background: rgba(var(--accent-rgb), .12); }
+  button:active { transform: scale(.975); }
+  button:disabled { opacity: .42; cursor: not-allowed; transform: none; }
+  button.primary {
+    color: white;
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent), #3c50ff 34%));
+    box-shadow: 0 10px 30px rgba(var(--accent-rgb), .24);
+  }
+  button.danger { color: #fff; border-color: rgba(255,102,124,.32); background: rgba(255,102,124,.13); }
+  button.ghost { background: transparent; }
+  button.icon-button { width: 44px; padding: 0; display: inline-grid; place-items: center; }
+  button.small { min-height: 44px; padding: .58rem .72rem; font-size: .82rem; }
+
+  input[type="text"], input[type="number"], input[type="color"], select, textarea {
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: .7rem .8rem;
+    color: var(--text);
+    background: rgba(0,0,0,.14);
+    outline: none;
+  }
+  body[data-theme="light"] input[type="text"],
+  body[data-theme="light"] input[type="number"],
+  body[data-theme="light"] select,
+  body[data-theme="light"] textarea { background: rgba(255,255,255,.68); }
+  input:focus, select:focus, textarea:focus { border-color: rgba(var(--accent-rgb), .72); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .14); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
+
+  .app-shell {
+    width: min(1500px, 100%);
+    margin: 0 auto;
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      calc(104px + env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+  .topbar {
+    position: sticky;
+    top: max(8px, env(safe-area-inset-top));
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--surface-strong), transparent 8%);
+    backdrop-filter: blur(22px) saturate(1.25);
+    -webkit-backdrop-filter: blur(22px) saturate(1.25);
+    box-shadow: 0 14px 40px rgba(0,0,0,.18);
+  }
+  .brand { min-width: 0; display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 40px; height: 40px; flex: 0 0 auto; display: grid; place-items: center;
+    border-radius: 14px; color: #fff; font-size: 1.25rem;
+    background: linear-gradient(145deg, var(--accent), #4ee1c1);
+    box-shadow: 0 10px 25px rgba(var(--accent-rgb), .24);
+  }
+  .brand h1 { margin: 0; font-size: clamp(1rem, 4vw, 1.28rem); letter-spacing: -.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand p { margin: 2px 0 0; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .project-pill { display: none; padding: 8px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .8rem; background: var(--surface-soft); }
+
+  .workspace { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(330px, .78fr); gap: 14px; align-items: start; }
+  .column { display: grid; gap: 14px; min-width: 0; }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: var(--card-radius);
+    background: var(--surface);
+    backdrop-filter: blur(22px) saturate(1.14);
+    -webkit-backdrop-filter: blur(22px) saturate(1.14);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 17px 10px; }
+  .card-header h2 { margin: 0; font-size: 1rem; letter-spacing: -.015em; }
+  .card-header p { margin: 3px 0 0; color: var(--muted); font-size: .78rem; }
+  .card-body { padding: 12px 17px 17px; }
+
+  .upload-zone {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 13px;
+    min-height: 92px;
+    padding: 15px;
+    border: 1.5px dashed rgba(var(--accent-rgb), .5);
+    border-radius: 20px;
+    background: linear-gradient(135deg, rgba(var(--accent-rgb), .1), rgba(255,255,255,.025));
+  }
+  .upload-zone.dragging { border-color: var(--accent); background: rgba(var(--accent-rgb), .18); }
+  body[data-busy="true"] .upload-zone,
+  body[data-busy="true"] #timeline,
+  body[data-busy="true"] #inspector {
+    pointer-events: none;
+    opacity: .7;
+    user-select: none;
+  }
+  body[data-busy="true"] .upload-zone { filter: saturate(.75); }
+  .upload-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 17px; background: rgba(var(--accent-rgb), .16); font-size: 1.4rem; }
+  .upload-copy strong { display: block; font-size: .94rem; }
+  .upload-copy span { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; line-height: 1.35; }
+  #fileInput { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+  .privacy-note { display: flex; gap: 7px; align-items: flex-start; margin: 10px 2px 0; color: var(--muted); font-size: .73rem; line-height: 1.4; }
+
+  .import-queue { display: grid; gap: 8px; margin-top: 12px; }
+  .import-job { display: grid; grid-template-columns: 34px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 10px; border-radius: 16px; background: var(--surface-soft); border: 1px solid transparent; }
+  .import-job[data-status="error"] { border-color: rgba(255,102,124,.38); }
+  .import-job[data-status="ready"] { border-color: rgba(98,223,172,.25); }
+  .job-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 12px; background: rgba(255,255,255,.07); }
+  .job-copy { min-width: 0; }
+  .job-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .82rem; font-weight: 700; }
+  .job-detail { display: block; margin-top: 2px; color: var(--muted); font-size: .7rem; }
+  .spinner { width: 18px; height: 18px; border: 2px solid rgba(var(--accent-rgb), .25); border-top-color: var(--accent); border-radius: 50%; animation: spin .78s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .stage-wrap { position: relative; display: grid; place-items: center; min-height: 240px; padding: 10px; background: #020308; overflow: hidden; }
+  #stage { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; background: #000; border-radius: 16px; box-shadow: 0 20px 55px rgba(0,0,0,.45); }
+  .stage-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 25px; text-align: center; color: #aab1c3; pointer-events: none; }
+  .stage-empty strong { display: block; color: white; margin-bottom: 4px; }
+  .stage-badge { position: absolute; top: 18px; left: 18px; padding: 7px 10px; border-radius: 999px; color: #fff; font-size: .72rem; background: rgba(0,0,0,.55); backdrop-filter: blur(10px); }
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 17px 17px; }
+  .transport .grow { flex: 1; }
+  .status-line { min-height: 1.3em; color: var(--muted); font-size: .78rem; line-height: 1.4; }
+  .status-line.success { color: var(--success); }
+  .status-line.error { color: var(--danger); }
+  .status-line.warning { color: var(--warning); }
+
+  .progress-shell { display: none; margin: 0 17px 16px; }
+  .progress-shell.visible { display: block; }
+  .progress-row { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: .74rem; }
+  progress { width: 100%; height: 9px; margin-top: 7px; border: 0; border-radius: 999px; overflow: hidden; accent-color: var(--accent); }
+  progress::-webkit-progress-bar { background: rgba(255,255,255,.08); }
+  progress::-webkit-progress-value { background: linear-gradient(90deg, var(--accent), #4ee1c1); border-radius: 999px; }
+
+  .export-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+  .field { display: grid; gap: 6px; min-width: 0; }
+  .field > span, .field > label { color: var(--muted); font-size: .72rem; font-weight: 650; }
+  .field-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: .6rem .7rem; border: 1px solid var(--border); border-radius: 14px; background: rgba(0,0,0,.1); }
+  .field-inline span { font-size: .78rem; }
+  .value-badge { color: var(--text); font-size: .7rem; font-variant-numeric: tabular-nums; }
+
+  .timeline { display: grid; gap: 9px; max-height: min(54vh, 680px); overflow: auto; padding-right: 2px; scrollbar-width: thin; }
+  .empty-state { padding: 22px 14px; border: 1px dashed var(--border); border-radius: 18px; color: var(--muted); text-align: center; font-size: .8rem; line-height: 1.45; }
+  .clip-card { display: grid; grid-template-columns: 74px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 9px; border: 1px solid transparent; border-radius: 18px; background: var(--surface-soft); cursor: pointer; }
+  .clip-card.selected { border-color: rgba(var(--accent-rgb), .7); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .12); background: rgba(var(--accent-rgb), .1); }
+  .clip-thumb { width: 74px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 12px; background: #05060a center/cover no-repeat; display: grid; place-items: center; color: #fff; font-size: 1.2rem; }
+  .clip-info { min-width: 0; }
+  .clip-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8rem; font-weight: 750; }
+  .clip-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; color: var(--muted); font-size: .67rem; }
+  .chip { padding: 3px 6px; border-radius: 999px; background: rgba(255,255,255,.065); }
+  .clip-actions { display: grid; grid-template-columns: repeat(2, 44px); gap: 5px; }
+  .clip-actions button { width: 44px; min-height: 44px; padding: 0; border-radius: 13px; font-size: .86rem; }
+
+  .inspector { display: grid; gap: 13px; }
+  .inspector-section { display: grid; gap: 9px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .inspector-section:first-child { padding-top: 0; border-top: 0; }
+  .inspector-section h3 { margin: 0; font-size: .78rem; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+  .control-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+  .range-field { display: grid; grid-template-columns: minmax(0,1fr) 46px; align-items: center; gap: 8px; }
+  .range-field label { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .72rem; }
+  .range-field output { color: var(--text); font-variant-numeric: tabular-nums; }
+  .range-field input { grid-column: 1 / -1; }
+  .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .result-card { display: none; margin-top: 12px; padding: 12px; border: 1px solid rgba(98,223,172,.25); border-radius: 18px; background: rgba(98,223,172,.07); }
+  .result-card.visible { display: grid; gap: 10px; }
+  #exportResultVideo { width: 100%; max-height: 320px; border-radius: 14px; background: #000; }
+  .result-meta { color: var(--muted); font-size: .76rem; }
+  .result-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ios-tip { color: var(--muted); font-size: .72rem; line-height: 1.45; }
+
+  .capability-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .capability { padding: 5px 8px; border-radius: 999px; font-size: .68rem; border: 1px solid var(--border); background: var(--surface-soft); }
+  .capability.good { color: var(--success); }
+  .capability.warn { color: var(--warning); }
+  .capability.bad { color: var(--danger); }
+
+  .drawer-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.48); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  .appearance-drawer {
+    position: fixed; z-index: 90; top: 0; right: 0; width: min(430px, 94vw); height: 100dvh;
+    transform: translateX(104%); transition: transform .24s ease;
+    border-left: 1px solid var(--border); background: var(--surface-strong);
+    backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+    box-shadow: -30px 0 80px rgba(0,0,0,.35); overflow: auto;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) 16px;
+  }
+  .appearance-drawer.open { transform: translateX(0); }
+  .drawer-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; }
+  .drawer-header h2 { margin: 0; font-size: 1.15rem; }
+  .drawer-section { display: grid; gap: 10px; padding: 15px 0; border-top: 1px solid var(--border); }
+  .drawer-section h3 { margin: 0; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+  .preset { min-height: 74px; padding: 9px; display: flex; align-items: flex-end; justify-content: flex-start; background-size: cover; background-position: center; font-size: .72rem; font-weight: 750; text-shadow: 0 1px 4px #000; color: #fff; }
+  .preset[data-scene-choice="aurora"] { background: linear-gradient(145deg,#0c2b2d,#4a2e6e,#101b33); }
+  .preset[data-scene-choice="stars"] { background: radial-gradient(circle at 30% 30%,#fff 0 1px,transparent 2px),linear-gradient(145deg,#080b19,#261548); background-size: 28px 28px,cover; }
+  .preset[data-scene-choice="flowers"] { background: radial-gradient(circle,#ffc5df 0 5px,transparent 6px),linear-gradient(145deg,#402247,#163c38); background-size: 30px 30px,cover; }
+  .preset[data-scene-choice="fire"] { background: radial-gradient(ellipse at 50% 100%,#ffd26b,#ff5141 32%,transparent 68%),#2c0d17; }
+  .preset[data-scene-choice="film"] { background: repeating-linear-gradient(90deg,#15151c 0 14px,#ddd 15px 18px,#15151c 19px 32px); }
+  .preset[data-scene-choice="none"] { color: var(--text); text-shadow: none; background: var(--surface-soft); }
+  #customBgInput { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  .mobile-action-dock {
+    position: fixed; z-index: 55; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom));
+    display: none; grid-template-columns: 1fr .72fr 1.2fr; gap: 8px; padding: 8px;
+    border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--surface-strong), transparent 5%);
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 18px 50px rgba(0,0,0,.35);
+  }
+
+  .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; white-space: nowrap !important; border: 0 !important; }
+  .hidden { display: none !important; }
+
+  @media (min-width: 760px) {
+    .project-pill { display: block; }
+  }
+  @media (max-width: 980px) {
+    .workspace { grid-template-columns: 1fr; }
+    .timeline { max-height: none; }
+    .column.right { grid-template-columns: 1fr 1fr; align-items: start; }
+  }
+  @media (max-width: 720px) {
+    .app-shell { padding-bottom: calc(98px + env(safe-area-inset-bottom)); }
+    .topbar { top: max(6px, env(safe-area-inset-top)); border-radius: 18px; }
+    .brand p { display: none; }
+    .workspace { gap: 10px; }
+    .column { gap: 10px; }
+    .column.right { grid-template-columns: 1fr; }
+    .card { border-radius: 21px; }
+    .card-header { padding: 14px 14px 8px; }
+    .card-body { padding: 10px 14px 14px; }
+    .upload-zone { grid-template-columns: auto minmax(0,1fr); }
+    .upload-zone .button-like { grid-column: 1 / -1; width: 100%; text-align: center; }
+    .stage-wrap { min-height: 210px; padding: 7px; }
+    #stage { border-radius: 13px; }
+    .transport.desktop-transport { display: none; }
+    .mobile-action-dock { display: grid; }
+    .export-options { grid-template-columns: 1fr 1fr; }
+    .export-options .field:first-child { grid-column: 1 / -1; }
+    .control-grid { grid-template-columns: 1fr 1fr; }
+    .clip-card { grid-template-columns: 66px minmax(0,1fr) auto; }
+    .clip-thumb { width: 66px; }
+    .result-actions button { flex: 1 1 44%; }
+  }
+  @media (max-width: 390px) {
+    .top-actions button:first-child { display: none; }
+    .control-grid { grid-template-columns: 1fr; }
+    .preset-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body data-theme="dark" data-scene="aurora">
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">◈</div>
+      <div>
+        <h1>FrameForge</h1>
+        <p>Private, on-device video editing</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="project-pill" id="projectSummary">0 clips · 0:00</div>
+      <button id="clearProjectBtn" class="ghost small" type="button">Clear</button>
+      <button id="appearanceBtn" class="icon-button" type="button" aria-label="Customize appearance" title="Customize appearance"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2 6.500L20.500 12 14 14.500 12 21l-2-6.500L3.500 12 10 9.500z"/></svg></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="column left">
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <h2>Add media</h2>
+            <p>Videos, photos, graphics, and PDF slides</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="uploadZone" class="upload-zone" role="button" tabindex="0" aria-controls="fileInput">
+            <div class="upload-icon" aria-hidden="true">＋</div>
+            <div class="upload-copy">
+              <strong>Choose files or drop them here</strong>
+              <span>The picker closes immediately. Processing continues below with a live status circle.</span>
+            </div>
+            <label class="button-like primary" for="fileInput">Browse media</label>
+            <input type="file" id="fileInput" multiple accept="video/*,image/*,.heic,.heif,application/pdf">
+          </div>
+          <div class="privacy-note"><span aria-hidden="true">⌁</span><span>Everything stays in this browser. PDF import loads PDF.js only when a PDF is selected.</span></div>
+          <div id="importQueue" class="import-queue" aria-live="polite"></div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <h2>Preview and export</h2>
+            <p id="stageDescription">Select a clip to inspect it, or preview the full timeline.</p>
+          </div>
+          <div class="capability-list" id="capabilityList" aria-label="Browser capabilities"></div>
+        </div>
+        <div class="stage-wrap">
+          <canvas id="stage" width="960" height="540" aria-label="Video preview"></canvas>
+          <div id="stageEmpty" class="stage-empty"><div><strong>Your canvas is ready</strong>Add media to begin editing.</div></div>
+          <div id="stageBadge" class="stage-badge">16:9 · Preview</div>
+        </div>
+        <div class="transport desktop-transport">
+          <button id="previewBtn" type="button">▶ Preview</button>
+          <button id="stopBtn" type="button" disabled>■ Stop</button>
+          <button id="exportBtn" class="primary" type="button">Export film</button>
+          <div class="grow"></div>
+          <div id="status" class="status-line" role="status" aria-live="polite">Ready.</div>
+        </div>
+        <div id="exportProgress" class="progress-shell">
+          <div class="progress-row"><span id="exportProgressLabel">Preparing export…</span><span id="exportProgressValue">0%</span></div>
+          <progress id="exportProgressBar" max="1" value="0"></progress>
+        </div>
+        <div class="card-body" style="padding-top:0">
+          <div class="export-options">
+            <label class="field"><span>File name</span><input id="projectFilename" type="text" value="my-film" maxlength="80" autocomplete="off"></label>
+            <label class="field"><span>Aspect ratio</span><select id="aspectRatio"><option value="16:9">Landscape 16:9</option><option value="9:16">Portrait 9:16</option><option value="1:1">Square 1:1</option><option value="4:5">Social 4:5</option></select></label>
+            <label class="field"><span>Quality</span><select id="qualityPreset"><option value="mobile">Mobile safe 540p</option><option value="balanced" selected>Balanced 720p</option><option value="high">High 1080p</option></select></label>
+          </div>
+          <div id="exportResult" class="result-card">
+            <video id="exportResultVideo" controls playsinline></video>
+            <div id="exportResultMeta" class="result-meta"></div>
+            <div class="result-actions">
+              <button id="downloadExportBtn" class="primary" type="button">Download</button>
+              <button id="shareExportBtn" type="button">Share / Save to Files</button>
+              <button id="savePickerBtn" type="button">Choose save location</button>
+              <button id="openExportBtn" type="button">Open video</button>
+            </div>
+            <div class="ios-tip">On iPhone, direct downloads can be restricted inside document viewers. If Download does nothing, use Share / Save to Files or Open video, then use the system Share button. Safari generally exposes the most complete save flow.</div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="column right">
+      <article class="card">
+        <div class="card-header">
+          <div><h2>Timeline</h2><p>Top clip plays first</p></div>
+          <span id="timelineDuration" class="chip">0:00</span>
+        </div>
+        <div class="card-body">
+          <div id="timeline" class="timeline"></div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div><h2>Clip inspector</h2><p>Touch-friendly edits for the selected clip</p></div>
+        </div>
+        <div class="card-body">
+          <div id="inspector" class="inspector"></div>
+        </div>
+      </article>
+    </section>
+  </main>
+</div>
+
+<nav class="mobile-action-dock" aria-label="Playback and export controls">
+  <button id="mobilePreviewBtn" type="button">▶ Preview</button>
+  <button id="mobileStopBtn" type="button" disabled>■ Stop</button>
+  <button id="mobileExportBtn" class="primary" type="button">Export</button>
+</nav>
+
+<div id="drawerBackdrop" class="drawer-backdrop"></div>
+<aside id="appearanceDrawer" class="appearance-drawer" aria-hidden="true" aria-labelledby="appearanceTitle">
+  <div class="drawer-header">
+    <div><h2 id="appearanceTitle">Make it yours</h2><div class="status-line">Changes apply instantly and save locally when permitted.</div></div>
+    <button id="closeAppearanceBtn" class="icon-button" type="button" aria-label="Close appearance panel">×</button>
+  </div>
+
+  <section class="drawer-section">
+    <h3>Background scene</h3>
+    <div class="preset-grid">
+      <button class="preset" data-scene-choice="aurora" type="button">Aurora</button>
+      <button class="preset" data-scene-choice="stars" type="button">Stars</button>
+      <button class="preset" data-scene-choice="flowers" type="button">Flowers</button>
+      <button class="preset" data-scene-choice="fire" type="button">Fire</button>
+      <button class="preset" data-scene-choice="film" type="button">Film rolls</button>
+      <button class="preset" data-scene-choice="none" type="button">Minimal</button>
+    </div>
+    <label class="button-like" for="customBgInput" style="text-align:center">Use a custom background photo</label>
+    <input id="customBgInput" type="file" accept="image/*,.heic,.heif">
+    <button id="removeCustomBgBtn" class="ghost small" type="button">Remove custom photo</button>
+  </section>
+
+  <section class="drawer-section">
+    <h3>Color and surfaces</h3>
+    <div class="control-grid">
+      <label class="field"><span>Accent color</span><input id="accentColor" type="color" value="#8b7cff"></label>
+      <label class="field"><span>Theme</span><select id="themeMode"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+    </div>
+  </section>
+
+  <section class="drawer-section">
+    <h3>Buttons</h3>
+    <label class="field"><span>Button size</span><input id="buttonSize" type="range" min="0" max="2" step="1" value="1"></label>
+    <label class="field"><span>Button shape</span><input id="buttonRadius" type="range" min="6" max="28" step="1" value="16"></label>
+  </section>
+
+  <section class="drawer-section">
+    <button id="resetAppearanceBtn" type="button">Reset appearance</button>
+  </section>
+</aside>
+
+<video id="hiddenVid" playsinline webkit-playsinline preload="metadata" class="hidden"></video>
+<script>
+"use strict";
+
+/* CORE_START */
+(function exposeVideoEditorCore(global) {
+  function clamp(value, min, max) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return min;
+    return Math.min(max, Math.max(min, number));
+  }
+
+  function round(value, places = 2) {
+    const power = 10 ** places;
+    return Math.round((Number(value) + Number.EPSILON) * power) / power;
+  }
+
+  function formatTime(seconds) {
+    const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+    const hours = Math.floor(safe / 3600);
+    const minutes = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    return `${minutes}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function pickRecorderMime(isSupported) {
+    const candidates = [
+      { mime: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", blobType: "video/mp4", extension: "mp4" },
+      { mime: "video/mp4;codecs=h264,aac", blobType: "video/mp4", extension: "mp4" },
+      { mime: "video/mp4", blobType: "video/mp4", extension: "mp4" },
+      { mime: "video/webm;codecs=vp9,opus", blobType: "video/webm", extension: "webm" },
+      { mime: "video/webm;codecs=vp8,opus", blobType: "video/webm", extension: "webm" },
+      { mime: "video/webm", blobType: "video/webm", extension: "webm" }
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (isSupported(candidate.mime)) return { ...candidate };
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function computeOutputSize(aspect, quality) {
+    const bases = { mobile: 540, balanced: 720, high: 1080 };
+    const base = bases[quality] || bases.balanced;
+    const sizes = {
+      "16:9": { width: Math.round(base * 16 / 9), height: base },
+      "9:16": { width: base, height: Math.round(base * 16 / 9) },
+      "1:1": { width: base, height: base },
+      "4:5": { width: base, height: Math.round(base * 5 / 4) }
+    };
+    return { ...(sizes[aspect] || sizes["16:9"]) };
+  }
+
+  function computeDrawRect(sourceWidth, sourceHeight, destinationWidth, destinationHeight, fitMode) {
+    const sw = Math.max(1, Number(sourceWidth) || 1);
+    const sh = Math.max(1, Number(sourceHeight) || 1);
+    const dw = Math.max(1, Number(destinationWidth) || 1);
+    const dh = Math.max(1, Number(destinationHeight) || 1);
+    const scale = fitMode === "cover" ? Math.max(dw / sw, dh / sh) : Math.min(dw / sw, dh / sh);
+    const width = sw * scale;
+    const height = sh * scale;
+    return {
+      x: round((dw - width) / 2, 2),
+      y: round((dh - height) / 2, 2),
+      width: round(width, 2),
+      height: round(height, 2)
+    };
+  }
+
+  function clipDuration(clip) {
+    if (!clip) return 0;
+    if (clip.type === "video") {
+      const speed = clamp(clip.speed || 1, 0.25, 4);
+      return Math.max(0, (Number(clip.end) - Number(clip.start)) / speed);
+    }
+    return Math.max(0, Number(clip.imageDuration) || 0);
+  }
+
+  function sanitizeFilename(value) {
+    const clean = String(value || "")
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^[-_.]+|[-_.]+$/g, "")
+      .slice(0, 80);
+    return clean || "my-film";
+  }
+
+  global.VideoEditorCore = Object.freeze({
+    clamp,
+    round,
+    formatTime,
+    pickRecorderMime,
+    computeOutputSize,
+    computeDrawRect,
+    clipDuration,
+    sanitizeFilename
+  });
+})(window);
+/* CORE_END */
+
+const {
+  clamp,
+  round,
+  formatTime,
+  pickRecorderMime,
+  computeOutputSize,
+  computeDrawRect,
+  clipDuration,
+  sanitizeFilename
+} = window.VideoEditorCore;
+
+const MAX_IMAGE_DIMENSION = 2560;
+const MAX_CUSTOM_BG_DIMENSION = 1600;
+const MEDIA_TIMEOUT_MS = 20000;
+const FRAME_WAIT_FALLBACK_MS = 120;
+const STOP_WATCHDOG_MS = 900;
+const PDF_JS_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+const PDF_WORKER_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const APPEARANCE_KEY = "frameforge-appearance-v2";
+
+const els = {
+  fileInput: document.getElementById("fileInput"),
+  uploadZone: document.getElementById("uploadZone"),
+  importQueue: document.getElementById("importQueue"),
+  timeline: document.getElementById("timeline"),
+  inspector: document.getElementById("inspector"),
+  canvas: document.getElementById("stage"),
+  stageEmpty: document.getElementById("stageEmpty"),
+  stageBadge: document.getElementById("stageBadge"),
+  stageDescription: document.getElementById("stageDescription"),
+  hiddenVideo: document.getElementById("hiddenVid"),
+  status: document.getElementById("status"),
+  projectSummary: document.getElementById("projectSummary"),
+  timelineDuration: document.getElementById("timelineDuration"),
+  capabilityList: document.getElementById("capabilityList"),
+  previewButtons: [document.getElementById("previewBtn"), document.getElementById("mobilePreviewBtn")],
+  stopButtons: [document.getElementById("stopBtn"), document.getElementById("mobileStopBtn")],
+  exportButtons: [document.getElementById("exportBtn"), document.getElementById("mobileExportBtn")],
+  progressShell: document.getElementById("exportProgress"),
+  progressLabel: document.getElementById("exportProgressLabel"),
+  progressValue: document.getElementById("exportProgressValue"),
+  progressBar: document.getElementById("exportProgressBar"),
+  aspectRatio: document.getElementById("aspectRatio"),
+  qualityPreset: document.getElementById("qualityPreset"),
+  projectFilename: document.getElementById("projectFilename"),
+  exportResult: document.getElementById("exportResult"),
+  exportResultVideo: document.getElementById("exportResultVideo"),
+  exportResultMeta: document.getElementById("exportResultMeta"),
+  downloadExportBtn: document.getElementById("downloadExportBtn"),
+  shareExportBtn: document.getElementById("shareExportBtn"),
+  savePickerBtn: document.getElementById("savePickerBtn"),
+  openExportBtn: document.getElementById("openExportBtn"),
+  appearanceBtn: document.getElementById("appearanceBtn"),
+  appearanceDrawer: document.getElementById("appearanceDrawer"),
+  drawerBackdrop: document.getElementById("drawerBackdrop"),
+  closeAppearanceBtn: document.getElementById("closeAppearanceBtn"),
+  customBgInput: document.getElementById("customBgInput"),
+  removeCustomBgBtn: document.getElementById("removeCustomBgBtn"),
+  accentColor: document.getElementById("accentColor"),
+  themeMode: document.getElementById("themeMode"),
+  buttonSize: document.getElementById("buttonSize"),
+  buttonRadius: document.getElementById("buttonRadius"),
+  resetAppearanceBtn: document.getElementById("resetAppearanceBtn")
+};
+const ctx = els.canvas.getContext("2d", { alpha: false, desynchronized: true });
+
+const DEFAULT_APPEARANCE = Object.freeze({
+  scene: "aurora",
+  theme: "dark",
+  accent: "#8b7cff",
+  buttonSize: 1,
+  buttonRadius: 16,
+  customBackground: ""
+});
+
+const state = {
+  clips: [],
+  selectedId: null,
+  nextClipId: 1,
+  importJobs: [],
+  nextJobId: 1,
+  importProcessing: false,
+  operation: null,
+  operationContext: null,
+  operationSerial: 0,
+  abortRequested: false,
+  activeRecorder: null,
+  activeStream: null,
+  currentExport: null,
+  wakeLock: null,
+  audio: null,
+  renderController: null,
+  appearance: loadAppearance(),
+  lastPreviewToken: 0
+};
+
+const capabilities = detectCapabilities();
+
+function detectCapabilities() {
+  const mediaRecorder = typeof window.MediaRecorder === "function";
+  const recorderFormat = mediaRecorder && typeof MediaRecorder.isTypeSupported === "function"
+    ? pickRecorderMime((mime) => MediaRecorder.isTypeSupported(mime))
+    : null;
+  const userAgent = navigator.userAgent || "";
+  const iOS = /iPad|iPhone|iPod/.test(userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const safariApp = /Version\/[\d.]+.*Mobile\/.*Safari\//.test(userAgent);
+  const alternativeIOSBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/.test(userAgent);
+  const standalone = navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches;
+  const embeddedIOS = iOS && !safariApp && !alternativeIOSBrowser && !standalone;
+  return {
+    filters: typeof ctx.filter === "string",
+    captureStream: typeof els.canvas.captureStream === "function",
+    mediaRecorder,
+    recorderFormat,
+    shareFiles: typeof navigator.share === "function" && typeof navigator.canShare === "function",
+    savePicker: typeof window.showSaveFilePicker === "function",
+    wakeLock: !!navigator.wakeLock,
+    secure: window.isSecureContext,
+    localFile: location.protocol === "file:",
+    embeddedIOS
+  };
+}
+
+function setStatus(message, tone = "") {
+  els.status.textContent = message;
+  els.status.className = `status-line ${tone}`.trim();
+}
+
+function setBusy(operation) {
+  state.operation = operation;
+  const busy = !!operation;
+  els.previewButtons.forEach((button) => { button.disabled = busy || !state.clips.length; });
+  els.exportButtons.forEach((button) => { button.disabled = busy || !state.clips.length || !capabilities.captureStream || !capabilities.recorderFormat; });
+  els.stopButtons.forEach((button) => { button.disabled = !busy; });
+  els.fileInput.disabled = busy;
+  els.uploadZone.setAttribute("aria-disabled", busy ? "true" : "false");
+  document.body.dataset.busy = busy ? "true" : "false";
+}
+
+function createAbortError(message = "Operation stopped") {
+  try { return new DOMException(message, "AbortError"); }
+  catch (_) {
+    const error = new Error(message);
+    error.name = "AbortError";
+    return error;
+  }
+}
+
+function isAbortError(error) {
+  return error?.name === "AbortError" || /aborted|operation stopped/i.test(String(error?.message || ""));
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw createAbortError();
+}
+
+function beginOperation(name) {
+  if (state.operationContext) return null;
+  if (state.renderController) {
+    state.renderController.abort();
+    state.renderController = null;
+  }
+  const context = {
+    id: ++state.operationSerial,
+    name,
+    controller: new AbortController(),
+    stopTimer: null,
+    forced: false
+  };
+  state.operationContext = context;
+  state.abortRequested = false;
+  setBusy(name);
+  return context;
+}
+
+function finishOperation(context) {
+  if (!context) return false;
+  if (context.stopTimer) clearTimeout(context.stopTimer);
+  context.stopTimer = null;
+  if (state.operationContext !== context) return false;
+  state.operationContext = null;
+  state.abortRequested = false;
+  setBusy(null);
+  return true;
+}
+
+function forceStopOperation(context) {
+  if (!context || state.operationContext !== context) return;
+  context.forced = true;
+  try { els.hiddenVideo.pause(); } catch (_) {}
+  if (state.activeRecorder && state.activeRecorder.state !== "inactive") {
+    try { state.activeRecorder.requestData(); } catch (_) {}
+    try { state.activeRecorder.stop(); } catch (_) {}
+  }
+  if (state.activeStream) {
+    state.activeStream.getTracks().forEach((track) => {
+      try { track.stop(); } catch (_) {}
+    });
+  }
+  state.activeRecorder = null;
+  state.activeStream = null;
+  finishOperation(context);
+  hideProgress();
+  setCanvasSize(previewDimensions(), "Preview");
+  setStatus(`${context.name === "export" ? "Export" : "Preview"} stopped safely.`, "warning");
+  void renderSelectedFrame();
+}
+
+function nextPaint() {
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+function rgbFromHex(hex) {
+  const normalized = /^#[0-9a-f]{6}$/i.test(hex) ? hex.slice(1) : "8b7cff";
+  return [0, 2, 4].map((offset) => parseInt(normalized.slice(offset, offset + 2), 16)).join(", ");
+}
+
+function loadAppearance() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "null");
+    return { ...DEFAULT_APPEARANCE, ...(saved || {}) };
+  } catch (_) {
+    return { ...DEFAULT_APPEARANCE };
+  }
+}
+
+function persistAppearance() {
+  try {
+    localStorage.setItem(APPEARANCE_KEY, JSON.stringify(state.appearance));
+  } catch (_) {
+    setStatus("Appearance applied for this session. This viewer did not allow local saving.", "warning");
+  }
+}
+
+function applyAppearance(settings = state.appearance, persist = false) {
+  state.appearance = { ...DEFAULT_APPEARANCE, ...settings };
+  document.body.dataset.theme = state.appearance.theme;
+  document.body.dataset.scene = state.appearance.customBackground ? "custom" : state.appearance.scene;
+  document.documentElement.style.setProperty("--accent", state.appearance.accent);
+  document.documentElement.style.setProperty("--accent-rgb", rgbFromHex(state.appearance.accent));
+  document.documentElement.style.setProperty("--button-radius", `${clamp(state.appearance.buttonRadius, 6, 28)}px`);
+  const sizeMap = {
+    0: { y: ".58rem", x: ".76rem" },
+    1: { y: ".78rem", x: "1rem" },
+    2: { y: ".96rem", x: "1.18rem" }
+  };
+  const size = sizeMap[clamp(state.appearance.buttonSize, 0, 2)] || sizeMap[1];
+  document.documentElement.style.setProperty("--button-pad-y", size.y);
+  document.documentElement.style.setProperty("--button-pad-x", size.x);
+  document.documentElement.style.setProperty("--custom-app-bg", state.appearance.customBackground ? `url("${state.appearance.customBackground}")` : "none");
+  els.accentColor.value = state.appearance.accent;
+  els.themeMode.value = state.appearance.theme;
+  els.buttonSize.value = String(state.appearance.buttonSize);
+  els.buttonRadius.value = String(state.appearance.buttonRadius);
+  if (persist) persistAppearance();
+}
+
+function openAppearance() {
+  els.appearanceDrawer.classList.add("open");
+  els.drawerBackdrop.classList.add("open");
+  els.appearanceDrawer.setAttribute("aria-hidden", "false");
+}
+
+function closeAppearance() {
+  els.appearanceDrawer.classList.remove("open");
+  els.drawerBackdrop.classList.remove("open");
+  els.appearanceDrawer.setAttribute("aria-hidden", "true");
+}
+
+function renderCapabilities() {
+  const items = [
+    { label: capabilities.filters ? "Canvas filters" : "Filters unavailable", tone: capabilities.filters ? "good" : "warn" },
+    { label: capabilities.recorderFormat ? capabilities.recorderFormat.extension.toUpperCase() + " export" : "Export unavailable", tone: capabilities.recorderFormat ? "good" : "bad" },
+    { label: capabilities.shareFiles ? "File sharing" : "Download fallback", tone: capabilities.shareFiles ? "good" : "warn" }
+  ];
+  if (capabilities.embeddedIOS) items.push({ label: "Open in Safari", tone: "warn" });
+  els.capabilityList.innerHTML = items.map((item) => `<span class="capability ${item.tone}">${escapeHtml(item.label)}</span>`).join("");
+  if (capabilities.embeddedIOS) {
+    setStatus("Documents or another embedded iOS viewer was detected. Editing may work here, but Open in Safari for the most reliable preview, audio, Share, and downloads.", "warning");
+  } else if (capabilities.localFile) {
+    setStatus("Local file mode detected. Editing works locally; embedded viewers may restrict Share, wake lock, or direct downloads.", "warning");
+  }
+}
+
+function defaultClip(name) {
+  return {
+    id: state.nextClipId++,
+    name,
+    type: "image",
+    source: null,
+    url: "",
+    thumbnail: "",
+    sourceWidth: 1,
+    sourceHeight: 1,
+    duration: 0,
+    start: 0,
+    end: 0,
+    imageDuration: 3,
+    brightness: 100,
+    contrast: 100,
+    saturate: 100,
+    grayscale: 0,
+    sepia: 0,
+    blur: 0,
+    fitMode: "contain",
+    rotation: 0,
+    flipX: false,
+    flipY: false,
+    speed: 1,
+    volume: 1,
+    textOverlay: "",
+    textColor: "#ffffff",
+    textSize: 48,
+    textPosition: 82,
+    textShadow: true,
+    clipBackground: "#000000"
+  };
+}
+
+function findClip(id) {
+  return state.clips.find((clip) => clip.id === Number(id)) || null;
+}
+
+function selectedClip() {
+  return findClip(state.selectedId);
+}
+
+function projectDuration() {
+  return state.clips.reduce((total, clip) => total + clipDuration(clip), 0);
+}
+
+function makeThumbnail(source, sourceWidth, sourceHeight) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 180;
+  const thumbCtx = canvas.getContext("2d", { alpha: false });
+  thumbCtx.fillStyle = "#05060a";
+  thumbCtx.fillRect(0, 0, canvas.width, canvas.height);
+  const rect = computeDrawRect(sourceWidth, sourceHeight, canvas.width, canvas.height, "cover");
+  thumbCtx.drawImage(source, rect.x, rect.y, rect.width, rect.height);
+  try { return canvas.toDataURL("image/jpeg", .76); }
+  catch (_) { return ""; }
+}
+
+function waitForMedia(element, eventName, {
+  timeoutMs = MEDIA_TIMEOUT_MS,
+  readyCheck = () => false,
+  trigger = null,
+  signal = null,
+  errorMessage = `Timed out waiting for ${eventName}`
+} = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(createAbortError()); return; }
+    if (readyCheck()) { resolve(); return; }
+    let settled = false;
+    let timer = 0;
+    const cleanup = () => {
+      clearTimeout(timer);
+      element.removeEventListener(eventName, onReady);
+      element.removeEventListener("error", onError);
+      element.removeEventListener("abort", onMediaAbort);
+      signal?.removeEventListener("abort", onSignalAbort);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onReady = () => finish(resolve);
+    const onError = () => finish(reject, new Error(element.error?.message || "Media could not be decoded"));
+    const onMediaAbort = () => finish(reject, signal?.aborted ? createAbortError() : new Error("Media loading was interrupted"));
+    const onSignalAbort = () => finish(reject, createAbortError());
+    timer = setTimeout(() => finish(reject, new Error(errorMessage)), timeoutMs);
+    element.addEventListener(eventName, onReady, { once: true });
+    element.addEventListener("error", onError, { once: true });
+    element.addEventListener("abort", onMediaAbort, { once: true });
+    signal?.addEventListener("abort", onSignalAbort, { once: true });
+    try {
+      if (trigger) trigger();
+      if (readyCheck()) queueMicrotask(onReady);
+    } catch (error) {
+      finish(reject, error);
+    }
+  });
+}
+
+async function seekVideo(video, time, timeoutMs = MEDIA_TIMEOUT_MS, signal = null) {
+  throwIfAborted(signal);
+  const target = clamp(time, 0, Number.isFinite(video.duration) ? Math.max(0, video.duration - .001) : time);
+  if (Math.abs((video.currentTime || 0) - target) < .025 && video.readyState >= 2) return;
+  await waitForMedia(video, "seeked", {
+    timeoutMs,
+    signal,
+    readyCheck: () => Math.abs((video.currentTime || 0) - target) < .025 && video.readyState >= 2,
+    trigger: () => { video.currentTime = target; },
+    errorMessage: "The browser could not seek this clip. Try trimming a fraction later than 0:00."
+  });
+}
+
+function waitForPromise(promise, {
+  signal = null,
+  timeoutMs = MEDIA_TIMEOUT_MS,
+  errorMessage = "The browser did not finish the requested media operation"
+} = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(createAbortError()); return; }
+    let settled = false;
+    let timer = 0;
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onAbort = () => finish(reject, createAbortError());
+    signal?.addEventListener("abort", onAbort, { once: true });
+    timer = setTimeout(() => finish(reject, new Error(errorMessage)), timeoutMs);
+    Promise.resolve(promise).then(
+      (value) => finish(resolve, value),
+      (error) => finish(reject, error)
+    );
+  });
+}
+
+function inferKind(file) {
+  const type = String(file.type || "").toLowerCase();
+  const name = String(file.name || "").toLowerCase();
+  if (type.startsWith("video/") || /\.(mov|mp4|m4v|webm|ogv)$/i.test(name)) return "video";
+  if (type.startsWith("image/") || /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif)$/i.test(name)) return "image";
+  if (type === "application/pdf" || name.endsWith(".pdf")) return "pdf";
+  return "unknown";
+}
+
+function enqueueFiles(files) {
+  const incoming = Array.from(files || []);
+  if (!incoming.length) return;
+  for (const file of incoming) {
+    state.importJobs.push({
+      id: state.nextJobId++,
+      file,
+      name: file.name || "Untitled media",
+      kind: inferKind(file),
+      status: "queued",
+      detail: "Waiting to process…"
+    });
+  }
+  renderImportQueue();
+  setTimeout(() => { void processImportQueue(); }, 0);
+}
+
+async function processImportQueue() {
+  if (state.importProcessing) return;
+  state.importProcessing = true;
+  try {
+    let job;
+    while ((job = state.importJobs.find((item) => item.status === "queued"))) {
+      job.status = "processing";
+      job.detail = "Opening file…";
+      renderImportQueue();
+      await nextPaint();
+      try {
+        if (job.kind === "video") await addVideoFile(job.file, job);
+        else if (job.kind === "image") await addImageFile(job.file, job);
+        else if (job.kind === "pdf") await addPdfFile(job.file, job);
+        else throw new Error("Unsupported file type");
+        job.status = "ready";
+        job.detail = job.kind === "pdf" ? job.detail : "Added to timeline";
+        setStatus(`${job.name} is ready.`, "success");
+      } catch (error) {
+        job.status = "error";
+        job.detail = error.message || "Import failed";
+        setStatus(`Could not import ${job.name}: ${job.detail}`, "error");
+      }
+      renderImportQueue();
+      renderProject();
+      await nextPaint();
+    }
+  } finally {
+    state.importProcessing = false;
+  }
+}
+
+async function decodeImageFileToCanvas(file, maxDimension = MAX_IMAGE_DIMENSION) {
+  let bitmap = null;
+  let temporaryUrl = "";
+  try {
+    if (typeof createImageBitmap === "function") {
+      try { bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+      catch (_) { bitmap = await createImageBitmap(file); }
+    }
+    let source = bitmap;
+    if (!source) {
+      temporaryUrl = URL.createObjectURL(file);
+      const image = new Image();
+      image.decoding = "async";
+      await waitForMedia(image, "load", {
+        readyCheck: () => image.complete && image.naturalWidth > 0,
+        trigger: () => { image.src = temporaryUrl; },
+        errorMessage: "This image format could not be decoded"
+      });
+      source = image;
+    }
+    const width = source.width || source.naturalWidth;
+    const height = source.height || source.naturalHeight;
+    if (!width || !height) throw new Error("Image dimensions are unavailable");
+    const scale = Math.min(1, maxDimension / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const imageCtx = canvas.getContext("2d", { alpha: false });
+    imageCtx.imageSmoothingEnabled = true;
+    imageCtx.imageSmoothingQuality = "high";
+    imageCtx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally {
+    if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    if (temporaryUrl) URL.revokeObjectURL(temporaryUrl);
+  }
+}
+
+async function addImageFile(file, job) {
+  job.detail = "Optimizing image for mobile memory…";
+  renderImportQueue();
+  const sourceCanvas = await decodeImageFileToCanvas(file, MAX_IMAGE_DIMENSION);
+  const clip = defaultClip(file.name);
+  clip.type = "image";
+  clip.source = sourceCanvas;
+  clip.sourceWidth = sourceCanvas.width;
+  clip.sourceHeight = sourceCanvas.height;
+  clip.thumbnail = makeThumbnail(sourceCanvas, sourceCanvas.width, sourceCanvas.height);
+  state.clips.push(clip);
+  state.selectedId = clip.id;
+}
+
+async function addVideoFile(file, job) {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "metadata";
+  video.playsInline = true;
+  video.muted = true;
+  try {
+    job.detail = "Reading video metadata…";
+    renderImportQueue();
+    await waitForMedia(video, "loadedmetadata", {
+      readyCheck: () => video.readyState >= 1 && Number.isFinite(video.duration),
+      trigger: () => { video.src = url; video.load(); },
+      errorMessage: "This browser cannot decode the video. iPhone HEVC/MOV files work best in Safari."
+    });
+    if (!Number.isFinite(video.duration) || video.duration <= 0) throw new Error("Video duration is unavailable");
+    const clip = defaultClip(file.name);
+    clip.type = "video";
+    clip.url = url;
+    clip.duration = video.duration;
+    clip.end = round(video.duration, 2);
+    clip.sourceWidth = video.videoWidth || 1920;
+    clip.sourceHeight = video.videoHeight || 1080;
+
+    job.detail = "Creating thumbnail…";
+    renderImportQueue();
+    try {
+      await waitForMedia(video, "loadeddata", {
+        timeoutMs: 9000,
+        readyCheck: () => video.readyState >= 2
+      });
+      await seekVideo(video, Math.min(.08, Math.max(0, video.duration / 20)), 9000);
+      clip.thumbnail = makeThumbnail(video, clip.sourceWidth, clip.sourceHeight);
+    } catch (_) {
+      clip.thumbnail = "";
+    }
+    state.clips.push(clip);
+    state.selectedId = clip.id;
+    if (!els.hiddenVideo.src) {
+      els.hiddenVideo.src = url;
+      els.hiddenVideo.dataset.clipId = String(clip.id);
+      els.hiddenVideo.load();
+    }
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  } finally {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  }
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[data-src="${src}"]`);
+    if (existing) {
+      if (existing.dataset.loaded === "true") resolve();
+      else existing.addEventListener("load", resolve, { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.dataset.src = src;
+    const timer = setTimeout(() => reject(new Error("PDF engine download timed out")), 20000);
+    script.onload = () => { clearTimeout(timer); script.dataset.loaded = "true"; resolve(); };
+    script.onerror = () => { clearTimeout(timer); reject(new Error("PDF engine could not load. Check your internet connection.")); };
+    document.head.appendChild(script);
+  });
+}
+
+async function addPdfFile(file, job) {
+  job.detail = "Loading PDF engine…";
+  renderImportQueue();
+  if (!window.pdfjsLib) await loadScript(PDF_JS_URL);
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+  const buffer = await file.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    job.detail = `Rendering slide ${pageNumber} of ${pdf.numPages}…`;
+    renderImportQueue();
+    await nextPaint();
+    const page = await pdf.getPage(pageNumber);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(2, MAX_IMAGE_DIMENSION / Math.max(baseViewport.width, baseViewport.height));
+    const viewport = page.getViewport({ scale });
+    const slide = document.createElement("canvas");
+    slide.width = Math.max(1, Math.round(viewport.width));
+    slide.height = Math.max(1, Math.round(viewport.height));
+    await page.render({ canvasContext: slide.getContext("2d", { alpha: false }), viewport }).promise;
+    const clip = defaultClip(`${file.name} · slide ${pageNumber}`);
+    clip.type = "image";
+    clip.source = slide;
+    clip.sourceWidth = slide.width;
+    clip.sourceHeight = slide.height;
+    clip.thumbnail = makeThumbnail(slide, slide.width, slide.height);
+    state.clips.push(clip);
+    state.selectedId = clip.id;
+    if (typeof page.cleanup === "function") page.cleanup();
+  }
+  job.detail = `${pdf.numPages} slide${pdf.numPages === 1 ? "" : "s"} added`;
+  if (typeof pdf.cleanup === "function") pdf.cleanup();
+  if (typeof pdf.destroy === "function") await pdf.destroy();
+}
+
+function renderImportQueue() {
+  const visible = state.importJobs.slice(-8);
+  els.importQueue.innerHTML = visible.map((job) => {
+    const icon = job.kind === "video" ? "▶" : job.kind === "image" ? "▧" : job.kind === "pdf" ? "PDF" : "?";
+    const statusIcon = job.status === "processing" || job.status === "queued"
+      ? '<span class="spinner" aria-label="Processing"></span>'
+      : job.status === "ready" ? '<span aria-label="Ready">OK</span>' : '<span aria-label="Error">!</span>';
+    return `<div class="import-job" data-status="${job.status}">
+      <div class="job-icon">${icon}</div>
+      <div class="job-copy"><span class="job-name">${escapeHtml(job.name)}</span><span class="job-detail">${escapeHtml(job.detail)}</span></div>
+      ${statusIcon}
+    </div>`;
+  }).join("");
+}
+
+function renderTimeline() {
+  if (!state.clips.length) {
+    els.timeline.innerHTML = '<div class="empty-state">Your timeline is empty. Add a video, photo, or PDF above.</div>';
+    return;
+  }
+  els.timeline.innerHTML = state.clips.map((clip, index) => {
+    const duration = formatTime(Math.ceil(clipDuration(clip)));
+    const thumbStyle = clip.thumbnail ? `style="background-image:url('${clip.thumbnail}')"` : "";
+    const typeIcon = clip.type === "video" ? "▶" : "▧";
+    return `<div class="clip-card ${clip.id === state.selectedId ? "selected" : ""}" data-clip-id="${clip.id}" tabindex="0" role="button" aria-label="Select ${escapeHtml(clip.name)}">
+      <div class="clip-thumb" ${thumbStyle}>${clip.thumbnail ? "" : typeIcon}</div>
+      <div class="clip-info">
+        <div class="clip-title">${index + 1}. ${escapeHtml(clip.name)}</div>
+        <div class="clip-meta"><span class="chip">${clip.type}</span><span class="chip">${duration}</span>${clip.speed !== 1 ? `<span class="chip">${clip.speed}×</span>` : ""}</div>
+      </div>
+      <div class="clip-actions">
+        <button type="button" data-action="move-up" title="Move up" aria-label="Move clip up">↑</button>
+        <button type="button" data-action="move-down" title="Move down" aria-label="Move clip down">↓</button>
+        <button type="button" data-action="duplicate" title="Duplicate" aria-label="Duplicate clip">⧉</button>
+        <button type="button" data-action="remove" title="Remove" aria-label="Remove clip">×</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function rangeField(label, field, min, max, step, value, suffix = "") {
+  return `<div class="range-field"><label for="${field}"><span>${label}</span><output data-output="${field}">${value}${suffix}</output></label><input id="${field}" data-field="${field}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></div>`;
+}
+
+function renderInspector() {
+  const clip = selectedClip();
+  if (!clip) {
+    els.inspector.innerHTML = '<div class="empty-state">Select a timeline clip to reveal its editing controls.</div>';
+    return;
+  }
+  const timingControls = clip.type === "video"
+    ? `<div class="control-grid">
+        <label class="field"><span>Trim start (seconds)</span><input id="trimStart" data-field="start" type="number" min="0" max="${round(clip.duration, 2)}" step="0.05" value="${round(clip.start, 2)}"></label>
+        <label class="field"><span>Trim end (seconds)</span><input id="trimEnd" data-field="end" type="number" min="0.05" max="${round(clip.duration, 2)}" step="0.05" value="${round(clip.end, 2)}"></label>
+      </div>
+      ${rangeField("Playback speed", "speed", .25, 2, .05, clip.speed, "×")}
+      ${rangeField("Volume", "volume", 0, 1, .05, clip.volume, "")}`
+    : `<label class="field"><span>Image duration (seconds)</span><input id="imageDuration" data-field="imageDuration" type="number" min="0.25" max="120" step="0.25" value="${clip.imageDuration}"></label>`;
+
+  els.inspector.innerHTML = `
+    <section class="inspector-section">
+      <h3>Clip</h3>
+      <label class="field"><span>Name</span><input id="clipName" data-field="name" type="text" value="${escapeHtml(clip.name)}" maxlength="120"></label>
+      ${timingControls}
+    </section>
+    <section class="inspector-section">
+      <h3>Framing</h3>
+      <div class="control-grid">
+        <label class="field"><span>Fit</span><select id="fitMode" data-field="fitMode"><option value="contain" ${clip.fitMode === "contain" ? "selected" : ""}>Contain</option><option value="cover" ${clip.fitMode === "cover" ? "selected" : ""}>Fill / cover</option></select></label>
+        <label class="field"><span>Rotate</span><select id="rotation" data-field="rotation"><option value="0" ${clip.rotation === 0 ? "selected" : ""}>0°</option><option value="90" ${clip.rotation === 90 ? "selected" : ""}>90°</option><option value="180" ${clip.rotation === 180 ? "selected" : ""}>180°</option><option value="270" ${clip.rotation === 270 ? "selected" : ""}>270°</option></select></label>
+        <label class="field"><span>Background</span><input id="clipBackground" data-field="clipBackground" type="color" value="${clip.clipBackground}"></label>
+        <div class="field"><span>Flip</span><div class="field-inline"><label><input id="flipX" data-field="flipX" type="checkbox" ${clip.flipX ? "checked" : ""}> Horizontal</label><label><input id="flipY" data-field="flipY" type="checkbox" ${clip.flipY ? "checked" : ""}> Vertical</label></div></div>
+      </div>
+    </section>
+    <section class="inspector-section">
+      <h3>Color and effects</h3>
+      ${rangeField("Brightness", "brightness", 0, 200, 1, clip.brightness, "%")}
+      ${rangeField("Contrast", "contrast", 0, 200, 1, clip.contrast, "%")}
+      ${rangeField("Saturation", "saturate", 0, 200, 1, clip.saturate, "%")}
+      ${rangeField("Grayscale", "grayscale", 0, 100, 1, clip.grayscale, "%")}
+      ${rangeField("Sepia", "sepia", 0, 100, 1, clip.sepia, "%")}
+      ${rangeField("Blur", "blur", 0, 12, .25, clip.blur, "px")}
+      <div class="button-row"><button type="button" data-filter-preset="clean" class="small">Clean</button><button type="button" data-filter-preset="vivid" class="small">Vivid</button><button type="button" data-filter-preset="mono" class="small">Mono</button><button type="button" data-filter-preset="warm" class="small">Warm</button></div>
+    </section>
+    <section class="inspector-section">
+      <h3>Text overlay</h3>
+      <label class="field"><span>Text</span><textarea id="textOverlay" data-field="textOverlay" rows="2" maxlength="180" placeholder="Add a title or caption">${escapeHtml(clip.textOverlay)}</textarea></label>
+      <div class="control-grid">
+        <label class="field"><span>Color</span><input id="textColor" data-field="textColor" type="color" value="${clip.textColor}"></label>
+        <label class="field"><span>Shadow</span><div class="field-inline"><span>Improve readability</span><input id="textShadow" data-field="textShadow" type="checkbox" ${clip.textShadow ? "checked" : ""}></div></label>
+      </div>
+      ${rangeField("Text size", "textSize", 18, 120, 1, clip.textSize, "px")}
+      ${rangeField("Vertical position", "textPosition", 8, 92, 1, clip.textPosition, "%")}
+    </section>
+    <section class="inspector-section">
+      <div class="button-row">
+        <button type="button" id="duplicateSelectedBtn">Duplicate</button>
+        <button type="button" id="resetSelectedBtn">Reset edits</button>
+        <button type="button" id="removeSelectedBtn" class="danger">Remove</button>
+      </div>
+    </section>`;
+}
+
+function updateProjectSummary() {
+  const duration = projectDuration();
+  els.projectSummary.textContent = `${state.clips.length} clip${state.clips.length === 1 ? "" : "s"} · ${formatTime(duration)}`;
+  els.timelineDuration.textContent = formatTime(duration);
+  els.stageEmpty.style.display = state.clips.length ? "none" : "grid";
+  setBusy(state.operation);
+}
+
+function renderProject() {
+  renderTimeline();
+  renderInspector();
+  updateProjectSummary();
+  if (!state.operation) void renderSelectedFrame();
+}
+
+function filterString(clip) {
+  return `brightness(${clip.brightness}%) contrast(${clip.contrast}%) saturate(${clip.saturate}%) grayscale(${clip.grayscale}%) sepia(${clip.sepia}%)${clip.blur > 0 ? ` blur(${clip.blur}px)` : ""}`;
+}
+
+function sourceDimensions(source) {
+  return {
+    width: source.videoWidth || source.naturalWidth || source.width || 1,
+    height: source.videoHeight || source.naturalHeight || source.height || 1
+  };
+}
+
+function wrapText(text, maxWidth, fontSize) {
+  const paragraphs = String(text).split(/\n/);
+  const lines = [];
+  for (const paragraph of paragraphs) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) { lines.push(""); continue; }
+    let line = words.shift();
+    for (const word of words) {
+      const candidate = `${line} ${word}`;
+      if (ctx.measureText(candidate).width <= maxWidth) line = candidate;
+      else { lines.push(line); line = word; }
+    }
+    lines.push(line);
+  }
+  return lines.slice(0, Math.max(1, Math.floor(els.canvas.height / (fontSize * 1.2))));
+}
+
+function drawFrame(source, clip) {
+  ctx.save();
+  ctx.filter = "none";
+  ctx.fillStyle = clip.clipBackground || "#000000";
+  ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+  const { width: sourceWidth, height: sourceHeight } = sourceDimensions(source);
+  const rotated = Math.abs(clip.rotation % 180) === 90;
+  const effectiveWidth = rotated ? sourceHeight : sourceWidth;
+  const effectiveHeight = rotated ? sourceWidth : sourceHeight;
+  const rect = computeDrawRect(effectiveWidth, effectiveHeight, els.canvas.width, els.canvas.height, clip.fitMode);
+  const drawWidth = rotated ? rect.height : rect.width;
+  const drawHeight = rotated ? rect.width : rect.height;
+  ctx.translate(els.canvas.width / 2, els.canvas.height / 2);
+  ctx.rotate((clip.rotation * Math.PI) / 180);
+  ctx.scale(clip.flipX ? -1 : 1, clip.flipY ? -1 : 1);
+  if (capabilities.filters) ctx.filter = filterString(clip);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+  ctx.restore();
+
+  if (clip.textOverlay.trim()) {
+    ctx.save();
+    const scale = Math.max(.55, els.canvas.width / 1280);
+    const fontSize = clamp(clip.textSize * scale, 14, els.canvas.height / 4);
+    ctx.font = `800 ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    const maxWidth = els.canvas.width * .88;
+    const lines = wrapText(clip.textOverlay, maxWidth, fontSize);
+    const lineHeight = fontSize * 1.15;
+    const centerY = els.canvas.height * (clip.textPosition / 100);
+    const startY = centerY - ((lines.length - 1) * lineHeight) / 2;
+    for (let index = 0; index < lines.length; index++) {
+      const y = startY + index * lineHeight;
+      if (clip.textShadow) {
+        ctx.lineWidth = Math.max(3, fontSize * .13);
+        ctx.strokeStyle = "rgba(0,0,0,.82)";
+        ctx.strokeText(lines[index], els.canvas.width / 2, y, maxWidth);
+      }
+      ctx.fillStyle = clip.textColor;
+      ctx.fillText(lines[index], els.canvas.width / 2, y, maxWidth);
+    }
+    ctx.restore();
+  }
+}
+
+function setCanvasSize(size, label) {
+  if (els.canvas.width !== size.width || els.canvas.height !== size.height) {
+    els.canvas.width = size.width;
+    els.canvas.height = size.height;
+  }
+  els.stageBadge.textContent = `${els.aspectRatio.value} · ${label}`;
+}
+
+function previewDimensions() {
+  const output = computeOutputSize(els.aspectRatio.value, "balanced");
+  const maxLong = 960;
+  const scale = Math.min(1, maxLong / Math.max(output.width, output.height));
+  return { width: Math.max(1, Math.round(output.width * scale)), height: Math.max(1, Math.round(output.height * scale)) };
+}
+
+async function prepareHiddenVideo(clip, signal = null) {
+  throwIfAborted(signal);
+  const video = els.hiddenVideo;
+  if (video.dataset.clipId !== String(clip.id) || video.src !== clip.url) {
+    await waitForMedia(video, "loadedmetadata", {
+      signal,
+      readyCheck: () => video.dataset.clipId === String(clip.id) && video.readyState >= 1,
+      trigger: () => {
+        video.pause();
+        video.src = clip.url;
+        video.dataset.clipId = String(clip.id);
+        video.load();
+      },
+      errorMessage: `Could not prepare ${clip.name}`
+    });
+  } else if (video.readyState < 1) {
+    await waitForMedia(video, "loadedmetadata", { signal, readyCheck: () => video.readyState >= 1 });
+  }
+  await seekVideo(video, clip.start, MEDIA_TIMEOUT_MS, signal);
+  throwIfAborted(signal);
+  return video;
+}
+
+async function renderSelectedFrame() {
+  if (state.renderController) state.renderController.abort();
+  const controller = new AbortController();
+  state.renderController = controller;
+  const signal = controller.signal;
+  const token = ++state.lastPreviewToken;
+  const clip = selectedClip();
+  setCanvasSize(previewDimensions(), "Preview");
+  if (!clip) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+    if (state.renderController === controller) state.renderController = null;
+    return;
+  }
+  try {
+    if (clip.type === "image") drawFrame(clip.source, clip);
+    else {
+      const video = await prepareHiddenVideo(clip, signal);
+      if (signal.aborted || token !== state.lastPreviewToken || state.operation) return;
+      drawFrame(video, clip);
+    }
+    if (!signal.aborted) els.stageDescription.textContent = `${clip.name} · ${formatTime(Math.ceil(clipDuration(clip)))}`;
+  } catch (error) {
+    if (!isAbortError(error) && !signal.aborted) setStatus(error.message, "error");
+  } finally {
+    if (state.renderController === controller) state.renderController = null;
+  }
+}
+
+function updateProgress(elapsed, total, label) {
+  const fraction = total > 0 ? clamp(elapsed / total, 0, 1) : 0;
+  const percent = Math.round(fraction * 100);
+  els.progressShell.classList.add("visible");
+  els.progressBar.value = fraction;
+  els.progressValue.textContent = `${percent}%`;
+  els.progressLabel.textContent = `${label} · ${formatTime(elapsed)} / ${formatTime(total)}`;
+}
+
+function hideProgress() {
+  els.progressShell.classList.remove("visible");
+  els.progressBar.value = 0;
+}
+
+function waitAnimationFrame(signal = null) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
+    let settled = false;
+    let frameId = 0;
+    let timer = 0;
+    const cleanup = () => {
+      if (frameId) cancelAnimationFrame(frameId);
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+    const onAbort = finish;
+    signal?.addEventListener("abort", onAbort, { once: true });
+    frameId = requestAnimationFrame(finish);
+    timer = setTimeout(finish, FRAME_WAIT_FALLBACK_MS);
+  });
+}
+
+function waitVideoFrame(video, signal) {
+  if (typeof video.requestVideoFrameCallback !== "function") return waitAnimationFrame(signal);
+  return new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
+    let settled = false;
+    let callbackId = null;
+    let timer = 0;
+    const cleanup = () => {
+      if (callbackId !== null && typeof video.cancelVideoFrameCallback === "function") {
+        try { video.cancelVideoFrameCallback(callbackId); } catch (_) {}
+      }
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+    const onAbort = finish;
+    signal?.addEventListener("abort", onAbort, { once: true });
+    callbackId = video.requestVideoFrameCallback(() => {
+      callbackId = null;
+      finish();
+    });
+    timer = setTimeout(finish, FRAME_WAIT_FALLBACK_MS);
+  });
+}
+
+function ensureAudioGraph() {
+  if (state.audio) return state.audio;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return null;
+  const audioContext = new AudioContextClass();
+  const source = audioContext.createMediaElementSource(els.hiddenVideo);
+  const recordingGain = audioContext.createGain();
+  const monitorGain = audioContext.createGain();
+  const destination = audioContext.createMediaStreamDestination();
+  source.connect(recordingGain);
+  recordingGain.connect(destination);
+  source.connect(monitorGain);
+  monitorGain.connect(audioContext.destination);
+  monitorGain.gain.value = 0;
+  state.audio = { audioContext, source, recordingGain, monitorGain, destination };
+  return state.audio;
+}
+
+async function playSequence({ mode, totalDuration, signal }) {
+  const sequence = state.clips.slice();
+  let completed = 0;
+  try {
+    for (let index = 0; index < sequence.length; index++) {
+      throwIfAborted(signal);
+      const clip = sequence[index];
+      const duration = clipDuration(clip);
+      const verb = mode === "export" ? "Exporting" : "Previewing";
+      setStatus(`${verb} clip ${index + 1} of ${sequence.length}: ${clip.name}`);
+      if (clip.type === "image") {
+        const started = performance.now();
+        while (!signal?.aborted) {
+          const elapsed = (performance.now() - started) / 1000;
+          if (elapsed >= duration) break;
+          drawFrame(clip.source, clip);
+          updateProgress(completed + elapsed, totalDuration, verb);
+          await waitAnimationFrame(signal);
+        }
+      } else {
+        const video = await prepareHiddenVideo(clip, signal);
+        video.playbackRate = clamp(clip.speed, .25, 2);
+        if (mode === "preview") {
+          video.muted = true;
+        } else {
+          video.muted = false;
+          if (state.audio) state.audio.recordingGain.gain.value = clamp(clip.volume, 0, 1);
+        }
+        await waitForPromise(video.play(), {
+          signal,
+          timeoutMs: 8000,
+          errorMessage: `Playback did not start for ${clip.name}`
+        });
+        while (!signal?.aborted && !video.ended && video.currentTime < clip.end - .01) {
+          drawFrame(video, clip);
+          const clipElapsed = clamp((video.currentTime - clip.start) / clip.speed, 0, duration);
+          updateProgress(completed + clipElapsed, totalDuration, verb);
+          await waitVideoFrame(video, signal);
+        }
+        video.pause();
+      }
+      if (signal?.aborted) break;
+      completed += duration;
+      updateProgress(completed, totalDuration, mode === "export" ? "Exporting" : "Previewing");
+    }
+  } catch (error) {
+    try { els.hiddenVideo.pause(); } catch (_) {}
+    if (signal?.aborted || isAbortError(error)) return;
+    throw error;
+  }
+}
+
+function primeVideoForGesture() {
+  const firstVideo = state.clips.find((clip) => clip.type === "video");
+  if (!firstVideo) return;
+  if (els.hiddenVideo.dataset.clipId !== String(firstVideo.id)) {
+    els.hiddenVideo.src = firstVideo.url;
+    els.hiddenVideo.dataset.clipId = String(firstVideo.id);
+    els.hiddenVideo.load();
+  }
+  els.hiddenVideo.muted = true;
+  const promise = els.hiddenVideo.play();
+  if (promise && typeof promise.then === "function") {
+    promise.then(() => els.hiddenVideo.pause()).catch(() => {});
+  }
+}
+
+async function previewProject() {
+  if (state.operation || !state.clips.length) return;
+  primeVideoForGesture();
+  const context = beginOperation("preview");
+  if (!context) return;
+  const signal = context.controller.signal;
+  setCanvasSize(previewDimensions(), "Preview");
+  hideProgress();
+  try {
+    await playSequence({ mode: "preview", totalDuration: projectDuration(), signal });
+    if (!context.forced) {
+      setStatus(signal.aborted ? "Preview stopped." : "Preview finished.", signal.aborted ? "warning" : "success");
+    }
+  } catch (error) {
+    if (!signal.aborted && !isAbortError(error)) setStatus(error.message, "error");
+  } finally {
+    try { els.hiddenVideo.pause(); } catch (_) {}
+    finishOperation(context);
+    setCanvasSize(previewDimensions(), "Preview");
+    hideProgress();
+    void renderSelectedFrame();
+  }
+}
+
+function recorderBitrate(size) {
+  const pixels = size.width * size.height;
+  if (pixels >= 1900000) return 10_000_000;
+  if (pixels >= 900000) return 6_000_000;
+  return 3_500_000;
+}
+
+function waitForRecorderStop(recorder, timeoutMs = 12000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      recorder.removeEventListener("stop", onStop);
+      recorder.removeEventListener("error", onError);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onStop = () => finish(resolve);
+    const onError = (event) => finish(reject, event.error || new Error("Recorder failed while stopping"));
+    const timer = setTimeout(() => finish(reject, new Error(`Recorder did not stop within ${Math.round(timeoutMs / 1000)} seconds`)), timeoutMs);
+    recorder.addEventListener("stop", onStop, { once: true });
+    recorder.addEventListener("error", onError, { once: true });
+  });
+}
+
+async function requestWakeLock() {
+  if (!capabilities.wakeLock || !capabilities.secure) return null;
+  try {
+    state.wakeLock = await navigator.wakeLock.request("screen");
+    return state.wakeLock;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function releaseWakeLock() {
+  try {
+    if (state.wakeLock && !state.wakeLock.released) await state.wakeLock.release();
+  } catch (_) {}
+  state.wakeLock = null;
+}
+
+function clearExportResult() {
+  if (state.currentExport?.url) URL.revokeObjectURL(state.currentExport.url);
+  state.currentExport = null;
+  els.exportResult.classList.remove("visible");
+  els.exportResultVideo.pause();
+  els.exportResultVideo.removeAttribute("src");
+  els.exportResultVideo.load();
+}
+
+function setExportResult(blob, recorderFormat, size) {
+  clearExportResult();
+  const baseName = sanitizeFilename(els.projectFilename.value);
+  const filename = `${baseName}.${recorderFormat.extension}`;
+  const url = URL.createObjectURL(blob);
+  const file = new File([blob], filename, { type: recorderFormat.blobType, lastModified: Date.now() });
+  state.currentExport = { blob, file, url, filename, recorderFormat, size };
+  els.exportResultVideo.src = url;
+  els.exportResultMeta.textContent = `${filename} · ${(blob.size / 1048576).toFixed(1)} MB · ${size.width}×${size.height}`;
+  els.exportResult.classList.add("visible");
+  const canShare = capabilities.shareFiles && navigator.canShare({ files: [file] });
+  els.shareExportBtn.disabled = !canShare;
+  els.savePickerBtn.disabled = !capabilities.savePicker;
+}
+
+async function exportProject() {
+  if (state.operation || !state.clips.length) return;
+  if (!capabilities.captureStream || !capabilities.mediaRecorder || !capabilities.recorderFormat) {
+    setStatus("This browser or embedded viewer does not expose Canvas recording. Open the file in Safari or Chrome.", "error");
+    return;
+  }
+  primeVideoForGesture();
+  const context = beginOperation("export");
+  if (!context) return;
+  const signal = context.controller.signal;
+  let audio = null;
+  let audioResumePromise = null;
+  try {
+    audio = ensureAudioGraph();
+    const audioResume = audio?.audioContext.resume();
+    audioResumePromise = audioResume || null;
+  } catch (error) {
+    audio = null;
+    console.warn("Audio routing unavailable; export will continue without audio.", error);
+  }
+
+  clearExportResult();
+  els.progressShell.classList.add("visible");
+  setStatus("Preparing real-time export. Keep this tab visible and the screen awake.");
+  const size = computeOutputSize(els.aspectRatio.value, els.qualityPreset.value);
+  setCanvasSize(size, "Exporting");
+  let stream = null;
+  let recorder = null;
+  let recorderError = null;
+  try {
+    if (audioResumePromise) {
+      await waitForPromise(audioResumePromise, { signal, timeoutMs: 6000, errorMessage: "Audio could not start" });
+    }
+    throwIfAborted(signal);
+    await waitForPromise(requestWakeLock(), { signal, timeoutMs: 4000, errorMessage: "Screen wake lock did not respond" });
+    throwIfAborted(signal);
+    drawFrameForFirstClip();
+    stream = els.canvas.captureStream(30);
+    state.activeStream = stream;
+    if (audio) {
+      const audioTrack = audio.destination.stream.getAudioTracks()[0];
+      if (audioTrack) stream.addTrack(audioTrack);
+    }
+    const chunks = [];
+    const options = { mimeType: capabilities.recorderFormat.mime, videoBitsPerSecond: recorderBitrate(size), audioBitsPerSecond: 160000 };
+    try { recorder = new MediaRecorder(stream, options); }
+    catch (_) { recorder = new MediaRecorder(stream, { mimeType: capabilities.recorderFormat.mime }); }
+    state.activeRecorder = recorder;
+    recorder.ondataavailable = (event) => { if (event.data && event.data.size > 0) chunks.push(event.data); };
+    recorder.onerror = (event) => { recorderError = event.error || new Error("Recorder failed"); };
+    recorder.start(1000);
+    const recorderStopped = waitForRecorderStop(recorder).catch((error) => { recorderError ||= error; });
+    await playSequence({ mode: "export", totalDuration: projectDuration(), signal });
+    if (recorder.state !== "inactive") recorder.stop();
+    await recorderStopped;
+    if (recorderError) throw recorderError;
+    if (context.forced) return;
+    const blob = new Blob(chunks, { type: capabilities.recorderFormat.blobType });
+    if (!blob.size) {
+      if (signal.aborted) {
+        setStatus("Export stopped before enough video data was recorded.", "warning");
+        return;
+      }
+      throw new Error("The browser produced an empty export. Try Mobile safe quality or open the editor in Safari.");
+    }
+    setExportResult(blob, capabilities.recorderFormat, size);
+    setStatus(signal.aborted ? "Partial export created after stopping." : "Export complete. Choose Download, Share, or Open video.", signal.aborted ? "warning" : "success");
+    updateProgress(projectDuration(), projectDuration(), "Export complete");
+  } catch (error) {
+    if (!context.forced) {
+      if (signal.aborted || isAbortError(error)) setStatus("Export stopped.", "warning");
+      else setStatus(`Export failed: ${error.message}`, "error");
+    }
+  } finally {
+    try { els.hiddenVideo.pause(); } catch (_) {}
+    if (recorder && recorder.state !== "inactive") {
+      try { recorder.stop(); } catch (_) {}
+    }
+    state.activeRecorder = null;
+    if (stream) stream.getTracks().forEach((track) => {
+      try { track.stop(); } catch (_) {}
+    });
+    if (state.activeStream === stream) state.activeStream = null;
+    try {
+      await waitForPromise(releaseWakeLock(), { timeoutMs: 3000, errorMessage: "Wake lock cleanup timed out" });
+    } catch (_) {}
+    finishOperation(context);
+    setCanvasSize(previewDimensions(), "Preview");
+    if (!state.currentExport) hideProgress();
+    void renderSelectedFrame();
+  }
+}
+
+function drawFrameForFirstClip() {
+  const first = state.clips[0];
+  if (!first) return;
+  if (first.type === "image") drawFrame(first.source, first);
+  else if (els.hiddenVideo.readyState >= 2 && els.hiddenVideo.dataset.clipId === String(first.id)) drawFrame(els.hiddenVideo, first);
+  else {
+    ctx.fillStyle = first.clipBackground || "#000";
+    ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+  }
+}
+
+function stopCurrentOperation() {
+  const context = state.operationContext;
+  if (!context) return;
+  state.abortRequested = true;
+  if (!context.controller.signal.aborted) context.controller.abort();
+  try { els.hiddenVideo.pause(); } catch (_) {}
+  if (state.activeRecorder && state.activeRecorder.state !== "inactive") {
+    try { state.activeRecorder.requestData(); } catch (_) {}
+    try { state.activeRecorder.stop(); } catch (_) {}
+  }
+  setStatus(`Stopping ${context.name}…`, "warning");
+  if (!context.stopTimer) {
+    context.stopTimer = setTimeout(() => forceStopOperation(context), STOP_WATCHDOG_MS);
+  }
+}
+
+function downloadExport() {
+  if (!state.currentExport) return;
+  const anchor = document.createElement("a");
+  anchor.href = state.currentExport.url;
+  anchor.download = state.currentExport.filename;
+  anchor.rel = "noopener";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setStatus("Download requested. If your viewer blocks it, use Share / Save to Files or Open video.", "success");
+}
+
+async function shareExport() {
+  if (!state.currentExport) return;
+  const data = { files: [state.currentExport.file], title: state.currentExport.filename };
+  if (!navigator.canShare || !navigator.canShare({ files: data.files })) {
+    setStatus("File sharing is unavailable here. Use Download or Open video.", "warning");
+    return;
+  }
+  try {
+    await navigator.share(data);
+    setStatus("Share sheet opened.", "success");
+  } catch (error) {
+    if (error.name !== "AbortError") setStatus(`Share failed: ${error.message}`, "error");
+  }
+}
+
+async function saveWithPicker() {
+  if (!state.currentExport || typeof window.showSaveFilePicker !== "function") return;
+  try {
+    const handle = await window.showSaveFilePicker({
+      suggestedName: state.currentExport.filename,
+      types: [{ description: "Video", accept: { [state.currentExport.recorderFormat.blobType]: [`.${state.currentExport.recorderFormat.extension}`] } }]
+    });
+    const writable = await handle.createWritable();
+    await writable.write(state.currentExport.blob);
+    await writable.close();
+    setStatus("Video saved to the selected location.", "success");
+  } catch (error) {
+    if (error.name !== "AbortError") setStatus(`Save failed: ${error.message}`, "error");
+  }
+}
+
+function openExport() {
+  if (!state.currentExport) return;
+  const opened = window.open(state.currentExport.url, "_blank");
+  if (opened) {
+    try { opened.opener = null; } catch (_) {}
+    setStatus("Exported video opened in a new tab.", "success");
+  } else {
+    els.exportResultVideo.scrollIntoView({ behavior: "smooth", block: "center" });
+    void els.exportResultVideo.play().catch(() => {});
+    setStatus("Pop-up blocked. The exported video is open in the player below.", "warning");
+  }
+}
+
+function moveClip(id, direction) {
+  const index = state.clips.findIndex((clip) => clip.id === id);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= state.clips.length) return;
+  [state.clips[index], state.clips[target]] = [state.clips[target], state.clips[index]];
+  renderProject();
+}
+
+function duplicateSelectedClip(id = state.selectedId) {
+  const source = findClip(id);
+  if (!source) return;
+  const duplicate = { ...source, id: state.nextClipId++, name: `${source.name} copy` };
+  const index = state.clips.findIndex((clip) => clip.id === source.id);
+  state.clips.splice(index + 1, 0, duplicate);
+  state.selectedId = duplicate.id;
+  renderProject();
+}
+
+function revokeClipUrlIfUnused(clip) {
+  if (clip?.type !== "video" || !clip.url) return;
+  const stillReferenced = state.clips.some((candidate) => candidate.url === clip.url);
+  if (!stillReferenced) URL.revokeObjectURL(clip.url);
+}
+
+function removeClip(id) {
+  const index = state.clips.findIndex((clip) => clip.id === id);
+  if (index < 0) return;
+  const [clip] = state.clips.splice(index, 1);
+  revokeClipUrlIfUnused(clip);
+  if (state.selectedId === id) state.selectedId = state.clips[Math.min(index, state.clips.length - 1)]?.id || null;
+  renderProject();
+}
+
+function resetSelectedClip() {
+  const clip = selectedClip();
+  if (!clip) return;
+  const preserved = { id: clip.id, name: clip.name, type: clip.type, source: clip.source, url: clip.url, thumbnail: clip.thumbnail, sourceWidth: clip.sourceWidth, sourceHeight: clip.sourceHeight, duration: clip.duration };
+  const fresh = defaultClip(clip.name);
+  Object.assign(clip, fresh, preserved);
+  if (clip.type === "video") clip.end = round(clip.duration, 2);
+  renderProject();
+}
+
+function clearProject() {
+  if (!state.clips.length) return;
+  if (!confirm("Clear every clip from this project?")) return;
+  const urls = new Set(state.clips.map((clip) => clip.url).filter(Boolean));
+  state.clips = [];
+  urls.forEach((url) => URL.revokeObjectURL(url));
+  state.selectedId = null;
+  state.importJobs = [];
+  clearExportResult();
+  renderImportQueue();
+  renderProject();
+  setStatus("Project cleared.");
+}
+
+function parseInspectorValue(input) {
+  if (input.type === "checkbox") return input.checked;
+  if (input.type === "number" || input.type === "range" || input.dataset.field === "rotation") return Number(input.value);
+  return input.value;
+}
+
+function updateClipField(input) {
+  const clip = selectedClip();
+  const field = input.dataset.field;
+  if (!clip || !field) return;
+  let value = parseInspectorValue(input);
+  if (field === "start") value = clamp(value, 0, Math.max(0, clip.end - .05));
+  if (field === "end") value = clamp(value, clip.start + .05, clip.duration);
+  if (field === "imageDuration") value = clamp(value, .25, 120);
+  if (field === "speed") value = clamp(value, .25, 2);
+  if (field === "volume") value = clamp(value, 0, 1);
+  clip[field] = value;
+  const output = els.inspector.querySelector(`[data-output="${field}"]`);
+  if (output) {
+    const suffix = field === "brightness" || field === "contrast" || field === "saturate" || field === "grayscale" || field === "sepia" || field === "textPosition" ? "%"
+      : field === "blur" ? "px" : field === "textSize" ? "px" : field === "speed" ? "×" : "";
+    output.textContent = `${value}${suffix}`;
+  }
+  renderTimeline();
+  updateProjectSummary();
+  if (!state.operation) void renderSelectedFrame();
+}
+
+function applyFilterPreset(name) {
+  const clip = selectedClip();
+  if (!clip) return;
+  const presets = {
+    clean: { brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0, blur: 0 },
+    vivid: { brightness: 104, contrast: 112, saturate: 138, grayscale: 0, sepia: 0, blur: 0 },
+    mono: { brightness: 102, contrast: 118, saturate: 0, grayscale: 100, sepia: 0, blur: 0 },
+    warm: { brightness: 104, contrast: 106, saturate: 116, grayscale: 0, sepia: 28, blur: 0 }
+  };
+  Object.assign(clip, presets[name] || presets.clean);
+  renderProject();
+}
+
+async function setCustomBackground(file) {
+  if (!file) return;
+  try {
+    setStatus("Optimizing custom background…");
+    const canvas = await decodeImageFileToCanvas(file, MAX_CUSTOM_BG_DIMENSION);
+    state.appearance.customBackground = canvas.toDataURL("image/jpeg", .78);
+    applyAppearance(state.appearance, true);
+    setStatus("Custom background applied.", "success");
+  } catch (error) {
+    setStatus(`Could not use that background: ${error.message}`, "error");
+  }
+}
+
+function handleFilesFromPicker(event) {
+  const files = Array.from(event.target.files || []);
+  event.target.value = "";
+  enqueueFiles(files);
+}
+
+function bindEvents() {
+  els.fileInput.addEventListener("change", handleFilesFromPicker);
+  els.uploadZone.addEventListener("click", (event) => {
+    if (event.target.closest("label")) return;
+    els.fileInput.click();
+  });
+  els.uploadZone.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); els.fileInput.click(); }
+  });
+  for (const eventName of ["dragenter", "dragover"]) {
+    els.uploadZone.addEventListener(eventName, (event) => { event.preventDefault(); els.uploadZone.classList.add("dragging"); });
+  }
+  for (const eventName of ["dragleave", "drop"]) {
+    els.uploadZone.addEventListener(eventName, (event) => { event.preventDefault(); els.uploadZone.classList.remove("dragging"); });
+  }
+  els.uploadZone.addEventListener("drop", (event) => enqueueFiles(event.dataTransfer.files));
+
+  els.previewButtons.forEach((button) => button.addEventListener("click", () => { void previewProject(); }));
+  els.stopButtons.forEach((button) => button.addEventListener("click", stopCurrentOperation));
+  els.exportButtons.forEach((button) => button.addEventListener("click", () => { void exportProject(); }));
+  els.downloadExportBtn.addEventListener("click", downloadExport);
+  els.shareExportBtn.addEventListener("click", () => { void shareExport(); });
+  els.savePickerBtn.addEventListener("click", () => { void saveWithPicker(); });
+  els.openExportBtn.addEventListener("click", openExport);
+
+  els.timeline.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-clip-id]");
+    if (!card) return;
+    const id = Number(card.dataset.clipId);
+    const action = event.target.closest("[data-action]")?.dataset.action;
+    if (action) {
+      event.stopPropagation();
+      if (action === "move-up") moveClip(id, -1);
+      if (action === "move-down") moveClip(id, 1);
+      if (action === "duplicate") duplicateSelectedClip(id);
+      if (action === "remove") removeClip(id);
+      return;
+    }
+    state.selectedId = id;
+    renderProject();
+  });
+  els.timeline.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const card = event.target.closest("[data-clip-id]");
+    if (!card) return;
+    event.preventDefault();
+    state.selectedId = Number(card.dataset.clipId);
+    renderProject();
+  });
+
+  els.inspector.addEventListener("input", (event) => {
+    if (event.target.matches("[data-field]")) updateClipField(event.target);
+  });
+  els.inspector.addEventListener("change", (event) => {
+    if (event.target.matches("[data-field]")) {
+      updateClipField(event.target);
+      if (["start", "end", "imageDuration", "name"].includes(event.target.dataset.field)) renderInspector();
+    }
+  });
+  els.inspector.addEventListener("click", (event) => {
+    const preset = event.target.closest("[data-filter-preset]")?.dataset.filterPreset;
+    if (preset) applyFilterPreset(preset);
+    if (event.target.id === "duplicateSelectedBtn") duplicateSelectedClip();
+    if (event.target.id === "resetSelectedBtn") resetSelectedClip();
+    if (event.target.id === "removeSelectedBtn") removeClip(state.selectedId);
+  });
+
+  document.getElementById("clearProjectBtn").addEventListener("click", clearProject);
+  els.aspectRatio.addEventListener("change", () => { if (!state.operation) void renderSelectedFrame(); });
+  els.qualityPreset.addEventListener("change", () => {
+    const size = computeOutputSize(els.aspectRatio.value, els.qualityPreset.value);
+    setStatus(`Export set to ${size.width}×${size.height}.`);
+  });
+
+  els.appearanceBtn.addEventListener("click", openAppearance);
+  els.closeAppearanceBtn.addEventListener("click", closeAppearance);
+  els.drawerBackdrop.addEventListener("click", closeAppearance);
+  els.appearanceDrawer.addEventListener("click", (event) => {
+    const scene = event.target.closest("[data-scene-choice]")?.dataset.sceneChoice;
+    if (scene) {
+      state.appearance.scene = scene;
+      state.appearance.customBackground = "";
+      applyAppearance(state.appearance, true);
+    }
+  });
+  els.customBgInput.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    void setCustomBackground(file);
+  });
+  els.removeCustomBgBtn.addEventListener("click", () => {
+    state.appearance.customBackground = "";
+    applyAppearance(state.appearance, true);
+  });
+  els.accentColor.addEventListener("input", () => {
+    state.appearance.accent = els.accentColor.value;
+    applyAppearance(state.appearance, true);
+  });
+  els.themeMode.addEventListener("change", () => {
+    state.appearance.theme = els.themeMode.value;
+    applyAppearance(state.appearance, true);
+  });
+  els.buttonSize.addEventListener("input", () => {
+    state.appearance.buttonSize = Number(els.buttonSize.value);
+    applyAppearance(state.appearance, true);
+  });
+  els.buttonRadius.addEventListener("input", () => {
+    state.appearance.buttonRadius = Number(els.buttonRadius.value);
+    applyAppearance(state.appearance, true);
+  });
+  els.resetAppearanceBtn.addEventListener("click", () => {
+    state.appearance = { ...DEFAULT_APPEARANCE };
+    applyAppearance(state.appearance, true);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state.operation) setStatus("Keep this tab visible. Mobile browsers pause rendering in the background.", "warning");
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    if (!state.operationContext) return;
+    console.error("Recovered from an unhandled operation rejection", event.reason);
+    event.preventDefault();
+    forceStopOperation(state.operationContext);
+    setStatus("The editor recovered from a browser media error. Your clips are still safe; try Preview again.", "error");
+  });
+  window.addEventListener("error", (event) => {
+    if (!state.operationContext) return;
+    console.error("Recovered from an operation error", event.error || event.message);
+    forceStopOperation(state.operationContext);
+    setStatus("The editor recovered from a browser error. Your project remains available.", "error");
+  });
+  window.addEventListener("beforeunload", () => {
+    const urls = new Set(state.clips.map((clip) => clip.url).filter(Boolean));
+    urls.forEach((url) => URL.revokeObjectURL(url));
+    if (state.currentExport?.url) URL.revokeObjectURL(state.currentExport.url);
+  });
+}
+
+function installTestHooks() {
+  window.__VEDITOR_TEST__ = {
+    getState: () => ({
+      clips: state.clips.map((clip) => ({ id: clip.id, name: clip.name, type: clip.type, duration: clipDuration(clip) })),
+      selectedId: state.selectedId,
+      operation: state.operation,
+      operationId: state.operationContext?.id || null,
+      operationAborted: state.operationContext?.controller.signal.aborted || false,
+      importJobs: state.importJobs.map((job) => ({ name: job.name, kind: job.kind, status: job.status, detail: job.detail }))
+    }),
+    capabilities: { ...capabilities },
+    applyAppearance: (settings) => applyAppearance({ ...state.appearance, ...settings }),
+    computeOutputSize,
+    standardsMode: document.compatMode
+  };
+}
+
+function init() {
+  applyAppearance(state.appearance);
+  renderCapabilities();
+  bindEvents();
+  renderImportQueue();
+  renderProject();
+  installTestHooks();
+  window.__VEDITOR_BOOTED__ = true;
+  setBusy(null);
+  if (!capabilities.captureStream || !capabilities.recorderFormat) {
+    setStatus("Editing and preview are available, but this viewer cannot export. Open the file in current Safari or Chrome.", "warning");
+  }
+}
+
+init();
+</script>
+</body>
+</html>

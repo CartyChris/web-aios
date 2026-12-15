@@ -67,7 +67,10 @@ http.createServer((req, res) => {
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
     if (j.stream) {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...cors });
-      res.write(`data: ${JSON.stringify({ id: "stub", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: reply }, finish_reason: null }] })}\n\n`);
+      // "@call name {json}" is a native tool call instead of text.
+      const call = /^@call (\S+) (\{[\s\S]*\})$/.exec(reply);
+      const delta = call ? { role: "assistant", tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: call[1], arguments: call[2] } }] } : { role: "assistant", content: reply };
+      res.write(`data: ${JSON.stringify({ id: "stub", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
       res.write(`data: ${JSON.stringify({ id: "stub", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage })}\n\n`);
       res.end("data: [DONE]\n\n");
       return;

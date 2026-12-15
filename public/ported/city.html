@@ -1,0 +1,1499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>City Shooter - Enhanced Demo</title>
+<style>
+  :root { color-scheme: dark; --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px); }
+  * { box-sizing: border-box; touch-action: manipulation; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: Inter, Arial, Helvetica, sans-serif; }
+  body { overscroll-behavior: none; }
+  #container { position: fixed; inset: 0; }
+  #loading {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    background: #07090d; color: #fff; padding: 20px; text-align: center;
+  }
+  #hud {
+    position: fixed; inset: 0; pointer-events: none; z-index: 6; display: none;
+    padding: calc(12px + var(--safe-top)) calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  }
+  .hudRow { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+  .hudPanel {
+    background: rgba(6,10,16,0.55); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
+    padding: 10px 12px; backdrop-filter: blur(7px); color: #fff; min-width: 120px;
+  }
+  .metricLabel { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #a9c1da; }
+  .metricValue { font-size: 20px; font-weight: 700; margin-top: 2px; }
+  #bars { margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .barWrap { width: min(230px, 42vw); }
+  .barLabel { font-size: 12px; margin-bottom: 4px; color: #d5e4f5; }
+  .barOuter { height: 14px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .barInner { height: 100%; width: 100%; transform-origin: left center; }
+  #healthBar { background: linear-gradient(90deg, #41d05b, #ff5757); }
+  #staminaBar { background: linear-gradient(90deg, #43a5ff, #72ffcc); }
+  #messageBanner {
+    position: fixed; left: 50%; top: calc(70px + var(--safe-top)); transform: translateX(-50%);
+    z-index: 8; color: white; font-size: 22px; font-weight: 800; text-shadow: 0 4px 14px rgba(0,0,0,0.7);
+    background: rgba(10,16,26,0.42); padding: 10px 18px; border-radius: 12px; display: none; pointer-events: none;
+    border: 1px solid rgba(255,255,255,0.14);
+  }
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%);
+    z-index: 7; pointer-events: none; display: none;
+  }
+  .crosshairLine { position: absolute; background: rgba(255,255,255,0.95); border-radius: 999px; box-shadow: 0 0 8px rgba(0,0,0,0.65); }
+  #hitMarker {
+    position: fixed; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%) scale(0.7);
+    z-index: 7; pointer-events: none; opacity: 0; transition: opacity 80ms linear, transform 80ms ease-out;
+  }
+  .hitMark { position: absolute; width: 2px; height: 10px; background: rgba(255,255,255,0.95); left: 16px; top: 12px; transform-origin: center bottom; }
+  #damageFlash, #reloadFlash {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5;
+  }
+  #damageFlash { background: radial-gradient(circle at center, rgba(255,0,0,0.08), rgba(255,0,0,0.36)); transition: opacity 120ms linear; }
+  #reloadFlash { background: rgba(255,255,255,0.08); transition: opacity 140ms linear; }
+  #overlay, #pauseOverlay, #gameOverOverlay {
+    position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: rgba(2,4,8,0.72); padding: 20px;
+  }
+  #pauseOverlay, #gameOverOverlay { display: none; z-index: 12; }
+  .panel {
+    width: min(92vw, 760px); background: rgba(8,12,18,0.92); color: white; border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.1); padding: 26px; box-shadow: 0 24px 70px rgba(0,0,0,0.45);
+  }
+  .panel h1, .panel h2 { margin: 0 0 12px; }
+  .panel p { color: #d4deea; line-height: 1.5; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 14px; }
+  .card { background: rgba(255,255,255,0.05); border-radius: 14px; padding: 14px; border: 1px solid rgba(255,255,255,0.08); }
+  .card h3 { margin: 0 0 8px; font-size: 15px; }
+  ul { margin: 8px 0 0 18px; padding: 0; color: #dbe8f5; }
+  li { margin-bottom: 6px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  button {
+    border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 700; cursor: pointer; font-size: 15px;
+  }
+  .primary { background: linear-gradient(180deg, #3ea0ff, #1e73ff); color: #fff; }
+  .secondary { background: #2a3340; color: #fff; }
+  .warning { background: #ff7355; color: #fff; }
+  #touchUi { position: fixed; inset: 0; z-index: 9; pointer-events: none; display: none; }
+  #touchLeft, #touchRight { position: absolute; bottom: calc(16px + var(--safe-bottom)); width: 42vw; max-width: 240px; height: 42vw; max-height: 240px; pointer-events: auto; }
+  #touchLeft { left: calc(12px + var(--safe-left)); }
+  #touchRight { right: calc(12px + var(--safe-right)); }
+  .joystickBase {
+    position: absolute; left: 0; bottom: 0; width: 130px; height: 130px; border-radius: 50%;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+  }
+  .joystickKnob {
+    position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%;
+    background: rgba(255,255,255,0.24); border: 1px solid rgba(255,255,255,0.25);
+    transform: translate(0,0);
+  }
+  .mobileButtons {
+    position: absolute; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(2, minmax(78px, 96px)); gap: 10px;
+  }
+  .touchBtn {
+    pointer-events: auto; min-height: 58px; border-radius: 16px; background: rgba(12,18,28,0.68); color: white;
+    border: 1px solid rgba(255,255,255,0.14); font-weight: 800;
+  }
+  #touchHint {
+    position: absolute; top: calc(12px + var(--safe-top)); right: calc(12px + var(--safe-right));
+    background: rgba(6,10,16,0.58); color: #fff; border-radius: 12px; padding: 8px 10px; font-size: 12px; max-width: 250px; pointer-events: none;
+  }
+  #mobileLookZone {
+    position: fixed; right: 0; top: 0; width: 50vw; height: 100vh; z-index: 8; display: none; pointer-events: auto;
+    background: transparent;
+  }
+  #muteBtnTop {
+    position: fixed; top: calc(12px + var(--safe-top)); right: calc(12px + var(--safe-right)); z-index: 11;
+  }
+  @media (max-width: 760px) {
+    .panel { padding: 20px; }
+    .metricValue { font-size: 18px; }
+    #messageBanner { font-size: 18px; top: calc(60px + var(--safe-top)); }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.154.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="container"></div>
+<div id="loading">Loading City Shooter Enhanced…</div>
+
+<div id="hud">
+  <div class="hudRow">
+    <div class="hudPanel"><div class="metricLabel">Wave</div><div class="metricValue" id="waveValue">1</div></div>
+    <div class="hudPanel"><div class="metricLabel">Score</div><div class="metricValue" id="scoreValue">0</div></div>
+    <div class="hudPanel"><div class="metricLabel">High Score</div><div class="metricValue" id="highScoreValue">0</div></div>
+    <div class="hudPanel"><div class="metricLabel">Enemies</div><div class="metricValue" id="enemiesValue">0</div></div>
+    <div class="hudPanel"><div class="metricLabel">Ammo</div><div class="metricValue" id="ammoValue">30 / 120</div></div>
+  </div>
+  <div id="bars">
+    <div class="barWrap">
+      <div class="barLabel">Health</div>
+      <div class="barOuter"><div class="barInner" id="healthBar"></div></div>
+    </div>
+    <div class="barWrap">
+      <div class="barLabel">Stamina</div>
+      <div class="barOuter"><div class="barInner" id="staminaBar"></div></div>
+    </div>
+  </div>
+</div>
+
+<div id="messageBanner"></div>
+<div id="crosshair">
+  <div id="chTop" class="crosshairLine"></div>
+  <div id="chBottom" class="crosshairLine"></div>
+  <div id="chLeft" class="crosshairLine"></div>
+  <div id="chRight" class="crosshairLine"></div>
+</div>
+<div id="hitMarker">
+  <div class="hitMark" style="transform: rotate(45deg);"></div>
+  <div class="hitMark" style="transform: rotate(135deg);"></div>
+  <div class="hitMark" style="transform: rotate(225deg);"></div>
+  <div class="hitMark" style="transform: rotate(315deg);"></div>
+</div>
+<div id="damageFlash"></div>
+<div id="reloadFlash"></div>
+
+<div id="overlay">
+  <div class="panel">
+    <h1>City Shooter Enhanced</h1>
+    <p>A portable first-person survival demo. Fight through escalating city waves, collect ammo and health drops, and aim for head shots for bonus score.</p>
+    <div class="cols">
+      <div class="card">
+        <h3>Desktop Controls</h3>
+        <ul>
+          <li>WASD: move</li>
+          <li>Mouse: look</li>
+          <li>Left click: fire</li>
+          <li>Shift: sprint</li>
+          <li>R: reload</li>
+          <li>Escape: pause</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Mobile Controls</h3>
+        <ul>
+          <li>Left joystick: move</li>
+          <li>Drag right side: look</li>
+          <li>Fire / Reload / Sprint buttons</li>
+          <li>Landscape is recommended</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Rules</h3>
+        <ul>
+          <li>Enemies damage you on contact with a cooldown</li>
+          <li>Wave clears grant score</li>
+          <li>Health and ammo pickups can drop from kills</li>
+          <li>High score is saved locally if possible</li>
+        </ul>
+      </div>
+    </div>
+    <div class="buttons">
+      <button id="startBtn" class="primary">Start Game</button>
+      <button id="mobileBtn" class="secondary">Start in Mobile Mode</button>
+      <button id="muteBtnMenu" class="secondary">Mute: Off</button>
+    </div>
+  </div>
+</div>
+
+<div id="pauseOverlay">
+  <div class="panel">
+    <h2>Paused</h2>
+    <p>The city is still out there. Resume when you’re ready.</p>
+    <div class="buttons">
+      <button id="resumeBtn" class="primary">Resume</button>
+      <button id="restartBtn" class="secondary">Restart</button>
+    </div>
+  </div>
+</div>
+
+<div id="gameOverOverlay">
+  <div class="panel">
+    <h2>Game Over</h2>
+    <p id="finalSummary">Final score: 0</p>
+    <div class="buttons">
+      <button id="restartBtnGameOver" class="primary">Restart</button>
+      <button id="menuBtn" class="secondary">Back to Menu</button>
+    </div>
+  </div>
+</div>
+
+<button id="muteBtnTop" class="secondary" style="display:none;">Mute: Off</button>
+
+<div id="touchUi">
+  <div id="touchHint">Drag on the right half of the screen to look around.</div>
+  <div id="touchLeft">
+    <div class="joystickBase"></div>
+    <div class="joystickKnob" id="joystickKnob"></div>
+  </div>
+  <div id="touchRight">
+    <div class="mobileButtons">
+      <button class="touchBtn" id="fireBtn">Fire</button>
+      <button class="touchBtn" id="reloadBtn">Reload</button>
+      <button class="touchBtn" id="sprintBtn">Sprint</button>
+      <button class="touchBtn" id="pauseBtn">Pause</button>
+    </div>
+  </div>
+</div>
+<div id="mobileLookZone"></div>
+
+<script type="module">
+import * as THREE from 'three';
+
+const els = {
+  container: document.getElementById('container'),
+  loading: document.getElementById('loading'),
+  hud: document.getElementById('hud'),
+  overlay: document.getElementById('overlay'),
+  pauseOverlay: document.getElementById('pauseOverlay'),
+  gameOverOverlay: document.getElementById('gameOverOverlay'),
+  finalSummary: document.getElementById('finalSummary'),
+  messageBanner: document.getElementById('messageBanner'),
+  crosshair: document.getElementById('crosshair'),
+  hitMarker: document.getElementById('hitMarker'),
+  damageFlash: document.getElementById('damageFlash'),
+  reloadFlash: document.getElementById('reloadFlash'),
+  touchUi: document.getElementById('touchUi'),
+  mobileLookZone: document.getElementById('mobileLookZone'),
+  joystickKnob: document.getElementById('joystickKnob'),
+  muteBtnMenu: document.getElementById('muteBtnMenu'),
+  muteBtnTop: document.getElementById('muteBtnTop'),
+  waveValue: document.getElementById('waveValue'),
+  scoreValue: document.getElementById('scoreValue'),
+  highScoreValue: document.getElementById('highScoreValue'),
+  enemiesValue: document.getElementById('enemiesValue'),
+  ammoValue: document.getElementById('ammoValue'),
+  healthBar: document.getElementById('healthBar'),
+  staminaBar: document.getElementById('staminaBar'),
+  startBtn: document.getElementById('startBtn'),
+  mobileBtn: document.getElementById('mobileBtn'),
+  resumeBtn: document.getElementById('resumeBtn'),
+  restartBtn: document.getElementById('restartBtn'),
+  restartBtnGameOver: document.getElementById('restartBtnGameOver'),
+  menuBtn: document.getElementById('menuBtn'),
+  fireBtn: document.getElementById('fireBtn'),
+  reloadBtn: document.getElementById('reloadBtn'),
+  sprintBtn: document.getElementById('sprintBtn'),
+  pauseBtn: document.getElementById('pauseBtn')
+};
+
+const CONFIG = {
+  worldHalf: 72,
+  playerRadius: 1.0,
+  playerHeight: 1.65,
+  walkSpeed: 7.2,
+  sprintSpeed: 11.0,
+  staminaMax: 100,
+  staminaDrain: 28,
+  staminaRegen: 18,
+  healthMax: 100,
+  contactDamage: 12,
+  contactCooldown: 1.0,
+  invulnTime: 0.65,
+  fireRate: 0.11,
+  reloadTime: 1.25,
+  magazineSize: 30,
+  reserveAmmoStart: 120,
+  pickupDuration: 12,
+  highDpr: 1.75,
+  lowDpr: 1.3,
+  maxEnemiesDesktop: 22,
+  maxEnemiesMobile: 14,
+  muzzleFlashTime: 0.05,
+  waveCountdown: 3.0,
+  intermission: 2.2,
+  enemyDespawnY: -5,
+  mobileLookSensitivity: 0.0032,
+  mouseSensitivity: 0.00225,
+  hitMarkerTime: 0.08,
+};
+
+let renderer, scene, camera;
+let worldGroup, enemyGroup, effectGroup, pickupGroup;
+let sceneReady = false;
+let animationFrameId = 0;
+let prevTime = performance.now();
+let runToken = 0;
+let startTime = 0;
+
+const state = {
+  mode: 'desktop', // desktop or mobile
+  gameState: 'menu', // menu, countdown, playing, paused, intermission, gameOver
+  wave: 1,
+  score: 0,
+  highScore: 0,
+  messageHideTimer: null,
+  countdownTimer: null,
+  intermissionTimer: null,
+  isMuted: false,
+  audioUnlocked: false,
+  hasPointerLock: false,
+  pointerLookActive: false,
+  reloading: false,
+  lastShotTime: 0,
+  mobileLookId: null,
+  joystickId: null,
+  fireHeld: false,
+  sprintHeld: false,
+  joystick: { x: 0, y: 0 },
+  lookDelta: { x: 0, y: 0 },
+  pendingShotVisuals: [],
+  mobileModeForced: false,
+};
+
+const input = {
+  moveForward: false,
+  moveBackward: false,
+  moveLeft: false,
+  moveRight: false,
+  sprint: false,
+  fire: false,
+};
+
+const player = {
+  position: new THREE.Vector3(0, CONFIG.playerHeight, 14),
+  velocity: new THREE.Vector3(),
+  yaw: Math.PI,
+  pitch: 0,
+  health: CONFIG.healthMax,
+  stamina: CONFIG.staminaMax,
+  ammoInMag: CONFIG.magazineSize,
+  reserveAmmo: CONFIG.reserveAmmoStart,
+  invuln: 0,
+  reloadTimer: 0,
+  bob: 0,
+  weaponKick: 0,
+  recoil: 0,
+  headBobOffset: 0,
+};
+
+const raycaster = new THREE.Raycaster();
+const buildingBoxes = [];
+const enemies = [];
+const pickups = [];
+const ephemeralEffects = [];
+const reusable = {
+  tempVec: new THREE.Vector3(),
+  tempVec2: new THREE.Vector3(),
+  tempVec3: new THREE.Vector3(),
+  tempBox: new THREE.Box3(),
+};
+let weaponRig, muzzleFlash, weaponSlide;
+let audioCtx = null;
+const audioGainNodes = {};
+
+function safeLocalStorageGet(key, fallback) {
+  try { const v = window.localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
+}
+function safeLocalStorageSet(key, value) {
+  try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+init().catch((err) => {
+  console.error(err);
+  els.loading.textContent = `Failed to load the game: ${err.message || err}`;
+});
+
+async function init() {
+  if (!window.WebGLRenderingContext) throw new Error('WebGL is not available in this browser.');
+  state.highScore = Number(safeLocalStorageGet('cityShooterHighScore', 0)) || 0;
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = false;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isProbablyMobile() ? CONFIG.lowDpr : CONFIG.highDpr));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  els.container.appendChild(renderer.domElement);
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87a7ca);
+  scene.fog = new THREE.Fog(0x8ca8c1, 35, 150);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 240);
+  scene.add(camera);
+
+  worldGroup = new THREE.Group();
+  enemyGroup = new THREE.Group();
+  effectGroup = new THREE.Group();
+  pickupGroup = new THREE.Group();
+  scene.add(worldGroup, enemyGroup, effectGroup, pickupGroup);
+
+  addLights();
+  buildWorld();
+  buildWeapon();
+  buildCrosshair();
+  hookDomEvents();
+  resetRunValues();
+  syncHud();
+  updateCameraTransform();
+
+  sceneReady = true;
+  els.loading.style.display = 'none';
+  els.overlay.style.display = 'flex';
+  els.crosshair.style.display = 'none';
+  animationFrameId = requestAnimationFrame(loop);
+}
+
+function addLights() {
+  const hemi = new THREE.HemisphereLight(0xcbe6ff, 0x45605d, 1.05);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+  sun.position.set(-25, 40, 15);
+  scene.add(sun);
+}
+
+function buildWorld() {
+  buildingBoxes.length = 0;
+  worldGroup.clear();
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(180, 180),
+    new THREE.MeshStandardMaterial({ color: 0x2e5a36 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0;
+  worldGroup.add(ground);
+
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x2d3138 });
+  const sideMat = new THREE.MeshStandardMaterial({ color: 0x8f969d });
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xf1e7a5, emissive: 0x594d1f, emissiveIntensity: 0.15 });
+  const buildingPalette = [0x78808a, 0x727b6f, 0x8b7d74, 0x5d6878, 0x7c667b, 0x677a7a];
+  const rooftopMat = new THREE.MeshStandardMaterial({ color: 0x3c434b });
+
+  for (let i = -3; i <= 3; i++) {
+    const roadH = new THREE.Mesh(new THREE.BoxGeometry(180, 0.1, 8), roadMat);
+    roadH.position.set(0, 0.04, i * 24);
+    worldGroup.add(roadH);
+    const lineH = new THREE.Mesh(new THREE.BoxGeometry(180, 0.02, 0.25), lineMat);
+    lineH.position.set(0, 0.1, i * 24);
+    worldGroup.add(lineH);
+
+    const roadV = new THREE.Mesh(new THREE.BoxGeometry(8, 0.1, 180), roadMat);
+    roadV.position.set(i * 24, 0.04, 0);
+    worldGroup.add(roadV);
+    const lineV = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.02, 180), lineMat);
+    lineV.position.set(i * 24, 0.1, 0);
+    worldGroup.add(lineV);
+  }
+
+  for (let gx = -3; gx <= 3; gx++) {
+    for (let gz = -3; gz <= 3; gz++) {
+      const cellX = gx * 24;
+      const cellZ = gz * 24;
+      if (Math.abs(cellX) < 10 && Math.abs(cellZ) < 10) continue;
+      const clusterCount = (gx + gz) % 2 === 0 ? 2 : 3;
+      for (let c = 0; c < clusterCount; c++) {
+        const w = THREE.MathUtils.randFloat(6, 10);
+        const d = THREE.MathUtils.randFloat(6, 10);
+        const h = THREE.MathUtils.randFloat(10, 30);
+        const offX = THREE.MathUtils.randFloat(-6, 6);
+        const offZ = THREE.MathUtils.randFloat(-6, 6);
+        const px = cellX + offX;
+        const pz = cellZ + offZ;
+        if (Math.hypot(px, pz - 14) < 12) continue;
+
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color: buildingPalette[Math.floor(Math.random() * buildingPalette.length)] })
+        );
+        body.position.set(px, h / 2, pz);
+        worldGroup.add(body);
+
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.8, d * 0.7), rooftopMat);
+        roof.position.set(px, h + 0.35, pz);
+        worldGroup.add(roof);
+
+        if (Math.random() < 0.55) {
+          const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, THREE.MathUtils.randFloat(1.2, 2.5), 6), rooftopMat);
+          antenna.position.set(px + THREE.MathUtils.randFloat(-1, 1), h + antenna.geometry.parameters.height / 2 + 0.7, pz + THREE.MathUtils.randFloat(-1, 1));
+          worldGroup.add(antenna);
+        }
+
+        const box = { minX: px - w / 2 - 0.7, maxX: px + w / 2 + 0.7, minZ: pz - d / 2 - 0.7, maxZ: pz + d / 2 + 0.7 };
+        buildingBoxes.push(box);
+      }
+    }
+  }
+
+  for (let i = 0; i < 14; i++) {
+    const x = THREE.MathUtils.randFloatSpread(120);
+    const z = THREE.MathUtils.randFloatSpread(120);
+    if (Math.abs(x) < 12 && Math.abs(z) < 12) continue;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 6.5, 8), new THREE.MeshStandardMaterial({ color: 0x474f58 }));
+    pole.position.set(x, 3.25, z);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshStandardMaterial({ color: 0xffe4a8, emissive: 0xffb347, emissiveIntensity: 0.75 }));
+    lamp.position.set(x, 6.25, z);
+    worldGroup.add(pole, lamp);
+  }
+
+  const borderMat = new THREE.MeshStandardMaterial({ color: 0x4e545d });
+  const wallGeomA = new THREE.BoxGeometry(150, 5, 1.8);
+  const wallGeomB = new THREE.BoxGeometry(1.8, 5, 150);
+  const walls = [
+    [-75, 2.5, 0, wallGeomB], [75, 2.5, 0, wallGeomB], [0, 2.5, -75, wallGeomA], [0, 2.5, 75, wallGeomA]
+  ];
+  for (const [x, y, z, geom] of walls) {
+    const wall = new THREE.Mesh(geom, borderMat);
+    wall.position.set(x, y, z);
+    worldGroup.add(wall);
+  }
+}
+
+function buildWeapon() {
+  weaponRig = new THREE.Group();
+  camera.add(weaponRig);
+  weaponRig.position.set(0.34, -0.32, -0.72);
+
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e2329, metalness: 0.2, roughness: 0.7 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x4c5560, metalness: 0.1, roughness: 0.65 });
+  const glowMat = new THREE.MeshStandardMaterial({ color: 0xaad7ff, emissive: 0x2c80ff, emissiveIntensity: 0.35 });
+  const main = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.85), frameMat);
+  main.position.set(0, 0, 0);
+  weaponRig.add(main);
+
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.23, 0.17), accentMat);
+  grip.position.set(-0.03, -0.18, -0.18);
+  grip.rotation.x = -0.28;
+  weaponRig.add(grip);
+
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.28), accentMat);
+  stock.position.set(0, 0.02, -0.52);
+  weaponRig.add(stock);
+
+  weaponSlide = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.24), glowMat);
+  weaponSlide.position.set(0.02, 0.07, 0.05);
+  weaponRig.add(weaponSlide);
+
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 10), frameMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.02, 0.46);
+  weaponRig.add(barrel);
+
+  muzzleFlash = new THREE.Mesh(
+    new THREE.SphereGeometry(0.045, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff0aa, transparent: true, opacity: 0.0 })
+  );
+  muzzleFlash.position.set(0, 0.02, 0.59);
+  weaponRig.add(muzzleFlash);
+}
+
+function buildCrosshair() {
+  const spread = 9;
+  const length = 8;
+  const thickness = 2;
+  const top = document.getElementById('chTop');
+  const bottom = document.getElementById('chBottom');
+  const left = document.getElementById('chLeft');
+  const right = document.getElementById('chRight');
+  top.style.width = `${thickness}px`; top.style.height = `${length}px`; top.style.left = '12px'; top.style.top = `${1}px`;
+  bottom.style.width = `${thickness}px`; bottom.style.height = `${length}px`; bottom.style.left = '12px'; bottom.style.top = `${spread + 7}px`;
+  left.style.width = `${length}px`; left.style.height = `${thickness}px`; left.style.left = `${1}px`; left.style.top = '12px';
+  right.style.width = `${length}px`; right.style.height = `${thickness}px`; right.style.left = `${spread + 7}px`; right.style.top = '12px';
+}
+
+function hookDomEvents() {
+  window.addEventListener('resize', onResize);
+  window.addEventListener('blur', () => { if (state.gameState === 'playing') pauseGame(); clearInputs(); });
+
+  document.addEventListener('pointerlockchange', onPointerLockChange);
+  document.addEventListener('mousemove', onMouseMove);
+  document.addEventListener('keydown', onKeyDown);
+  document.addEventListener('keyup', onKeyUp);
+  document.addEventListener('mousedown', onMouseDown);
+  document.addEventListener('mouseup', () => { input.fire = false; });
+
+  els.startBtn.addEventListener('click', () => startGame(false));
+  els.mobileBtn.addEventListener('click', () => startGame(true));
+  els.resumeBtn.addEventListener('click', resumeGame);
+  els.restartBtn.addEventListener('click', () => restartGame());
+  els.restartBtnGameOver.addEventListener('click', () => restartGame());
+  els.menuBtn.addEventListener('click', backToMenu);
+
+  els.fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); input.fire = true; state.fireHeld = true; });
+  els.fireBtn.addEventListener('pointerup', (e) => { e.preventDefault(); input.fire = false; state.fireHeld = false; });
+  els.fireBtn.addEventListener('pointercancel', () => { input.fire = false; state.fireHeld = false; });
+  els.reloadBtn.addEventListener('click', (e) => { e.preventDefault(); triggerReload(); });
+  els.sprintBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); state.sprintHeld = true; input.sprint = true; });
+  els.sprintBtn.addEventListener('pointerup', (e) => { e.preventDefault(); state.sprintHeld = false; input.sprint = false; });
+  els.sprintBtn.addEventListener('pointercancel', () => { state.sprintHeld = false; input.sprint = false; });
+  els.pauseBtn.addEventListener('click', (e) => { e.preventDefault(); pauseGame(); });
+
+  const toggleMute = () => {
+    state.isMuted = !state.isMuted;
+    syncMuteButtons();
+  };
+  els.muteBtnMenu.addEventListener('click', toggleMute);
+  els.muteBtnTop.addEventListener('click', toggleMute);
+
+  setupTouchControls();
+}
+
+function setupTouchControls() {
+  const leftZone = document.getElementById('touchLeft');
+  const knob = els.joystickKnob;
+  const radius = 42;
+
+  leftZone.addEventListener('pointerdown', (e) => {
+    if (state.mode !== 'mobile') return;
+    state.joystickId = e.pointerId;
+    leftZone.setPointerCapture(e.pointerId);
+    updateJoystickFromEvent(e, leftZone, knob, radius);
+  });
+  leftZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== state.joystickId) return;
+    updateJoystickFromEvent(e, leftZone, knob, radius);
+  });
+  const resetJoystick = () => {
+    state.joystickId = null;
+    state.joystick.x = 0; state.joystick.y = 0;
+    knob.style.transform = 'translate(0px, 0px)';
+  };
+  leftZone.addEventListener('pointerup', (e) => { if (e.pointerId === state.joystickId) resetJoystick(); });
+  leftZone.addEventListener('pointercancel', (e) => { if (e.pointerId === state.joystickId) resetJoystick(); });
+
+  els.mobileLookZone.addEventListener('pointerdown', (e) => {
+    if (state.mode !== 'mobile') return;
+    state.mobileLookId = e.pointerId;
+    state.lookDelta.x = 0; state.lookDelta.y = 0;
+    els.mobileLookZone.setPointerCapture(e.pointerId);
+    state.lastLookPos = { x: e.clientX, y: e.clientY };
+  });
+  els.mobileLookZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== state.mobileLookId || !state.lastLookPos) return;
+    const dx = e.clientX - state.lastLookPos.x;
+    const dy = e.clientY - state.lastLookPos.y;
+    state.lastLookPos = { x: e.clientX, y: e.clientY };
+    state.lookDelta.x += dx;
+    state.lookDelta.y += dy;
+  });
+  const endLook = (e) => {
+    if (e.pointerId === state.mobileLookId) {
+      state.mobileLookId = null;
+      state.lastLookPos = null;
+      state.lookDelta.x = 0; state.lookDelta.y = 0;
+    }
+  };
+  els.mobileLookZone.addEventListener('pointerup', endLook);
+  els.mobileLookZone.addEventListener('pointercancel', endLook);
+}
+
+function updateJoystickFromEvent(e, zone, knob, radius) {
+  const rect = zone.getBoundingClientRect();
+  const centerX = rect.left + 65;
+  const centerY = rect.bottom - 65;
+  let dx = e.clientX - centerX;
+  let dy = e.clientY - centerY;
+  const dist = Math.hypot(dx, dy);
+  if (dist > radius) {
+    dx = (dx / dist) * radius;
+    dy = (dy / dist) * radius;
+  }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  state.joystick.x = dx / radius;
+  state.joystick.y = dy / radius;
+}
+
+function syncMuteButtons() {
+  const label = `Mute: ${state.isMuted ? 'On' : 'Off'}`;
+  els.muteBtnMenu.textContent = label;
+  els.muteBtnTop.textContent = label;
+}
+
+function isProbablyMobile() {
+  return window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+function unlockAudio() {
+  if (state.audioUnlocked || state.isMuted) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    state.audioUnlocked = true;
+    if (!audioGainNodes.master) {
+      const master = audioCtx.createGain();
+      master.gain.value = 0.12;
+      master.connect(audioCtx.destination);
+      audioGainNodes.master = master;
+    }
+  } catch {
+    state.audioUnlocked = false;
+  }
+}
+
+function playTone(type, frequency, duration, volume, ramp = 'exponential') {
+  if (state.isMuted) return;
+  if (!audioCtx && !state.audioUnlocked) unlockAudio();
+  if (!audioCtx || !audioGainNodes.master) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = frequency;
+  gain.gain.value = volume;
+  osc.connect(gain);
+  gain.connect(audioGainNodes.master);
+  const now = audioCtx.currentTime;
+  gain.gain.setValueAtTime(volume, now);
+  if (ramp === 'linear') {
+    gain.gain.linearRampToValueAtTime(0.0001, now + duration);
+  } else {
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  }
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+function playNoiseBurst(duration, volume) {
+  if (state.isMuted) return;
+  if (!audioCtx && !state.audioUnlocked) unlockAudio();
+  if (!audioCtx || !audioGainNodes.master) return;
+  const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = 1200;
+  const gain = audioCtx.createGain();
+  gain.gain.value = volume;
+  src.connect(filter); filter.connect(gain); gain.connect(audioGainNodes.master);
+  src.start();
+}
+
+function playGunshot() { playTone('square', 180, 0.06, 0.22); playTone('triangle', 90, 0.09, 0.12); playNoiseBurst(0.05, 0.12); }
+function playHit() { playTone('triangle', 420, 0.05, 0.06); }
+function playReload() { playTone('sine', 260, 0.08, 0.04, 'linear'); setTimeout(() => playTone('sine', 330, 0.08, 0.04, 'linear'), 100); }
+function playPickup() { playTone('triangle', 540, 0.12, 0.06); }
+function playDamage() { playTone('sawtooth', 140, 0.14, 0.08); }
+function playWave() { playTone('triangle', 420, 0.08, 0.06); setTimeout(() => playTone('triangle', 520, 0.09, 0.07), 90); }
+
+function resetRunValues() {
+  clearTimers();
+  runToken += 1;
+  player.position.set(0, CONFIG.playerHeight, 14);
+  player.yaw = Math.PI;
+  player.pitch = 0;
+  player.health = CONFIG.healthMax;
+  player.stamina = CONFIG.staminaMax;
+  player.ammoInMag = CONFIG.magazineSize;
+  player.reserveAmmo = CONFIG.reserveAmmoStart;
+  player.invuln = 0;
+  player.reloadTimer = 0;
+  player.bob = 0;
+  player.weaponKick = 0;
+  player.recoil = 0;
+  state.wave = 1;
+  state.score = 0;
+  state.reloading = false;
+  state.lastShotTime = 0;
+  clearEnemyList();
+  clearPickups();
+  clearEffects();
+  clearInputs();
+}
+
+function clearEnemyList() {
+  for (const enemy of enemies) enemyGroup.remove(enemy.group);
+  enemies.length = 0;
+}
+function clearPickups() {
+  for (const pickup of pickups) pickupGroup.remove(pickup.mesh);
+  pickups.length = 0;
+}
+function clearEffects() {
+  for (const fx of ephemeralEffects) effectGroup.remove(fx.mesh);
+  ephemeralEffects.length = 0;
+}
+function clearTimers() {
+  if (state.messageHideTimer) clearTimeout(state.messageHideTimer);
+  if (state.countdownTimer) clearTimeout(state.countdownTimer);
+  if (state.intermissionTimer) clearTimeout(state.intermissionTimer);
+  state.messageHideTimer = state.countdownTimer = state.intermissionTimer = null;
+}
+function clearInputs() {
+  input.moveForward = false; input.moveBackward = false; input.moveLeft = false; input.moveRight = false; input.sprint = false; input.fire = false;
+  state.fireHeld = false; state.sprintHeld = false; state.joystick.x = 0; state.joystick.y = 0; state.lookDelta.x = 0; state.lookDelta.y = 0;
+  els.joystickKnob.style.transform = 'translate(0px, 0px)';
+}
+
+function startGame(forceMobile) {
+  state.mode = forceMobile || (isProbablyMobile() && !document.pointerLockElement) ? 'mobile' : 'desktop';
+  state.mobileModeForced = forceMobile;
+  unlockAudio();
+  resetRunValues();
+  applyModeUi();
+  els.overlay.style.display = 'none';
+  els.gameOverOverlay.style.display = 'none';
+  els.pauseOverlay.style.display = 'none';
+  els.hud.style.display = 'block';
+  els.crosshair.style.display = 'block';
+  els.muteBtnTop.style.display = 'block';
+  beginCountdown();
+  if (state.mode === 'desktop') requestPointerLock();
+}
+
+function applyModeUi() {
+  const mobile = state.mode === 'mobile';
+  els.touchUi.style.display = mobile ? 'block' : 'none';
+  els.mobileLookZone.style.display = mobile ? 'block' : 'none';
+}
+
+function backToMenu() {
+  clearTimers();
+  state.gameState = 'menu';
+  if (document.pointerLockElement) document.exitPointerLock();
+  state.hasPointerLock = false;
+  clearInputs();
+  els.hud.style.display = 'none';
+  els.crosshair.style.display = 'none';
+  els.pauseOverlay.style.display = 'none';
+  els.gameOverOverlay.style.display = 'none';
+  els.touchUi.style.display = 'none';
+  els.mobileLookZone.style.display = 'none';
+  els.overlay.style.display = 'flex';
+  els.muteBtnTop.style.display = 'none';
+  hideMessage();
+}
+
+function beginCountdown() {
+  state.gameState = 'countdown';
+  showMessage(`Wave ${state.wave} begins in ${CONFIG.waveCountdown.toFixed(0)}`);
+  let count = CONFIG.waveCountdown;
+  const token = runToken;
+  function tick() {
+    if (token !== runToken || state.gameState !== 'countdown') return;
+    if (count <= 0) {
+      spawnWave(state.wave);
+      state.gameState = 'playing';
+      showMessage(`Wave ${state.wave} - Fight!`, 900);
+      playWave();
+      return;
+    }
+    showMessage(`Wave ${state.wave} begins in ${count}`, 700);
+    count -= 1;
+    state.countdownTimer = setTimeout(tick, 750);
+  }
+  tick();
+}
+
+function restartGame() {
+  if (document.pointerLockElement && state.mode === 'desktop') document.exitPointerLock();
+  startGame(state.mode === 'mobile');
+}
+
+function requestPointerLock() {
+  if (state.mode !== 'desktop') return;
+  renderer.domElement.requestPointerLock?.();
+}
+
+function onPointerLockChange() {
+  state.hasPointerLock = document.pointerLockElement === renderer.domElement;
+  state.pointerLookActive = state.hasPointerLock;
+  if (!state.hasPointerLock && state.gameState === 'playing' && state.mode === 'desktop') {
+    pauseGame();
+  }
+}
+
+function pauseGame() {
+  if (!['playing', 'countdown', 'intermission'].includes(state.gameState)) return;
+  state.gameState = 'paused';
+  clearInputs();
+  els.pauseOverlay.style.display = 'flex';
+  hideMessage();
+}
+
+function resumeGame() {
+  if (state.gameState !== 'paused') return;
+  els.pauseOverlay.style.display = 'none';
+  state.gameState = 'playing';
+  if (state.mode === 'desktop') requestPointerLock();
+}
+
+function endGame() {
+  state.gameState = 'gameOver';
+  clearTimers();
+  clearInputs();
+  if (document.pointerLockElement) document.exitPointerLock();
+  state.hasPointerLock = false;
+  if (state.score > state.highScore) {
+    state.highScore = state.score;
+    safeLocalStorageSet('cityShooterHighScore', state.highScore);
+  }
+  syncHud();
+  els.finalSummary.textContent = `Final score: ${state.score} | Waves cleared: ${Math.max(0, state.wave - 1)} | High score: ${state.highScore}`;
+  els.gameOverOverlay.style.display = 'flex';
+  showMessage('You were overwhelmed.', 1200);
+}
+
+function showMessage(text, duration = 1500) {
+  els.messageBanner.textContent = text;
+  els.messageBanner.style.display = 'block';
+  if (state.messageHideTimer) clearTimeout(state.messageHideTimer);
+  if (duration > 0) {
+    state.messageHideTimer = setTimeout(() => {
+      if (els.messageBanner.textContent === text) hideMessage();
+    }, duration);
+  }
+}
+function hideMessage() { els.messageBanner.style.display = 'none'; }
+
+function onResize() {
+  if (!renderer || !camera) return;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isProbablyMobile() ? CONFIG.lowDpr : CONFIG.highDpr));
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function onKeyDown(e) {
+  if (state.mode !== 'mobile' && (state.gameState === 'playing' || state.gameState === 'countdown' || state.gameState === 'intermission')) {
+    if (e.code === 'KeyW') input.moveForward = true;
+    if (e.code === 'KeyS') input.moveBackward = true;
+    if (e.code === 'KeyA') input.moveLeft = true;
+    if (e.code === 'KeyD') input.moveRight = true;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.sprint = true;
+    if (e.code === 'KeyR') triggerReload();
+    if (e.code === 'Escape') pauseGame();
+  }
+}
+function onKeyUp(e) {
+  if (e.code === 'KeyW') input.moveForward = false;
+  if (e.code === 'KeyS') input.moveBackward = false;
+  if (e.code === 'KeyA') input.moveLeft = false;
+  if (e.code === 'KeyD') input.moveRight = false;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.sprint = false;
+}
+function onMouseMove(e) {
+  if (state.mode !== 'desktop' || !state.hasPointerLock) return;
+  player.yaw -= e.movementX * CONFIG.mouseSensitivity;
+  player.pitch -= e.movementY * CONFIG.mouseSensitivity;
+  player.pitch = THREE.MathUtils.clamp(player.pitch, -1.35, 1.35);
+}
+function onMouseDown(e) {
+  unlockAudio();
+  if (state.mode === 'desktop' && state.gameState === 'playing' && state.hasPointerLock) {
+    if (e.button === 0) input.fire = true;
+  }
+}
+
+function updateLookFromTouch() {
+  if (state.mode !== 'mobile') return;
+  if (state.lookDelta.x || state.lookDelta.y) {
+    player.yaw -= state.lookDelta.x * CONFIG.mobileLookSensitivity;
+    player.pitch -= state.lookDelta.y * CONFIG.mobileLookSensitivity;
+    player.pitch = THREE.MathUtils.clamp(player.pitch, -1.2, 1.2);
+    state.lookDelta.x = 0;
+    state.lookDelta.y = 0;
+  }
+}
+
+function spawnWave(wave) {
+  clearEnemyList();
+  const cap = state.mode === 'mobile' ? CONFIG.maxEnemiesMobile : CONFIG.maxEnemiesDesktop;
+  const count = Math.min(cap, 5 + wave * 2);
+  for (let i = 0; i < count; i++) {
+    enemies.push(createEnemy(wave));
+  }
+  syncHud();
+}
+
+function createEnemy(wave) {
+  const variant = Math.floor(Math.random() * 3);
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: [0xde5d55, 0xc86bf2, 0xff8a45][variant] });
+  const darkMat = new THREE.MeshStandardMaterial({ color: [0x7d1d18, 0x4e1a64, 0x6f3a18][variant] });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 1.0), bodyMat);
+  body.position.y = 1.1;
+  group.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 14), new THREE.MeshStandardMaterial({ color: 0xffd6b8 }));
+  head.position.y = 2.28;
+  head.userData.isHead = true;
+  group.add(head);
+  const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.95, 0.28), darkMat);
+  const leg2 = leg1.clone();
+  leg1.position.set(-0.25, 0.45, 0); leg2.position.set(0.25, 0.45, 0);
+  group.add(leg1, leg2);
+  const arm1 = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.0, 0.25), darkMat);
+  const arm2 = arm1.clone();
+  arm1.position.set(-0.95, 1.25, 0); arm2.position.set(0.95, 1.25, 0);
+  group.add(arm1, arm2);
+
+  const hpBarBg = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.12), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55 }));
+  hpBarBg.position.set(0, 3.1, 0);
+  group.add(hpBarBg);
+  const hpBar = new THREE.Mesh(new THREE.PlaneGeometry(1.08, 0.07), new THREE.MeshBasicMaterial({ color: 0x43d45f }));
+  hpBar.position.set(0, 3.1, 0.01);
+  group.add(hpBar);
+
+  const spawn = getSpawnPosition();
+  group.position.set(spawn.x, 0, spawn.z);
+  enemyGroup.add(group);
+
+  const maxHealth = Math.min(18 + wave * 3, 58);
+  const speed = Math.min(2.2 + wave * 0.17 + Math.random() * 0.3, 5.4);
+  const enemy = {
+    group, body, head, hpBar, leg1, leg2, arm1, arm2,
+    maxHealth, health: maxHealth, speed,
+    radius: 0.78,
+    velocity: new THREE.Vector3(),
+    attackCooldown: 0,
+    hurtTimer: 0,
+    walkCycle: Math.random() * Math.PI * 2,
+  };
+  group.userData.enemyRef = enemy;
+  body.userData.enemyRef = enemy;
+  head.userData.enemyRef = enemy;
+  return enemy;
+}
+
+function getSpawnPosition() {
+  let pos = { x: 0, z: 0 };
+  let attempts = 0;
+  while (attempts < 200) {
+    attempts++;
+    const side = Math.floor(Math.random() * 4);
+    const dist = THREE.MathUtils.randFloat(28, CONFIG.worldHalf - 8);
+    if (side === 0) pos = { x: dist, z: THREE.MathUtils.randFloatSpread(CONFIG.worldHalf * 1.8) };
+    if (side === 1) pos = { x: -dist, z: THREE.MathUtils.randFloatSpread(CONFIG.worldHalf * 1.8) };
+    if (side === 2) pos = { x: THREE.MathUtils.randFloatSpread(CONFIG.worldHalf * 1.8), z: dist };
+    if (side === 3) pos = { x: THREE.MathUtils.randFloatSpread(CONFIG.worldHalf * 1.8), z: -dist };
+    if (!positionBlocked(pos.x, pos.z, 1.1) && Math.hypot(pos.x - player.position.x, pos.z - player.position.z) > 20) {
+      return pos;
+    }
+  }
+  return { x: 30, z: -30 };
+}
+
+function positionBlocked(x, z, radius) {
+  if (Math.abs(x) > CONFIG.worldHalf - radius || Math.abs(z) > CONFIG.worldHalf - radius) return true;
+  for (const b of buildingBoxes) {
+    const closestX = Math.max(b.minX, Math.min(x, b.maxX));
+    const closestZ = Math.max(b.minZ, Math.min(z, b.maxZ));
+    if ((x - closestX) ** 2 + (z - closestZ) ** 2 < radius * radius) return true;
+  }
+  return false;
+}
+
+function tryMoveCircle(currentX, currentZ, nextX, nextZ, radius) {
+  const safeX = THREE.MathUtils.clamp(nextX, -CONFIG.worldHalf + radius, CONFIG.worldHalf - radius);
+  const safeZ = THREE.MathUtils.clamp(nextZ, -CONFIG.worldHalf + radius, CONFIG.worldHalf - radius);
+  let resolvedX = safeX;
+  let resolvedZ = safeZ;
+
+  const collideAt = (x, z, box) => {
+    const cx = Math.max(box.minX, Math.min(x, box.maxX));
+    const cz = Math.max(box.minZ, Math.min(z, box.maxZ));
+    return (x - cx) ** 2 + (z - cz) ** 2 < radius * radius;
+  };
+
+  for (const box of buildingBoxes) {
+    if (collideAt(resolvedX, resolvedZ, box)) {
+      const tryXOnly = !collideAt(resolvedX, currentZ, box);
+      const tryZOnly = !collideAt(currentX, resolvedZ, box);
+      if (tryXOnly) resolvedZ = currentZ;
+      else if (tryZOnly) resolvedX = currentX;
+      else {
+        resolvedX = currentX;
+        resolvedZ = currentZ;
+      }
+    }
+  }
+  return { x: resolvedX, z: resolvedZ };
+}
+
+function updatePlayer(delta) {
+  if (!['playing', 'countdown', 'intermission'].includes(state.gameState)) return;
+  updateLookFromTouch();
+
+  let moveX = 0;
+  let moveZ = 0;
+  if (state.mode === 'mobile') {
+    moveX = state.joystick.x;
+    moveZ = state.joystick.y;
+  } else {
+    if (input.moveForward) moveZ -= 1;
+    if (input.moveBackward) moveZ += 1;
+    if (input.moveLeft) moveX -= 1;
+    if (input.moveRight) moveX += 1;
+  }
+
+  const moving = moveX !== 0 || moveZ !== 0;
+  const wantsSprint = state.mode === 'mobile' ? state.sprintHeld : input.sprint;
+  const canSprint = wantsSprint && moving && player.stamina > 0.5;
+  const speed = canSprint ? CONFIG.sprintSpeed : CONFIG.walkSpeed;
+  if (moving) {
+    const len = Math.hypot(moveX, moveZ) || 1;
+    moveX /= len; moveZ /= len;
+    const forward = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
+    const right = new THREE.Vector3(forward.z, 0, -forward.x);
+    const worldMove = reusable.tempVec.copy(forward).multiplyScalar(-moveZ).addScaledVector(right, moveX).normalize().multiplyScalar(speed * delta);
+    const next = tryMoveCircle(player.position.x, player.position.z, player.position.x + worldMove.x, player.position.z + worldMove.z, CONFIG.playerRadius);
+    player.position.x = next.x;
+    player.position.z = next.z;
+    player.bob += delta * (canSprint ? 12.5 : 8.5);
+  } else {
+    player.bob = 0;
+  }
+
+  if (canSprint) player.stamina = Math.max(0, player.stamina - CONFIG.staminaDrain * delta);
+  else player.stamina = Math.min(CONFIG.staminaMax, player.stamina + CONFIG.staminaRegen * delta);
+
+  if (player.invuln > 0) player.invuln -= delta;
+  if (player.reloadTimer > 0) {
+    player.reloadTimer -= delta;
+    if (player.reloadTimer <= 0) completeReload();
+  }
+  if (player.weaponKick > 0) player.weaponKick = Math.max(0, player.weaponKick - delta * 5.4);
+  if (player.recoil > 0) player.recoil = Math.max(0, player.recoil - delta * 8.5);
+  updateCameraTransform();
+}
+
+function updateCameraTransform() {
+  const bobOffset = Math.sin(player.bob) * 0.035 * ((state.mode === 'mobile' ? Math.hypot(state.joystick.x, state.joystick.y) > 0.08 : input.moveForward || input.moveBackward || input.moveLeft || input.moveRight) ? 1 : 0);
+  camera.position.set(player.position.x, CONFIG.playerHeight + bobOffset, player.position.z);
+  camera.rotation.set(player.pitch + player.recoil, player.yaw, 0, 'YXZ');
+  if (weaponRig) {
+    weaponRig.position.set(0.34, -0.32 - player.weaponKick * 0.12 + bobOffset * 0.5, -0.72 + player.weaponKick * 0.07);
+    weaponRig.rotation.set(0.02 + player.weaponKick * 0.08, 0.04, -0.02);
+    weaponSlide.position.z = 0.05 - player.weaponKick * 0.06;
+  }
+}
+
+function triggerReload() {
+  if (state.gameState !== 'playing') return;
+  if (state.reloading) return;
+  if (player.ammoInMag >= CONFIG.magazineSize) return;
+  if (player.reserveAmmo <= 0) return;
+  state.reloading = true;
+  player.reloadTimer = CONFIG.reloadTime;
+  showMessage('Reloading…', 900);
+  playReload();
+  els.reloadFlash.style.opacity = '0.22';
+  setTimeout(() => { els.reloadFlash.style.opacity = '0'; }, 120);
+}
+
+function completeReload() {
+  state.reloading = false;
+  const needed = CONFIG.magazineSize - player.ammoInMag;
+  const taken = Math.min(needed, player.reserveAmmo);
+  player.reserveAmmo -= taken;
+  player.ammoInMag += taken;
+  syncHud();
+}
+
+function updateCombat(delta, now) {
+  if (state.gameState !== 'playing') return;
+  if (state.mode === 'mobile') input.sprint = state.sprintHeld;
+  const wantsFire = state.mode === 'mobile' ? state.fireHeld : input.fire;
+  if (wantsFire) tryShoot(now);
+}
+
+function tryShoot(now) {
+  if (state.reloading) return;
+  if (player.ammoInMag <= 0) {
+    triggerReload();
+    return;
+  }
+  if (now - state.lastShotTime < CONFIG.fireRate) return;
+  state.lastShotTime = now;
+  player.ammoInMag -= 1;
+  syncHud();
+  unlockAudio();
+  playGunshot();
+  player.weaponKick = 1;
+  player.recoil = Math.min(0.08, player.recoil + 0.018);
+  muzzleFlash.material.opacity = 1;
+  const decayAt = performance.now() + CONFIG.muzzleFlashTime * 1000;
+  ephemeralEffects.push({ kind: 'muzzle', mesh: muzzleFlash, timeLeft: CONFIG.muzzleFlashTime, update: (fx, dt) => { fx.timeLeft -= dt; fx.mesh.material.opacity = Math.max(0, fx.timeLeft / CONFIG.muzzleFlashTime); } });
+
+  const direction = new THREE.Vector3();
+  camera.getWorldDirection(direction);
+  raycaster.set(camera.position, direction);
+  const objects = [];
+  for (const enemy of enemies) { objects.push(enemy.head, enemy.body); }
+  const hits = raycaster.intersectObjects(objects, false);
+
+  const start = camera.position.clone();
+  const end = start.clone().add(direction.clone().multiplyScalar(90));
+  let impactPoint = end.clone();
+  let didHit = false;
+  let killed = false;
+  if (hits.length) {
+    const hit = hits[0];
+    impactPoint.copy(hit.point);
+    const target = hit.object.userData.enemyRef;
+    if (target) {
+      didHit = true;
+      const headshot = !!hit.object.userData.isHead;
+      const damage = headshot ? 16 : 9;
+      damageEnemy(target, damage, headshot, hit.point);
+      killed = target.health <= 0;
+    }
+  }
+  createTracer(start, impactPoint, didHit);
+  createSpark(impactPoint, didHit ? 0xfff099 : 0xdde7ff);
+  if (didHit) flashHitMarker();
+}
+
+function flashHitMarker() {
+  els.hitMarker.style.opacity = '1';
+  els.hitMarker.style.transform = 'translate(-50%, -50%) scale(1)';
+  setTimeout(() => {
+    els.hitMarker.style.opacity = '0';
+    els.hitMarker.style.transform = 'translate(-50%, -50%) scale(0.7)';
+  }, 90);
+}
+
+function createTracer(start, end, didHit) {
+  const dir = end.clone().sub(start);
+  const len = dir.length();
+  const mid = start.clone().addScaledVector(dir, 0.5);
+  const tracer = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.012, 0.012, len, 6),
+    new THREE.MeshBasicMaterial({ color: didHit ? 0xfff2be : 0xdcecff, transparent: true, opacity: 0.85 })
+  );
+  tracer.position.copy(mid);
+  tracer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  effectGroup.add(tracer);
+  ephemeralEffects.push({ kind: 'tracer', mesh: tracer, timeLeft: 0.05, update: (fx, dt) => { fx.timeLeft -= dt; fx.mesh.material.opacity = Math.max(0, fx.timeLeft / 0.05); if (fx.timeLeft <= 0) effectGroup.remove(fx.mesh); } });
+}
+
+function createSpark(point, color) {
+  const spark = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+  spark.position.copy(point);
+  effectGroup.add(spark);
+  ephemeralEffects.push({ kind: 'spark', mesh: spark, timeLeft: 0.15, update: (fx, dt) => { fx.timeLeft -= dt; fx.mesh.scale.multiplyScalar(1 + dt * 6); fx.mesh.material.opacity = Math.max(0, fx.timeLeft / 0.15); if (fx.timeLeft <= 0) effectGroup.remove(fx.mesh); } });
+}
+
+function damageEnemy(enemy, amount, headshot, point) {
+  enemy.health -= amount;
+  enemy.hurtTimer = 0.12;
+  enemy.body.material.emissive.setHex(headshot ? 0xff9900 : 0x660000);
+  playHit();
+  state.score += headshot ? 10 : 4;
+  if (enemy.health <= 0) {
+    state.score += headshot ? 30 : 20;
+    enemy.body.material.emissive.setHex(0x000000);
+    dropPickupMaybe(enemy.group.position);
+    enemyGroup.remove(enemy.group);
+    enemies.splice(enemies.indexOf(enemy), 1);
+    createSpark(enemy.group.position.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xffad75);
+  } else {
+    const pct = Math.max(0, enemy.health / enemy.maxHealth);
+    enemy.hpBar.scale.x = pct;
+    enemy.hpBar.position.x = -(1.08 * (1 - pct)) / 2;
+  }
+  syncHud();
+}
+
+function dropPickupMaybe(position) {
+  const roll = Math.random();
+  if (roll > 0.55) return;
+  const type = roll < 0.27 ? 'health' : 'ammo';
+  const color = type === 'health' ? 0x48d35f : 0x51baff;
+  const mesh = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.42, 0),
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45 })
+  );
+  mesh.position.copy(position).add(new THREE.Vector3(0, 0.7, 0));
+  pickupGroup.add(mesh);
+  pickups.push({ type, mesh, timeLeft: CONFIG.pickupDuration });
+}
+
+function updatePickups(delta) {
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const pickup = pickups[i];
+    pickup.timeLeft -= delta;
+    pickup.mesh.rotation.y += delta * 1.8;
+    pickup.mesh.position.y += Math.sin((startTime + i * 0.4) * 4) * 0.002;
+    if (pickup.timeLeft <= 0) {
+      pickupGroup.remove(pickup.mesh);
+      pickups.splice(i, 1);
+      continue;
+    }
+    const dx = pickup.mesh.position.x - player.position.x;
+    const dz = pickup.mesh.position.z - player.position.z;
+    if (dx * dx + dz * dz < 2.2 * 2.2) {
+      if (pickup.type === 'health') {
+        player.health = Math.min(CONFIG.healthMax, player.health + 22);
+        showMessage('Health picked up', 700);
+      } else {
+        player.reserveAmmo = Math.min(player.reserveAmmo + 36, 240);
+        showMessage('Ammo picked up', 700);
+      }
+      playPickup();
+      pickupGroup.remove(pickup.mesh);
+      pickups.splice(i, 1);
+      syncHud();
+    }
+  }
+}
+
+function updateEnemies(delta) {
+  if (!['playing', 'intermission', 'countdown'].includes(state.gameState)) return;
+  const playerPosXZ = reusable.tempVec.set(player.position.x, 0, player.position.z);
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const enemy = enemies[i];
+    if (enemy.group.position.y < CONFIG.enemyDespawnY) {
+      enemyGroup.remove(enemy.group);
+      enemies.splice(i, 1);
+      continue;
+    }
+    enemy.walkCycle += delta * 6;
+    enemy.attackCooldown = Math.max(0, enemy.attackCooldown - delta);
+    enemy.hurtTimer = Math.max(0, enemy.hurtTimer - delta);
+    if (enemy.hurtTimer <= 0) enemy.body.material.emissive.setHex(0x000000);
+
+    const toPlayer = reusable.tempVec2.set(player.position.x - enemy.group.position.x, 0, player.position.z - enemy.group.position.z);
+    const dist = Math.max(0.001, toPlayer.length());
+    toPlayer.divideScalar(dist);
+
+    const avoid = reusable.tempVec3.set(0, 0, 0);
+    for (const box of buildingBoxes) {
+      const closestX = Math.max(box.minX, Math.min(enemy.group.position.x, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(enemy.group.position.z, box.maxZ));
+      const dx = enemy.group.position.x - closestX;
+      const dz = enemy.group.position.z - closestZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 0 && d2 < 3.6 * 3.6) {
+        const d = Math.sqrt(d2);
+        avoid.x += (dx / d) * (1 - d / 3.6) * 1.6;
+        avoid.z += (dz / d) * (1 - d / 3.6) * 1.6;
+      }
+    }
+    for (let j = 0; j < enemies.length; j++) {
+      if (i === j) continue;
+      const other = enemies[j];
+      const dx = enemy.group.position.x - other.group.position.x;
+      const dz = enemy.group.position.z - other.group.position.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 0 && d2 < 2.2 * 2.2) {
+        const d = Math.sqrt(d2);
+        avoid.x += (dx / d) * 0.65;
+        avoid.z += (dz / d) * 0.65;
+      }
+    }
+
+    const steering = toPlayer.clone().multiplyScalar(1.2).add(avoid).normalize();
+    const nextX = enemy.group.position.x + steering.x * enemy.speed * delta;
+    const nextZ = enemy.group.position.z + steering.z * enemy.speed * delta;
+    const moved = tryMoveCircle(enemy.group.position.x, enemy.group.position.z, nextX, nextZ, enemy.radius);
+    enemy.group.position.x = moved.x;
+    enemy.group.position.z = moved.z;
+    enemy.group.lookAt(player.position.x, 1.2, player.position.z);
+
+    const swing = Math.sin(enemy.walkCycle) * 0.5;
+    enemy.arm1.rotation.x = swing;
+    enemy.arm2.rotation.x = -swing;
+    enemy.leg1.rotation.x = -swing;
+    enemy.leg2.rotation.x = swing;
+
+    const px = enemy.group.position.x - player.position.x;
+    const pz = enemy.group.position.z - player.position.z;
+    const near = Math.hypot(px, pz);
+    if (near < enemy.radius + CONFIG.playerRadius + 0.35 && enemy.attackCooldown <= 0 && state.gameState === 'playing') {
+      enemy.attackCooldown = CONFIG.contactCooldown;
+      damagePlayer(CONFIG.contactDamage);
+    }
+  }
+
+  if (state.gameState === 'playing' && enemies.length === 0) {
+    beginIntermission();
+  }
+}
+
+function damagePlayer(amount) {
+  if (player.invuln > 0 || state.gameState !== 'playing') return;
+  player.invuln = CONFIG.invulnTime;
+  player.health = Math.max(0, player.health - amount);
+  els.damageFlash.style.opacity = '1';
+  setTimeout(() => { els.damageFlash.style.opacity = '0'; }, 120);
+  showMessage(`-${amount} health`, 550);
+  playDamage();
+  syncHud();
+  if (player.health <= 0) endGame();
+}
+
+function beginIntermission() {
+  if (state.gameState !== 'playing') return;
+  state.gameState = 'intermission';
+  state.score += 40 + state.wave * 8;
+  syncHud();
+  showMessage(`Wave ${state.wave} cleared!`, 1200);
+  playWave();
+  const token = runToken;
+  state.intermissionTimer = setTimeout(() => {
+    if (token !== runToken || state.gameState !== 'intermission') return;
+    state.wave += 1;
+    syncHud();
+    beginCountdown();
+  }, CONFIG.intermission * 1000);
+}
+
+function updateEffects(delta) {
+  for (let i = ephemeralEffects.length - 1; i >= 0; i--) {
+    const fx = ephemeralEffects[i];
+    fx.update(fx, delta);
+    if (fx.timeLeft <= 0) {
+      if (fx.mesh !== muzzleFlash) effectGroup.remove(fx.mesh);
+      ephemeralEffects.splice(i, 1);
+    }
+  }
+}
+
+function syncHud() {
+  els.waveValue.textContent = String(state.wave);
+  els.scoreValue.textContent = String(state.score);
+  els.highScoreValue.textContent = String(state.highScore);
+  els.enemiesValue.textContent = String(enemies.length);
+  els.ammoValue.textContent = `${player.ammoInMag} / ${player.reserveAmmo}`;
+  els.healthBar.style.transform = `scaleX(${Math.max(0, player.health / CONFIG.healthMax)})`;
+  els.staminaBar.style.transform = `scaleX(${Math.max(0, player.stamina / CONFIG.staminaMax)})`;
+}
+
+function loop(nowMs) {
+  animationFrameId = requestAnimationFrame(loop);
+  if (!sceneReady) return;
+  const now = nowMs / 1000;
+  startTime = now;
+  const delta = Math.min(0.05, Math.max(0.001, (nowMs - prevTime) / 1000));
+  prevTime = nowMs;
+
+  updatePlayer(delta);
+  updateCombat(delta, now);
+  updateEnemies(delta);
+  updatePickups(delta);
+  updateEffects(delta);
+  syncHud();
+  renderer.render(scene, camera);
+}
+
+window.cityShooterEnhanced = {
+  getState: () => ({
+    mode: state.mode, gameState: state.gameState, wave: state.wave, score: state.score,
+    health: player.health, ammoInMag: player.ammoInMag, reserveAmmo: player.reserveAmmo,
+    enemies: enemies.length, highScore: state.highScore
+  }),
+  startDesktopForTests: () => startGame(false),
+  startMobileForTests: () => startGame(true),
+  pauseGame,
+  resumeGame,
+  restartGame,
+  forceSpawnWave: (wave = state.wave) => { spawnWave(wave); state.gameState = 'playing'; },
+  setInput: (data) => Object.assign(input, data),
+  triggerReload,
+  tryShoot: () => tryShoot(performance.now() / 1000),
+  dom: els,
+};
+</script>
+</body>
+</html>

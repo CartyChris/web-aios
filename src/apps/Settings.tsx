@@ -381,11 +381,14 @@ export default function Settings({ args }: AppProps) {
               <p className="mb-2 text-[12px] text-[var(--muted)]">Clears files, chats, settings and stored keys from this browser. Cannot be undone.</p>
               <button
                 className="os-btn !py-1 text-[11px]"
-                onClick={() => {
+                onClick={async () => {
                   if (!confirm("Erase all Web-AIOS data in this browser? This cannot be undone.")) return;
                   Object.keys(localStorage).filter((k) => k.startsWith("webaios.")).forEach((k) => localStorage.removeItem(k));
                   // A save still waiting would write the old state back on the way out.
                   dropPendingSaves();
+                  // Snapshots and framed apps' files are in databases, not in localStorage.
+                  const dbs = (await indexedDB.databases?.().catch(() => [])) ?? [];
+                  for (const d of dbs) if (d.name?.startsWith("webaios")) indexedDB.deleteDatabase(d.name);
                   location.reload();
                 }}
               >

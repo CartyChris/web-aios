@@ -21,6 +21,12 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
         ],
       },
+      // Chris's own HTML apps. The desktop reads them as text and frames them with no origin;
+      // opened by address instead, they get the same treatment and never see saved keys.
+      {
+        source: "/ported/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock" }],
+      },
     ];
   },
 };

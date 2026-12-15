@@ -247,6 +247,7 @@ const lineAt = (src, index) => src.slice(0, index).split("\n").length;
       if (EMOJI.test(line)) problems.push(`${rel(f)}:${i + 1} — emoji in source: ${line.trim().slice(0, 70)}`);
     });
   }
+  for (const f of readdirSync("public/ported")) { scanned++; if (EMOJI.test(readFileSync(`public/ported/${f}`, "utf8"))) problems.push(`public/ported/${f} — emoji in a ported app`); }
   notes.push(`${scanned} files scanned for emoji`);
 }
 

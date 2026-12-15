@@ -4,8 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
-import { operatorFrameScript } from "@/lib/operator-dom";
-import { SECRET_SOURCE } from "@/lib/operator";
+import { hostFrame, operable, type FrameHost } from "@/kernel/frames";
 import { useUserApps, type UserApp } from "@/kernel/userapps";
 import { UPGRADE_INTENTS, diffVersions } from "@/lib/appversions";
 import { upgradeApp } from "@/lib/app-upgrade";
@@ -82,10 +81,6 @@ const IDEAS = [
 ];
 
 type Tab = "build" | "image" | "video" | "mcp" | "library";
-
-/** Sandboxed apps are closed to the desktop, so the Operator's eyes and hands go in with them. */
-const frameScript = operatorFrameScript(SECRET_SOURCE);
-const operable = (html: string) => { const at = html.search(/<\/body>(?![\s\S]*<\/body>)/i); return at < 0 ? html + frameScript : html.slice(0, at) + frameScript + html.slice(at); };
 
 export default function AIStudio({ args, win }: AppProps) {
   const [tab, setTab] = useState<Tab>((args?.tab as Tab) ?? "build");
@@ -1271,10 +1266,15 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [runKey, setRunKey] = useState(0);
-  const doc = useMemo(
-    () => injectBridge(operable(app.html), runToken, typeof window === "undefined" ? "*" : window.location.origin),
-    [app.html, runToken],
-  );
+  // Its own saved data goes in with it, so an app that uses localStorage works and remembers.
+  const [host, setHost] = useState<(FrameHost & { key: number }) | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void hostFrame(app.id, app.html).then((h) => { if (!gone) setHost({ ...h, key: runKey }); });
+    return () => { gone = true; };
+  }, [app.id, app.html, runKey]);
+  useEffect(() => host?.attach(() => iframeRef.current?.contentWindow ?? null), [host]);
+  const doc = useMemo(() => (host ? injectBridge(host.doc, runToken, window.location.origin) : undefined), [host, runToken]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
@@ -1331,7 +1331,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
       {note && <p className="shrink-0 border-b border-[var(--border)] px-2.5 py-1 text-[10.5px] text-[var(--muted)]" role="status">{note}</p>}
       <iframe
         ref={iframeRef}
-        key={runKey}
+        key={host?.key}
         srcDoc={doc}
         sandbox="allow-scripts allow-forms allow-modals allow-popups"
         className="min-h-0 flex-1 border-0 bg-white"
