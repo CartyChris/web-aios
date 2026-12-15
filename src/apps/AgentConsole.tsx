@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppProps } from "@/kernel/types";
 import { useBridge, bridgeFetch } from "@/kernel/bridge";
+import { OperatorSwitch } from "./_operator";
+import { useOperatorLink } from "@/kernel/operator-link";
 import { bus } from "@/kernel/bus";
 import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
@@ -87,7 +89,7 @@ export default function AgentConsole({ args }: AppProps) {
       const r = await bridgeFetch("/pty", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cmd, args: extra, cwd: useConsolePrefs.getState().cwd || undefined, cols: 110, rows: 32 }),
+        body: JSON.stringify({ cmd, args: extra, cwd: useConsolePrefs.getState().cwd || undefined, cols: 110, rows: 32, operator: useOperatorLink.getState().on }),
       });
       const j = (await r.json()) as Session & { error?: string };
       if (!r.ok) throw new Error(j.error ?? `${r.status}`);
@@ -142,6 +144,7 @@ export default function AgentConsole({ args }: AppProps) {
           <input id="console-cwd" className="os-input !py-1 font-[family-name:var(--font-mono)] text-[11px]" placeholder={b.info?.root ?? "~/web-aios-workspace"} value={prefs.cwd} onChange={(e) => prefs.set({ cwd: e.target.value })} spellCheck={false} title="Where new terminals start, e.g. ~/code/my-project" />
           <input className="os-input !py-1 font-[family-name:var(--font-mono)] text-[11px]" placeholder="Arguments (optional)" value={agentArgs} onChange={(e) => setAgentArgs(e.target.value)} spellCheck={false} aria-label="Arguments for the next agent" title="Passed to the agent as-is, split on spaces, never through a shell" />
         </div>
+        <div className="border-b border-[var(--border)] p-2"><OperatorSwitch compact /></div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <button className="mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--hover)]" onClick={() => void start("shell")} disabled={starting !== null} data-start="shell">
             <Icon name="terminal" size={15} /> <span className="flex-1">Shell ({b.info?.shell ?? "zsh"})</span>

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
+import { operatorFrameScript } from "@/lib/operator-dom";
+import { SECRET_SOURCE } from "@/lib/operator";
 import { useUserApps, type UserApp } from "@/kernel/userapps";
 import { UPGRADE_INTENTS, diffVersions } from "@/lib/appversions";
 import { upgradeApp } from "@/lib/app-upgrade";
@@ -80,6 +82,10 @@ const IDEAS = [
 ];
 
 type Tab = "build" | "image" | "video" | "mcp" | "library";
+
+/** Sandboxed apps are closed to the desktop, so the Operator's eyes and hands go in with them. */
+const frameScript = operatorFrameScript(SECRET_SOURCE);
+const operable = (html: string) => { const at = html.search(/<\/body>(?![\s\S]*<\/body>)/i); return at < 0 ? html + frameScript : html.slice(0, at) + frameScript + html.slice(at); };
 
 export default function AIStudio({ args, win }: AppProps) {
   const [tab, setTab] = useState<Tab>((args?.tab as Tab) ?? "build");
@@ -184,7 +190,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
   const previewDoc = useMemo(() => {
     if (!preview?.html) return null;
     const origin = typeof window === "undefined" ? "*" : window.location.origin;
-    return injectBridge(preview.html, runToken, origin);
+    return injectBridge(operable(preview.html), runToken, origin);
   }, [preview, runToken]);
 
   /* Messages are accepted only from THIS preview's window, and bridge
@@ -1266,7 +1272,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
   const [note, setNote] = useState<string | null>(null);
   const [runKey, setRunKey] = useState(0);
   const doc = useMemo(
-    () => injectBridge(app.html, runToken, typeof window === "undefined" ? "*" : window.location.origin),
+    () => injectBridge(operable(app.html), runToken, typeof window === "undefined" ? "*" : window.location.origin),
     [app.html, runToken],
   );
 

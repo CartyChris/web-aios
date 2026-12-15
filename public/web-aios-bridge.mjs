@@ -11,6 +11,8 @@
  *   - local models: Ollama and LM Studio, passed through without their CORS limits
  *   - a fetch proxy, so the page can read any public web page (no CORS)
  *   - a Wisp relay, which is how the Linux running in the browser tab reaches the internet
+ *   - MCP at /mcp: agents on this computer can use the Web-AIOS desktop in the paired page,
+ *     once you switch that on there (the page asks before anything that matters)
  *   - files in one workspace folder (read, write, list, tree) for desktop sync
  *
  * Everything that acts needs the pairing token. It is random, printed below, and dies with
@@ -33,7 +35,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const env = process.env;
 const PORTS = (env.WEB_AIOS_BRIDGE_PORTS || "8787,8788,8789,8790,8791").split(",").map(Number);
 const TOKEN = env.WEB_AIOS_BRIDGE_TOKEN || crypto.randomBytes(16).toString("hex");
@@ -56,9 +58,9 @@ const sameToken = (given) => {
 };
 const cors = (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type,x-aurora-token");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,x-aurora-token,mcp-session-id,mcp-protocol-version");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
-  res.setHeader("Access-Control-Expose-Headers", "x-final-url,x-upstream-status,content-type");
+  res.setHeader("Access-Control-Expose-Headers", "x-final-url,x-upstream-status,content-type,mcp-session-id");
   // Chrome asks before a public page may reach localhost (Private Network Access).
   if (req.headers["access-control-request-private-network"]) res.setHeader("Access-Control-Allow-Private-Network", "true");
 };
@@ -174,7 +176,15 @@ const MAX_SESSIONS = 16, SCROLLBACK = 512 * 1024;
 const clampSize = (n, lo, hi, d) => { const v = Number(n); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.round(v))) : d; };
 const quote = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 
-function startPty({ cmd, args, cwd, cols, rows }) {
+/** How each agent is told about the desktop, for this run only: nothing is written to its
+ *  settings. The token travels in the environment, never in arguments other programs can see. */
+const mcpUrl = () => `http://127.0.0.1:${server.address().port}/mcp`;
+const OPERATOR_ARGS = {
+  claude: () => ["--mcp-config", JSON.stringify({ mcpServers: { "web-aios": { type: "http", url: mcpUrl(), headers: { "x-aurora-token": "${WEB_AIOS_TOKEN}" } } } })],
+  codex: () => ["-c", `mcp_servers.web_aios.url="${mcpUrl()}"`, "-c", 'mcp_servers.web_aios.bearer_token_env_var="WEB_AIOS_TOKEN"'],
+};
+
+function startPty({ cmd, args, cwd, cols, rows, operator }) {
   if (!PTY_MODE) throw new Error("terminals need python3 or script(1) on this computer");
   if (sessions.size >= MAX_SESSIONS) throw new Error(`at most ${MAX_SESSIONS} terminals at once; close one`);
   let argv, title;
@@ -187,10 +197,12 @@ function startPty({ cmd, args, cwd, cols, rows }) {
   }
   const extra = Array.isArray(args) ? args.filter((a) => typeof a === "string").slice(0, 32) : [];
   argv = argv.concat(extra);
+  // Last, because Claude Code's --mcp-config takes every value that follows it.
+  if (operator && Object.prototype.hasOwnProperty.call(OPERATOR_ARGS, cmd)) argv = argv.concat(OPERATOR_ARGS[cmd]());
   const dir = cwd ? path.resolve(String(cwd).replace(/^~(?=$|\/)/, os.homedir())) : ROOT;
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`no such folder: ${dir}`);
   const c = clampSize(cols, 10, 500, 100), r = clampSize(rows, 4, 200, 30);
-  const childEnv = { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", WEB_AIOS: "1" };
+  const childEnv = { ...env, TERM: "xterm-256color", COLORTERM: "truecolor", WEB_AIOS: "1", ...(operator ? { WEB_AIOS_MCP: mcpUrl(), WEB_AIOS_TOKEN: TOKEN } : {}) };
   let proc;
   if (PTY_MODE === "python3") {
     proc = spawn("python3", ["-c", PTY_PY, String(c), String(r), ...argv], { cwd: dir, env: childEnv, stdio: ["pipe", "pipe", "pipe", "pipe"] });
@@ -332,6 +344,62 @@ function wispSession(socket) {
   }, () => { for (const id of [...streams.keys()]) end(id, null); });
 }
 
+/* ── MCP: agents on this computer use the desktop in the paired page ─────── */
+
+/* The page holds one request open (/operator/page) and gets calls on it as lines of JSON; it
+   answers with POST /operator/result. Nothing here understands the calls: what an agent may
+   do, and what the person is asked, is decided in the page. */
+let page = null;
+let callSeq = 0;
+const calls = new Map();
+const mcpSessions = new Map();
+const TOOLS_CACHE = path.join(AI_DIR, "web-aios-tools.json");
+const NO_PAGE = "Web-AIOS is not listening. Ask the user to open Web-AIOS in their browser and turn on \"Agents may use this desktop\" (Bridge app, or the Agent Console).";
+const toPage = (o) => page.write(JSON.stringify(o) + "\n");
+
+function askPage(method, params, client, ms) {
+  return new Promise((resolve, reject) => {
+    if (!page) return reject(new Error(NO_PAGE));
+    const id = `c${++callSeq}`;
+    const timer = setTimeout(() => { calls.delete(id); reject(new Error("The page did not answer in time.")); }, ms);
+    calls.set(id, { resolve, reject, timer });
+    toPage({ id, method, params, client });
+  });
+}
+const settleCall = (id, f) => { const c = calls.get(id); if (!c) return false; calls.delete(id); clearTimeout(c.timer); f(c); return true; };
+
+async function mcp(msg, sid) {
+  const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
+  const client = { id: sid, name: mcpSessions.get(sid) || "An agent on your computer" };
+  if (msg.method === "ping") return ok({});
+  if (msg.method === "initialize") {
+    const v = String(msg.params?.protocolVersion || "");
+    return ok({
+      protocolVersion: /^20\d\d-\d\d-\d\d$/.test(v) ? v : "2025-06-18",
+      capabilities: { tools: {} },
+      serverInfo: { name: "web-aios", title: "Web-AIOS desktop", version: VERSION },
+      instructions: page ? (await askPage("tools/list", {}, client, 5000).catch(() => ({}))).instructions : NO_PAGE,
+    });
+  }
+  if (msg.method === "tools/list") {
+    try {
+      const { tools } = await askPage("tools/list", {}, client, 5000);
+      fs.writeFileSync(TOOLS_CACHE, JSON.stringify(tools));
+      return ok({ tools });
+    } catch {
+      // Agents ask once, at startup, often before the page is open: give them the last list.
+      try { return ok({ tools: JSON.parse(fs.readFileSync(TOOLS_CACHE, "utf8")) }); }
+      catch { return ok({ tools: [{ name: "list_apps", description: "List the apps in the user's Web-AIOS desktop. " + NO_PAGE, inputSchema: { type: "object", properties: {} } }] }); }
+    }
+  }
+  if (msg.method === "tools/call") {
+    // Longer than the page's 60 s of waiting for the person, plus the action itself.
+    try { return ok(await askPage("tools/call", msg.params, client, 150_000)); }
+    catch (e) { return ok({ content: [{ type: "text", text: String(e.message || e) }], isError: true }); }
+  }
+  return { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `Unknown method ${msg.method}` } };
+}
+
 /* ── HTTP routes ─────────────────────────────────────────────────────────── */
 
 async function passthrough(req, res, target) {
@@ -399,7 +467,8 @@ const health = () => ({
   agents: detectAgents(),
   pty: PTY_MODE, shell: path.basename(SHELL), platform: process.platform,
   lan: ALLOW_LAN, ollama: OLLAMA, lmstudio: LMSTUDIO,
-  features: ["exec", "ai", "fs", "tree", "pty", "proxy", "wisp", "ollama", "lmstudio"],
+  features: ["exec", "ai", "fs", "tree", "pty", "proxy", "wisp", "ollama", "lmstudio", "mcp"],
+  operator: Boolean(page),
 });
 
 const server = http.createServer(async (req, res) => {
@@ -411,7 +480,48 @@ const server = http.createServer(async (req, res) => {
     if (p === "/health" || p === "/whoami") return json(req, res, 200, health());
 
     // Everything past this point requires the token.
-    if (!sameToken(req.headers["x-aurora-token"])) return json(req, res, 401, { error: "bad or missing token" });
+    // MCP clients can usually only send Authorization: Bearer.
+    const bearer = /^Bearer (\S+)$/i.exec(String(req.headers.authorization || ""))?.[1];
+    if (!sameToken(req.headers["x-aurora-token"]) && !(p === "/mcp" && sameToken(bearer))) return json(req, res, 401, { error: "bad or missing token" });
+
+    if (p === "/mcp") {
+      const given = String(req.headers["mcp-session-id"] || "");
+      if (req.method === "DELETE") { if (mcpSessions.delete(given) && page) toPage({ gone: given }); cors(req, res); res.writeHead(204); return res.end(); }
+      // No stream of our own to offer: the spec's answer is 405.
+      if (req.method !== "POST") return json(req, res, 405, { error: "POST JSON-RPC messages here" });
+      let msg;
+      try { msg = await readJson(req, 5e6); } catch { return json(req, res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
+      if (!msg || typeof msg !== "object" || Array.isArray(msg) || typeof msg.method !== "string") return json(req, res, 400, { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32600, message: "Send one JSON-RPC request per POST" } });
+      let sid = given;
+      if (msg.method === "initialize") {
+        sid = crypto.randomUUID();
+        mcpSessions.set(sid, String(msg.params?.clientInfo?.title || msg.params?.clientInfo?.name || "An agent on your computer").slice(0, 60));
+        if (mcpSessions.size > 200) mcpSessions.delete(mcpSessions.keys().next().value);
+        res.setHeader("Mcp-Session-Id", sid);
+      } else if (given && !mcpSessions.has(given)) return json(req, res, 404, { jsonrpc: "2.0", id: msg.id ?? null, error: { code: -32001, message: "Session not found" } });
+      if (msg.id === undefined) { cors(req, res); res.writeHead(202); return res.end(); }
+      return json(req, res, 200, await mcp(msg, sid || "none"));
+    }
+    if (p === "/operator/page" && req.method === "GET") {
+      // The newest tab wins; the older one is told, so the two do not fight over it.
+      if (page) { toPage({ replaced: true }); page.end(); }
+      cors(req, res);
+      res.writeHead(200, { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" });
+      res.write("\n");
+      page = res;
+      const beat = setInterval(() => res.write("\n"), 15_000);
+      res.on("close", () => {
+        clearInterval(beat);
+        if (page !== res) return;
+        page = null;
+        for (const id of [...calls.keys()]) settleCall(id, (c) => c.reject(new Error("The Web-AIOS page was closed or reloaded.")));
+      });
+      return;
+    }
+    if (p === "/operator/result" && req.method === "POST") {
+      const q = await readJson(req, 10e6);
+      return json(req, res, 200, { ok: settleCall(String(q.id), (c) => (q.error ? c.reject(new Error(String(q.error))) : c.resolve(q.result))) });
+    }
 
     if (p === "/exec" && req.method === "POST") {
       let cmd;
@@ -578,6 +688,8 @@ process.on("SIGTERM", shutdown);
     console.log("");
     console.log("  Pair in one click:  " + `${APP}/#bridge=${encodeURIComponent(`http://127.0.0.1:${port}`)}&token=${TOKEN}`);
     console.log("  Pairing token:      " + TOKEN);
+    console.log("");
+    console.log("  For other agents:   MCP server " + `http://127.0.0.1:${port}/mcp` + " with header x-aurora-token (or Authorization: Bearer) set to the token");
     console.log("");
     console.log("Keep this window open while you use it. Ctrl-C ends the session and invalidates the token.");
   });

@@ -170,7 +170,7 @@ function EscalationCard({ pending }: { pending: Pending }) {
     <div className="rounded-lg border border-amber-400/60 bg-amber-400/10 p-2 text-[12px]">
       <div className="mb-1 flex items-center gap-2 font-semibold"><Icon name="warning" size={14} /> {h.refusals} refusals in a row: your decision</div>
       <div className="mb-2">Proposed <span className="font-mono">{h.decision.action} {JSON.stringify(h.decision.params)}</span>. {h.gate.reason}.</div>
-      <div className="flex gap-2">
+      <div className="flex gap-2" data-human-only>
         <button className="os-btn" onClick={() => pending.settle("approve")}>Approve</button>
         <button className="os-btn" onClick={() => pending.settle("deny")}>Deny</button>
       </div>

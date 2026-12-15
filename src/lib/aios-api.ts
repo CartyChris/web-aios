@@ -60,6 +60,8 @@ export interface AiosApi {
   /** Wait for a predicate to hold. Rejects on timeout — a test that hangs
    *  forever is worse than one that fails. */
   waitFor: (predicate: () => boolean, opts?: { timeout?: number; label?: string }) => Promise<void>;
+  /** Use the screen as an agent would: aios.operate("ui_snapshot"). Asks the person first. */
+  operate: (tool: string, args?: Record<string, unknown>, name?: string) => Promise<string>;
   /** Registered by the harness kernel once it loads; absent until then. */
   harness?: unknown;
 }
@@ -155,6 +157,7 @@ export function installAiosApi(version = "3.0.0") {
     close: (windowId) => useWM.getState().close(windowId),
     snapshot,
     waitFor,
+    operate: async (tool, args = {}, name = "A script on this page") => (await (await import("@/kernel/operator-run")).runToolFor(tool, args, { id: `page:${name}`, name })).text,
     // Anything already registered by a module that loaded first — notably the
     // harness — survives a re-install.
     ...(existing?.harness ? { harness: existing.harness } : {}),

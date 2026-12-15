@@ -8,6 +8,7 @@ import { BRIDGE_DAEMON_SOURCE } from "@/lib/bridge-cli";
 import { useBridge, bridgeFetch, BRIDGE_VERSION } from "@/kernel/bridge";
 import { Tabs, ErrorNote, Empty, Spinner, CopyButton } from "./_ui";
 import { BridgeSync } from "./_bridgeSync";
+import { OperatorSwitch } from "./_operator";
 import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
 
@@ -126,6 +127,8 @@ export default function Bridge({ args }: AppProps) {
                 </div>
               )}
             </div>
+
+            {online && <div className="os-card mb-3"><OperatorSwitch /></div>}
 
             {!online && (
               <div className="os-card mb-3" data-bridge-install>

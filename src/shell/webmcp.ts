@@ -8,8 +8,8 @@
    unregisters them. Feature-detected: where the API is absent this does
    nothing and says so on window.__aios.webmcp.
 
-   The first slice is read-only plus opening apps. Anything that changes the
-   user's data goes through AIOS Chat, where approvals live. */
+   The aios_ tools are read-only plus opening apps. The ui_ tools use the screen through
+   the Operator, which asks the person first (kernel/operator.ts). */
 
 import { APPS, getApp } from "@/kernel/registry";
 import { useVFS } from "@/kernel/vfs";
@@ -17,6 +17,7 @@ import { bus } from "@/kernel/bus";
 import { registerAiosModule } from "@/lib/aios-api";
 import { briefText } from "@/lib/desk";
 import { queryTimeline } from "@/lib/timeline";
+import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 interface ModelContext {
@@ -77,6 +78,11 @@ export const WEBMCP_TOOLS = [
   },
 ];
 
+const SCREEN_TOOLS = OPERATOR_TOOLS.map((t) => ({
+  name: t.name, description: t.desc, inputSchema: operatorSchema(t) as Record<string, unknown>,
+  execute: async (a: Record<string, unknown>) => reply((await (await import("@/kernel/operator-run")).runToolFor(t.name, a, { id: "webmcp", name: "Your browser's agent" })).text),
+}));
+
 let installed: AbortController | null = null;
 
 export function installWebMcp(): () => void {
@@ -89,7 +95,7 @@ export function installWebMcp(): () => void {
   const ctrl = new AbortController();
   installed = ctrl;
   const ok: string[] = [];
-  for (const t of WEBMCP_TOOLS) {
+  for (const t of [...WEBMCP_TOOLS, ...SCREEN_TOOLS]) {
     try { void mc.registerTool(t, { signal: ctrl.signal }); ok.push(t.name); } catch { /* one refusal must not stop the rest */ }
   }
   registerAiosModule("webmcp", { available: true, tools: ok });

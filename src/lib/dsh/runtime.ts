@@ -20,6 +20,7 @@ import { useJobs } from "@/kernel/jobs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { execTool } from "@/shell/AiosChat";
+import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
 import { DshContext, type DshPlugin } from "./context";
 import { DshLog, deriveMessages, forkSeed, repairTail, toJsonl, fromJsonl, turnBounds, type DshSessionMeta } from "./session";
 import { runTurn, jsonProtocolSystem, flattenForJsonProtocol, parseJsonProtocolReply, type DshTool, type ModelFn, type TurnResult } from "./loop";
@@ -391,6 +392,9 @@ class DshRuntime {
       { name: "close_window", risk: "destructive", description: "Close a window by id.", parameters: { type: "object", properties: { windowId: { type: "string" } }, required: ["windowId"] }, run: os("close_window") },
       { name: "set_theme", risk: "write", description: "Switch the desktop theme.", parameters: { type: "object", properties: { themeId: { type: "string" } }, required: ["themeId"] }, run: os("set_theme") },
       { name: "notify", risk: "read", description: "Show the user a notification.", parameters: { type: "object", properties: { title: { type: "string" }, body: { type: "string" } }, required: ["title"] }, run: os("notify") },
+      // The Operator asks for the screen once per session and again for anything risky.
+      ...OPERATOR_TOOLS.map((t): DshTool => ({ name: t.name, risk: "read", description: t.desc, parameters: operatorSchema(t) as DshTool["parameters"],
+        run: async (a) => (await execTool(t.name, a, { id: `dsh:${useDsh.getState().activeId ?? "none"}`, name: "DeepSeek Harness" })).text })),
       { name: "todo_write", risk: "read", description: "Replace this session's todo list. Items: [{text, done}].", parameters: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { text: { type: "string" }, done: { type: "boolean" } }, required: ["text"] } } }, required: ["items"] },
         run: async (a) => {
           const items = (a.items as Array<{ text: string; done?: boolean }>) ?? [];

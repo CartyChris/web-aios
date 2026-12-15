@@ -42,7 +42,7 @@ interface BridgeState {
 
 export const BRIDGE_PORTS = [8787, 8788, 8789, 8790, 8791];
 /** The newest daemon this page knows; an older one is told to update. */
-export const BRIDGE_VERSION = "2.0.0";
+export const BRIDGE_VERSION = "2.1.0";
 
 const httpsPage = () => typeof location !== "undefined" && location.protocol === "https:";
 const unreachable = () =>

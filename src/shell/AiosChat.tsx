@@ -14,8 +14,9 @@ import { allThemes, findTheme } from "@/kernel/customthemes";
 import { useJobs, type JobAction } from "@/kernel/jobs";
 import { ask } from "@/lib/useAI";
 import type { ChatMessage } from "@/lib/ai-transport";
+import { isOperatorTool, MAX_OPERATOR_STEPS } from "@/lib/operator";
 import {
-  MAX_AGENT_STEPS, agentSystemPrompt, parseAgentReply, needsApproval, describeCall,
+  MAX_AGENT_STEPS, trimScreens, agentSystemPrompt, parseAgentReply, needsApproval, describeCall,
   buildIcs, eventsFromArgs, mailtoLink, slug, clip, parsePanel, type Panel,
 } from "@/lib/aios-agent";
 import { cn } from "@/lib/cn";
@@ -23,6 +24,7 @@ import { makeCheckpoint, parseCheckpoint, planResume, type Checkpoint, type Resu
 import { Icon } from "@/shell/icons";
 import { PanelView } from "@/shell/PanelView";
 import { useDeskPins } from "@/kernel/deskpins";
+import type { OperatorCaller } from "@/kernel/operator";
 
 /* AIOS Chat: a top-bar agent that operates the OS with the selected model.
 
@@ -154,7 +156,9 @@ function openApp(appId: string, args?: Record<string, unknown>): ToolResult {
 }
 
 /** Exported so DeepSeek Harness (src/lib/dsh/runtime.ts) runs OS actions through the same code. */
-export async function execTool(tool: string, args: Record<string, unknown>): Promise<ToolResult> {
+export async function execTool(tool: string, args: Record<string, unknown>, caller?: OperatorCaller): Promise<ToolResult> {
+  // Loaded on first use: the Operator is not part of starting up.
+  if (isOperatorTool(tool)) return { text: await (await import("@/kernel/operator")).runOperatorTool(tool, args, caller ?? { id: "os", name: "An agent" }) };
   const wm = useWM.getState();
   const vfs = useVFS.getState();
   switch (tool) {
@@ -318,6 +322,16 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
   const checkpoint = (step: number, pending: { tool: string; args: Record<string, unknown>; what: string } | null = null) =>
     saveCheckpoint(makeCheckpoint(text, convo.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : "" })), step, pending, startedAt, Date.now()));
   const system = agentSystemPrompt(osContext());
+  const caller: OperatorCaller = {
+    id: jobId, name: "AIOS Chat",
+    approve: async (what) => {
+      const d = await requestApproval(jobId, what);
+      if (d === "stop") throw new DOMException("Stopped", "AbortError");
+      return d;
+    },
+  };
+  const offStop = bus.on("operator:stopped", () => { if (onScreen) stopAgent(); });
+  let onScreen = !!resume && resume.step > MAX_AGENT_STEPS;
   const say = useAiosChat.getState().push;
   let firstStep = 1;
   try {
@@ -333,17 +347,18 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
         if (resume.kind === "ask-again") {
           const d = await requestApproval(jobId, resume.what);
           if (d === "stop" || d === "timeout") throw new DOMException("Stopped", "AbortError");
-          result = d === "approve" ? await execTool(resume.tool, resume.args) : { text: "The user denied this action." };
-        } else result = await execTool(resume.tool, resume.args);
+          result = d === "approve" ? await execTool(resume.tool, resume.args, caller) : { text: "The user denied this action." };
+        } else result = await execTool(resume.tool, resume.args, caller);
         say({ role: "tool", text: clip(result.text, 600), link: result.link, download: result.download });
         convo.push({ role: "user", content: `Result of ${resume.tool}:\n${clip(result.text)}` });
         firstStep = resume.step + 1;
       }
     }
-    for (let step = firstStep; step <= MAX_AGENT_STEPS; step++) {
+    const limit = () => (onScreen ? MAX_OPERATOR_STEPS : MAX_AGENT_STEPS);
+    for (let step = firstStep; step <= limit(); step++) {
       checkpoint(step);
-      useJobs.getState().update(jobId, { progress: (step - 1) / MAX_AGENT_STEPS, detail: `Step ${step} of ${MAX_AGENT_STEPS}` });
-      const { text: reply } = await ask({ messages: convo, system, persona: false, signal: ctrl.signal, trace: { name: "aios-chat", role: "agent" } });
+      useJobs.getState().update(jobId, { progress: (step - 1) / limit(), detail: `Step ${step} of ${limit()}` });
+      const { text: reply } = await ask({ messages: trimScreens(convo), system, persona: false, signal: ctrl.signal, trace: { name: "aios-chat", role: "agent" } });
       convo.push({ role: "assistant", content: reply });
       const parsed = parseAgentReply(reply);
       if (parsed.kind === "final") {
@@ -378,14 +393,16 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
           say({ role: "error", text: "Timed out waiting for your OK. Use Redo to run the prompt again." });
           return;
         }
-        result = d === "approve" ? await execTool(parsed.tool, parsed.args) : { text: "The user denied this action." };
+        result = d === "approve" ? await execTool(parsed.tool, parsed.args, caller) : { text: "The user denied this action." };
       } else {
-        result = await execTool(parsed.tool, parsed.args);
+        onScreen ||= isOperatorTool(parsed.tool);
+        result = await execTool(parsed.tool, parsed.args, caller);
+        if (ctrl.signal.aborted) throw new DOMException("Stopped", "AbortError");
       }
       say({ role: "tool", text: clip(result.text, 600), link: result.link, download: result.download });
-      convo.push({ role: "user", content: `Result of ${parsed.tool}:\n${clip(result.text)}` });
+      convo.push({ role: "user", content: `Result of ${parsed.tool}:\n${clip(result.text, isOperatorTool(parsed.tool) ? 10_000 : 4000)}` });
     }
-    say({ role: "assistant", text: `Stopped after ${MAX_AGENT_STEPS} steps.` });
+    say({ role: "assistant", text: `Stopped after ${limit()} steps.` });
     useJobs.getState().finish(jobId, "done", "Step limit reached");
   } catch (e) {
     const aborted = ctrl.signal.aborted || (e instanceof DOMException && e.name === "AbortError");
@@ -396,6 +413,8 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
     // Every normal ending lands here; only a reload or crash skips it, which is
     // exactly when the checkpoint should survive.
     clearCheckpoint();
+    offStop();
+    if (onScreen) void import("@/kernel/operator").then((m) => m.endOperator(jobId));
     if (controller === ctrl) controller = null;
     useAiosChat.getState().set({ busy: false });
   }
@@ -447,7 +466,7 @@ export function AiosChat() {
     const cp = resumable;
     useAiosChat.getState().set({ resumable: null });
     if (!cp) return;
-    const plan = planResume(cp, needsApproval, MAX_AGENT_STEPS);
+    const plan = planResume(cp, needsApproval, MAX_OPERATOR_STEPS);
     if (plan) void runAiosAgent(cp.prompt, undefined, plan);
     else clearCheckpoint();
   };
@@ -490,6 +509,7 @@ export function AiosChat() {
         <div
           role="dialog"
           aria-label="AIOS Chat"
+          data-human-only
           className="glass fixed left-2 right-2 z-[9850] flex select-text flex-col shadow-2xl sm:left-auto sm:w-[420px]"
           style={{ borderRadius: "var(--radius)", top: "calc(var(--os-top) + 4px)", maxHeight: "min(72vh, 600px, calc(100dvh - var(--os-top) - var(--sa-b) - 16px))" }}
         >

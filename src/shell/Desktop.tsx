@@ -37,6 +37,7 @@ import { installWebMcp } from "./webmcp";
 import { chordMatches } from "@/lib/keyhelp";
 import { installViewportFit } from "@/kernel/viewport";
 import { installBridgePairing } from "@/kernel/bridge";
+import { installOperatorLink } from "@/kernel/operator-link";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 import { MotionLayer } from "./MotionLayer";
@@ -73,6 +74,7 @@ export function Desktop() {
   useEffect(() => {
     installViewportFit();
     installBridgePairing();
+    installOperatorLink();
     installAiosApi();
     installTriggers();
     // The span ring is the OS's, not Observatory's. A trace lost by closing a

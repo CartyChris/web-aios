@@ -19,6 +19,7 @@ import { AiosChat } from "./AiosChat";
 import { ModelPicker } from "./ModelPicker";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 import { MotionLayer } from "./MotionLayer";
+import { AppBoundary } from "@/kernel/lazyapp";
 
 /* ────────────────────────────────────────────────────────────────────────────
    MobileShell — the phone paradigm.
@@ -159,7 +160,7 @@ export function MobileShell() {
             <button onClick={() => setView("switcher")} className="os-btn !px-2 !py-1" aria-label="App switcher"><Icon name="switcher" size={14} /></button>
           </div>
           <div className="app-surface min-h-0 flex-1 overflow-hidden">
-            <activeApp.component win={activeWin} args={activeWin.args} />
+            <AppBoundary key={activeWin.id} name={activeApp.name}><activeApp.component win={activeWin} args={activeWin.args} /></AppBoundary>
           </div>
           {/* Room for the home indicator. On an iPhone that is the system's
               own, inside the bottom inset; elsewhere it is the drawn one below

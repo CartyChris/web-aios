@@ -41,7 +41,7 @@ const ai = (body, token = TOKEN) => fetch(url("/ai"), { method: "POST", headers:
 test("health lists the allowlisted AI CLIs it can find, and only those", async () => {
   const h = await (await fetch(url("/health"))).json();
   assert.deepEqual(h.clis.sort(), ["claude", "codex"], "a program called bash on PATH is not an AI CLI");
-  assert.equal(h.version, "2.0.0");
+  assert.equal(h.version, "2.1.0");
 });
 
 test("no token, no AI", async () => {

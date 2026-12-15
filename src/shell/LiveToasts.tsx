@@ -113,7 +113,7 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
         )}
       </div>
       {job.actions && job.actions.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1.5 pl-5">
+        <div className="mt-1.5 flex flex-wrap gap-1.5 pl-5" data-human-only>
           {job.actions.map((a) => (
             <button key={a.id} className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => a.run()}>{a.label}</button>
           ))}
@@ -149,7 +149,7 @@ export function NotificationRow({ n, onNavigate, onDismiss }: { n: Notification;
         <button className="text-[var(--muted)] hover:text-[var(--text)]" onClick={onDismiss} aria-label="Dismiss"><Icon name="close" size={11} /></button>
       </div>
       {job?.actions && job.actions.length > 0 && (
-        <div className="mt-1.5 flex flex-wrap gap-1.5 pl-5">
+        <div className="mt-1.5 flex flex-wrap gap-1.5 pl-5" data-human-only>
           {job.actions.map((a) => (
             <button key={a.id} className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => a.run()}>{a.label}</button>
           ))}
