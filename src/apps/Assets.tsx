@@ -253,7 +253,7 @@ function AssetForge({ onCreated, setError }: { onCreated: (a: Asset) => void; se
         <Icon name="wand" size={14} style={{ color: "var(--accent)" }} />
         <span className="text-[12.5px] font-medium">Describe an asset</span>
         <div className="flex-1" />
-        <select value={kind} onChange={(e) => setKind(e.target.value as Asset["kind"])} className="os-input !w-auto !py-0.5 text-[10.5px]">
+        <select aria-label="Kind of the new asset" value={kind} onChange={(e) => setKind(e.target.value as Asset["kind"])} className="os-input !w-auto !py-0.5 text-[10.5px]">
           {["prop", "character", "structure", "light", "puzzle", "weapon", "vehicle", "fx"].map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
       </div>
@@ -395,7 +395,7 @@ export default function Assets({}: AppProps) {
           placeholder="Search assets…"
           className="min-w-20 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-[var(--muted)]"
         />
-        <select value={kind} onChange={(e) => setKind(e.target.value)} className="os-input !w-auto !py-1 text-[11px]">
+        <select aria-label="Show kind" value={kind} onChange={(e) => setKind(e.target.value)} className="os-input !w-auto !py-1 text-[11px]">
           {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
         <button className="os-btn !py-1 text-[11px]" onClick={create}>
@@ -493,7 +493,7 @@ export default function Assets({}: AppProps) {
                   {["assets", "agents", "spark", "sparkles", "cube3d", "gate", "app", "home", "labs", "star"].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
                 <input value={asset.name} onChange={(e) => edit(asset.id, { name: e.target.value })} className="os-input min-w-32 flex-1 !py-1 font-medium" aria-label="Asset name" />
-                <select value={asset.kind} onChange={(e) => edit(asset.id, { kind: e.target.value as Asset["kind"] })} className="os-input !w-auto !py-1 text-[11px]">
+                <select aria-label="Kind" value={asset.kind} onChange={(e) => edit(asset.id, { kind: e.target.value as Asset["kind"] })} className="os-input !w-auto !py-1 text-[11px]">
                   {["prop", "character", "structure", "light", "puzzle", "weapon", "vehicle", "fx"].map((k) => <option key={k} value={k}>{k}</option>)}
                 </select>
                 <button className="os-btn !py-1 text-[11px]" onClick={() => duplicateAsset(asset)}>Duplicate</button>

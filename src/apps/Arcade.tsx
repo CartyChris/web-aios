@@ -349,7 +349,7 @@ function Snake({ onScore, best, table, paused = false, onTogglePause }: GameProp
       footer="Arrow keys, WASD, or swipe. The snake speeds up as it grows."
     >
       <div ref={wrapRef} className="grid h-full w-full place-items-center touch-none">
-        <canvas ref={canvasRef} className="max-h-full max-w-full rounded-[calc(var(--radius)*0.6)] border border-[var(--border)]" style={{ aspectRatio: "1", height: "100%" }} />
+        <canvas ref={canvasRef} aria-label="Snake board" className="max-h-full max-w-full rounded-[calc(var(--radius)*0.6)] border border-[var(--border)]" style={{ aspectRatio: "1", height: "100%" }} />
       </div>
     </Board>
   );
@@ -483,7 +483,7 @@ function Breakout({ onScore, best, table, paused = false, onTogglePause }: GameP
       onRestart={() => { setScore(0); setLives(3); setStatus(undefined); setGen((g) => g + 1); }}
       footer="Move the pointer, or use the arrow keys. Where the ball hits the paddle decides where it goes."
     >
-      <canvas ref={canvasRef} className="h-full w-full max-w-[640px] touch-none rounded-[calc(var(--radius)*0.6)] border border-[var(--border)]" />
+      <canvas ref={canvasRef} aria-label="Breakout board" className="h-full w-full max-w-[640px] touch-none rounded-[calc(var(--radius)*0.6)] border border-[var(--border)]" />
     </Board>
   );
 }

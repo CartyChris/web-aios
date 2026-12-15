@@ -3,7 +3,7 @@
 /** Any tool, for any agent that is not AIOS Chat: the screen tools through the Operator, the
  *  rest through AIOS Chat's own executor, with the person asked before a side effect. */
 
-import { runOperatorTool, allowSideEffect, ensureGrant, OperatorStopped, type OperatorCaller } from "./operator";
+import { runOperatorTool, allowSideEffect, ensureGrant, forAgent, OperatorStopped, type OperatorCaller } from "./operator";
 import { isOperatorTool } from "@/lib/operator";
 import { validateToolCall, needsApproval, describeCall, clip } from "@/lib/aios-agent";
 import { execTool } from "@/shell/AiosChat";
@@ -18,7 +18,7 @@ export async function runToolFor(name: string, args: Record<string, unknown>, ca
     if (isOperatorTool(name)) return { text: await runOperatorTool(name, args, caller) };
     if (!PUBLIC.has(name)) { const no = await ensureGrant(caller); if (no) return { text: no, isError: true }; }
     if (needsApproval(name)) { const no = await allowSideEffect(caller, describeCall(name, args)); if (no) return { text: no, isError: true }; }
-    return { text: clip((await execTool(name, args)).text, 20_000) };
+    return { text: forAgent(clip((await execTool(name, args)).text, 20_000)) };
   } catch (e) {
     return { text: e instanceof OperatorStopped || e instanceof Error ? e.message : String(e), isError: true };
   }

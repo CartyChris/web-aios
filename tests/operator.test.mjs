@@ -1,7 +1,7 @@
 /* Operator rules: what asks first, what is never readable, how keys parse, what changed. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseKeys, isRiskyLabel, isSecretLabel, describeChange, createLoopGuard, OPERATOR_TOOLS, ASK_EVERY_TIME } from "../.test-build/operator.js";
+import { parseKeys, isRiskyLabel, isSecretLabel, scrubSecrets, describeChange, createLoopGuard, OPERATOR_TOOLS, ASK_EVERY_TIME } from "../.test-build/operator.js";
 import { layoutCommand } from "../.test-build/operator-window.js";
 import { mcpTools } from "../.test-build/operator-mcp.js";
 import { trimScreens, validateToolCall } from "../.test-build/aios-agent.js";
@@ -14,6 +14,12 @@ test("risky buttons ask; ordinary ones do not", () => {
 test("secrets are recognised, token limits are not secrets", () => {
   for (const l of ["OpenAI API key", "api_key", "Pairing token", "Password"]) assert.ok(isSecretLabel(l), l);
   for (const l of ["Max tokens", "Token budget", "Keyboard"]) assert.ok(!isSecretLabel(l), l);
+});
+test("nothing shaped like a credential reaches an agent, nor a known secret of any shape", () => {
+  const fake = "sk-" + "a1B2".repeat(6), gh = "ghp_" + "Zz9".repeat(8);
+  assert.equal(scrubSecrets(`value "${fake}" and ${gh}.`), 'value "(secret)" and (secret).');
+  assert.equal(scrubSecrets("token is hunter2hunter2!", ["hunter2hunter2!", "", "ab"]), "token is (secret)");
+  for (const s of ["a sk-ill issue", "skeleton-key-for-the-old-castle-door", "task-management-board-for-everyone", "sk-learn-pipeline-for-classification"]) assert.equal(scrubSecrets(s), s);
 });
 test("key chords", () => {
   const k = parseKeys("cmd+shift+k ArrowLeft*3 space");

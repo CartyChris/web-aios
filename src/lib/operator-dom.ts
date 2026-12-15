@@ -31,10 +31,12 @@ export function operatorCore(win: Window & typeof globalThis, secretSource: stri
   const doc = win.document;
   const SECRET = new win.RegExp(secretSource, "i");
   const refs = new Map<string, WeakRef<Element>>();
+  // Once masked, always secret: "Show" turns a password field into a plain text one.
+  const masked = new WeakSet<Element>();
   const ids = new WeakMap<Element, string>();
   let next = 0;
   const HUMAN = "[data-operator-ui],[data-human-only]";
-  const ACTIVE = "a[href],button,input,select,textarea,summary,canvas,iframe,audio,video,[role=button],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],[role=slider],[role=link],[role=textbox],[role=radio],[contenteditable=''],[contenteditable=true],[tabindex='0'],[draggable=true]";
+  const ACTIVE = "a[href],button,input,select,textarea,summary,canvas,iframe,audio,video,[role=button],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=checkbox],[role=switch],[role=slider],[role=link],[role=textbox],[role=radio],[contenteditable=''],[contenteditable=true],[tabindex='0'],[draggable=true]";
   const clean = (s: string | null | undefined, n = 120) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
   const pause = (ms: number) => new win.Promise<void>((r) => win.setTimeout(r, ms));
   const refOf = (el: Element) => { let id = ids.get(el); if (!id) { id = "e" + ++next; ids.set(el, id); refs.set(id, new WeakRef(el)); } return id; };
@@ -63,7 +65,8 @@ export function operatorCore(win: Window & typeof globalThis, secretSource: stri
   const isSecret = (el: Element) => {
     if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) return false;
     const f = el as HTMLInputElement;
-    if (f.type === "password" || f.autocomplete === "one-time-code") return true;
+    if (f.type === "password" || f.autocomplete === "one-time-code" || el.hasAttribute("data-secret")) masked.add(el);
+    if (masked.has(el)) return true;
     if (/^(number|range|checkbox|radio|date|color)$/.test(f.type)) return false;
     return SECRET.test(`${nameOf(el)} ${f.name} ${f.id} ${f.placeholder}`.replace(/max(imum)?[\s_-]*tokens?|tokens?[\s_-]*(limit|count|budget|per)/gi, ""));
   };

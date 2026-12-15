@@ -196,6 +196,8 @@ export default function Settings({ args }: AppProps) {
                       <div className="mb-1.5 flex gap-1.5">
                         <input
                           type={reveal === p.id ? "text" : "password"}
+                          data-secret
+                          aria-label={`API key for ${p.name}`}
                           value={s.ai.keys[p.id] ?? ""}
                           onChange={(e) => s.setAI("keys", { ...s.ai.keys, [p.id]: e.target.value })}
                           placeholder={p.envKey ? `Your key, or leave blank to use ${p.envKey}` : "API key"}

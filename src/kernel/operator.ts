@@ -12,11 +12,13 @@
 import { create } from "zustand";
 import { useWM, snapGeometry, type SnapZone } from "./wm";
 import { useJobs } from "./jobs";
+import { useSettings } from "./settings";
+import { useBridge } from "./bridge";
 import { bus } from "./bus";
 import { motionOn } from "@/shell/motion";
 import { operatorCore, FRAME_KEY, type OperatorCore, type CoreTarget, type CoreResult, type CoreKey } from "@/lib/operator-dom";
 import {
-  ASK_EVERY_TIME, MAX_OPERATOR_STEPS, createLoopGuard, describeChange, describeOperatorCall, isRiskyLabel, isSecretLabel, parseKeys, SECRET_SOURCE,
+  ASK_EVERY_TIME, MAX_OPERATOR_STEPS, createLoopGuard, describeChange, describeOperatorCall, isRiskyLabel, isSecretLabel, parseKeys, scrubSecrets, SECRET_SOURCE,
 } from "@/lib/operator";
 import { layoutCommand } from "@/lib/operator-window";
 
@@ -248,7 +250,10 @@ async function targetOf(ref: string): Promise<CoreTarget | null> {
 async function act(name: string, args: Record<string, unknown>): Promise<CoreResult> {
   const c = getCore(), ref = s(args.ref), at = ref ? locate(ref) : { frame: null, ref: "" };
   if (!at) return { ok: false, reason: "That frame is gone. Take a new ui_snapshot." };
-  const fw = useWM.getState().focused, root = (fw && frameEl(fw)) || document.querySelector(".app-surface") || document.body;
+  const fw = useWM.getState().focused;
+  // Keys and scrolling go to whatever is on top, as they would for a person.
+  const top = name === "ui_key" || name === "ui_scroll" ? overlays().at(-1) : undefined;
+  const root = top || (fw && frameEl(fw)) || document.querySelector(".app-surface") || document.body;
   const num = { x: n(args.x), y: n(args.y), dx: n(args.dx), dy: n(args.dy) };
   const call = (op: "click" | "type" | "set" | "drag", ...a: unknown[]): CoreResult | Promise<CoreResult> =>
     at.frame ? askFrame<CoreResult>(at.frame, op, a, 6000) : (c[op] as (...x: unknown[]) => CoreResult | Promise<CoreResult>)(...a);
@@ -267,7 +272,7 @@ async function act(name: string, args: Record<string, unknown>): Promise<CoreRes
       if (!k.ok) return k;
       const opts = { hold: n(args.hold) };
       // A focused frame gets the keys: that is where a person's typing would go.
-      const inner = at.frame ?? (!ref && document.activeElement instanceof HTMLIFrameElement && root.contains(document.activeElement) ? document.activeElement : !ref && root.querySelector(".app-surface iframe"));
+      const inner = at.frame ?? (!ref && document.activeElement instanceof HTMLIFrameElement && root.contains(document.activeElement) ? document.activeElement : !ref && !top && root.querySelector(".app-surface iframe"));
       if (inner instanceof HTMLIFrameElement && !ref.match(/^e\d+$/)) return askFrame<CoreResult>(inner, "keys", [k.presses as CoreKey[], { ...opts, ref: at.ref || undefined }], 30_000);
       return c.keys(k.presses, { ...opts, ref: at.ref || undefined, root });
     }
@@ -297,6 +302,18 @@ function windowAction(args: Record<string, unknown>): CoreResult {
   return { ok: true };
 }
 
+/** The focused window's canvases only: an animated wallpaper is not a change. */
+const canvases = () => { const id = useWM.getState().focused, el = (id && frameEl(id)) || document.querySelector(".app-surface"); return el ? getCore().pixels(el) : ""; };
+
+/** Every secret this page knows by value, so none can reach an agent by any route. */
+export const forAgent = (text: string) =>
+  scrubSecrets(text, [...Object.values(useSettings.getState().ai.keys), useBridge.getState().token].filter((x): x is string => typeof x === "string"));
+
+/** The way in for every agent: what comes back has had anything secret cut out of it. */
+export async function runOperatorTool(name: string, args: Record<string, unknown>, caller: OperatorCaller): Promise<string> {
+  return forAgent(await operate(name, args, caller));
+}
+
 /** The one question at the start: may this agent use the screen? Null means yes. */
 export async function ensureGrant(caller: OperatorCaller): Promise<string | null> {
   if (stopped.has(caller.id)) throw new OperatorStopped();
@@ -310,7 +327,7 @@ export async function ensureGrant(caller: OperatorCaller): Promise<string | null
 }
 
 /** Run one ui_ tool for an agent. Always answers with text; never throws, except for Stop. */
-export async function runOperatorTool(name: string, args: Record<string, unknown>, caller: OperatorCaller): Promise<string> {
+async function operate(name: string, args: Record<string, unknown>, caller: OperatorCaller): Promise<string> {
   if (stopped.has(caller.id)) throw new OperatorStopped();
   const no = await ensureGrant(caller);
   if (no) return no;
@@ -362,7 +379,7 @@ export async function runOperatorTool(name: string, args: Record<string, unknown
 
     // A control in a window behind others is brought forward first, as a person would.
     if (t?.windowId && t.windowId !== useWM.getState().focused) { useWM.getState().restore(t.windowId); await getCore().settle(300); }
-    const before = await read(), notes = wm.notifications[0]?.id, wins = new Map(useWM.getState().windows.map((w) => [w.id, w])), px = getCore().pixels();
+    const before = await read(), notes = wm.notifications[0]?.id, wins = new Map(useWM.getState().windows.map((w) => [w.id, w])), px = canvases();
     if (t) await pointAt(t.x + (n(args.x) ?? t.w / 2), t.y + (n(args.y) ?? t.h / 2));
     if (stopped.has(caller.id)) throw new OperatorStopped();
 
@@ -384,7 +401,7 @@ export async function runOperatorTool(name: string, args: Record<string, unknown
     // A different window is a different screen: show it whole instead of comparing the two.
     if (before.title !== after.title) facts.push(show(`Now showing: ${after.title}`, after.lines));
     else { const d = describeChange(before.lines, after.lines); if (d) facts.push(`Changed on screen:\n${d}`); }
-    if (!facts.length && getCore().pixels() !== px) facts.push("The picture on a canvas changed.");
+    if (!facts.length && canvases() !== px) facts.push("The picture on a canvas changed.");
     const warn = g.guard.note(JSON.stringify([name, args]), facts.length > 0);
     if (!facts.length) facts.push(done.note ? "" : "Done, but nothing visible changed.");
     return [done.note, ...facts, warn].filter(Boolean).join("\n");

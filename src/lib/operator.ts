@@ -88,6 +88,16 @@ export const isRiskyLabel = (label: string): boolean => RISKY.test(label);
 /** Fields whose value an agent may neither read nor write. "Max tokens" is a number, not a secret. */
 export const isSecretLabel = (label: string): boolean => SECRET.test(label.replace(/max(imum)?[\s_-]*tokens?|tokens?[\s_-]*(limit|count|budget|per)/gi, ""));
 
+/** Things shaped like a credential, wherever they turn up: a page, a file, a revealed field. */
+const KEY_SHAPES = /\b(?:(?=[\w.-]*\d)(?:(?:sk|pk|rk|gsk|xai|hf|ghp|gho|ghs|ghu|github_pat|glpat|xox[abprs])[-_]|AIza|AKIA|ya29\.)[A-Za-z0-9_.-]{15,}[A-Za-z0-9_-]|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,})/g;
+/** Last gate on everything an agent is told: known secrets by value, others by shape. Hiding
+ *  masked fields is not enough, because a person can press Show with an agent watching. */
+export function scrubSecrets(text: string, known: readonly string[] = []): string {
+  let out = text;
+  for (const k of [...known].filter((x) => x.trim().length >= 6).sort((a, b) => b.length - a.length)) out = out.split(k).join("(secret)");
+  return out.replace(KEY_SHAPES, "(secret)");
+}
+
 /* ── Keys ────────────────────────────────────────────────────────────────── */
 
 export interface KeyPress { key: string; code: string; ctrl: boolean; meta: boolean; alt: boolean; shift: boolean; times: number }

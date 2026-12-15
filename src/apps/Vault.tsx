@@ -201,7 +201,7 @@ Rules:
                 placeholder="Capture something worth remembering… use #tags"
                 className="os-input flex-1 !py-1 text-[12px]"
               />
-              <select value={kind} onChange={(e) => setKind(e.target.value as Memory["kind"])} className="os-input !w-auto !py-1 text-[11px]">
+              <select aria-label="Kind of memory" value={kind} onChange={(e) => setKind(e.target.value as Memory["kind"])} className="os-input !w-auto !py-1 text-[11px]">
                 {KINDS.filter((k) => k !== "reflection").map((k) => <option key={k} value={k}>{k}</option>)}
               </select>
               <button className="os-btn !py-1 text-[11px]" onClick={capture} disabled={!input.trim()}>Capture</button>

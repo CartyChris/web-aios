@@ -415,7 +415,7 @@ export default function Forge3D({ args }: AppProps) {
       <div className="app-split flex min-h-0 flex-1">
         {/* ── Viewport ── */}
         <div className="relative min-w-0 flex-1 bg-black">
-          <canvas ref={canvasRef} className="block h-full w-full touch-none" />
+          <canvas ref={canvasRef} aria-label="3D scene" className="block h-full w-full touch-none" />
           {scene.entities.length === 0 && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center">
               <div className="max-w-xs text-center">

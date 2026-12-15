@@ -12,7 +12,8 @@
 
    Rules are tried in order against the text of the LAST message in the
    request; the first whose `when` regex matches wins. `{{last}}` in a reply
-   is replaced by the first 300 characters of that message, which is how a
+   is replaced by the first 300 characters of that message, and `{{ref:Save}}`
+   by the ref of the screen control whose line contains Save, which is how a
    test proves a tool's output actually reached the model's context. Every
    request is logged to stdout as one JSON line, so a test can also assert on
    what the app sent. */
@@ -36,7 +37,8 @@ const textOf = (m) =>
 function pick(messages) {
   const last = textOf(messages[messages.length - 1]);
   for (const r of rules) {
-    if (new RegExp(r.when, "i").test(last)) return r.reply.replaceAll("{{last}}", JSON.stringify(last.slice(0, 300)).slice(1, -1));
+    if (new RegExp(r.when, "i").test(last)) return r.reply.replaceAll("{{last}}", JSON.stringify(last.slice(0, 300)).slice(1, -1))
+      .replace(/\{\{ref:([^}]+)\}\}/g, (_, name) => new RegExp(`\\[([\\w.]+)\\][^\\n]*${name}`, "i").exec(last)?.[1] ?? "none");
   }
   return '{"final":"STUB: no rule matched"}';
 }
