@@ -1,25 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWM, snapGeometry, type SnapZone } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { workArea } from "@/kernel/wm";
 import { zoneAt } from "@/lib/zones";
 import { getApp } from "@/kernel/registry";
-import type { WindowInstance } from "@/kernel/types";
+import { AppBoundary } from "@/kernel/lazyapp";
+import { windowOrigin, glide } from "./motion";
+import type { AppManifest, WindowInstance } from "@/kernel/types";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 
 const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
 type Edge = (typeof EDGES)[number];
 
-export function WindowFrame({ win }: { win: WindowInstance }) {
-  const wm = useWM();
-  const settings = useSettings();
+/** The app inside the frame. Moving, resizing or focusing a window changes its record, and
+ *  no app reads its own geometry, so none of that re-renders the app. */
+const AppBody = memo(function AppBody({ app, win }: { app: AppManifest; win: WindowInstance }) {
+  const Body = app.component;
+  return <AppBoundary name={app.name}><Body win={win} args={win.args} /></AppBoundary>;
+}, (a, b) => a.app === b.app && a.win.id === b.win.id && a.win.args === b.win.args && a.win.title === b.win.title && a.win.workspace === b.win.workspace && a.win.pinned === b.win.pinned);
+
+export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInstance }) {
+  // Actions never change, so they are read once; only what is drawn is subscribed to.
+  const wm = useWM.getState();
+  const focused = useWM((s) => s.focused === win.id);
+  const titlebarStyle = useSettings((s) => s.titlebarStyle);
+  const chrome = useSettings((s) => s.windowChrome);
   const app = getApp(win.appId);
-  const focused = wm.focused === win.id;
   const [snapHint, setSnapHint] = useState<SnapZone | null>(null);
-  const dragRef = useRef<{ dx: number; dy: number } | null>(null);
+  /** A live drag: grab offset, the position React last drew (b), and where it is now. */
+  const dragRef = useRef<{ dx: number; dy: number; bx: number; by: number; x: number; y: number } | null>(null);
+  /** Set when a gesture already put the window where the store now says it is. */
+  const settled = useRef(false);
   // A press on a MAXIMIZED title bar, not yet a drag. It becomes one only once
   // the pointer travels, so a plain click or double-click still behaves.
   const pendingRestore = useRef<{ x: number; y: number; ratio: number; offsetY: number } | null>(null);
@@ -49,7 +63,7 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
         return;
       }
       wm.focus(win.id);
-      dragRef.current = { dx: e.clientX - win.x, dy: e.clientY - win.y };
+      dragRef.current = { dx: e.clientX - win.x, dy: e.clientY - win.y, bx: win.x, by: win.y, x: win.x, y: win.y };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     },
     [win.id, win.x, win.y, win.w, win.state, wm],
@@ -67,19 +81,23 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
         // math uses a width the window will not actually have.
         const restoredW = win.restore?.w ?? 900;
         const x = Math.round(e.clientX - p.ratio * restoredW);
-        const y = Math.max(settings.topBarVisible ? 40 : 0, e.clientY - p.offsetY);
+        const y = Math.max(workArea().y, e.clientY - p.offsetY);
+        settled.current = true;
         wm.toggleMaximize(win.id);
         wm.move(win.id, x, y);
-        dragRef.current = { dx: e.clientX - x, dy: e.clientY - y };
+        dragRef.current = { dx: e.clientX - x, dy: e.clientY - y, bx: x, by: y, x, y };
         return;
       }
       const d = dragRef.current;
       if (!d) return;
       const x = e.clientX - d.dx;
-      const y = Math.max(settings.topBarVisible ? 40 : 0, e.clientY - d.dy);
-      wm.move(win.id, x, y);
+      const y = Math.max(useSettings.getState().topBarVisible ? workArea().y : 0, e.clientY - d.dy);
+      d.x = x; d.y = y;
+      // The compositor moves the window; the store hears about it once, on release. Going
+      // through the store re-rendered the desktop and saved the layout on every move.
+      if (frameRef.current) frameRef.current.style.transform = `translate3d(${x - d.bx}px, ${y - d.by}px, 0)`;
 
-      if (!settings.snapEnabled) return;
+      if (!useSettings.getState().snapEnabled) return;
       // One implementation of "which zone is this pointer asking for", shared
       // with the layout engine and covered by its tests, instead of a second
       // copy of the same if-chain living here. It also adds the bottom half,
@@ -87,14 +105,20 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
       const hit = zoneAt(e.clientX, e.clientY, workArea());
       setSnapHint((hit?.zone ?? null) as SnapZone | null);
     },
-    [win.id, win.restore?.w, wm, settings.snapEnabled, settings.topBarVisible],
+    [win.id, win.restore?.w, wm],
   );
 
   const onTitlePointerUp = useCallback(
     (e: React.PointerEvent) => {
       pendingRestore.current = null;
-      if (dragRef.current && snapHint) wm.snap(win.id, snapHint);
+      const d = dragRef.current;
       dragRef.current = null;
+      if (d && (d.x !== d.bx || d.y !== d.by)) {
+        if (frameRef.current) frameRef.current.style.transform = "";
+        settled.current = !snapHint;
+        wm.move(win.id, d.x, d.y);
+        if (snapHint) wm.snap(win.id, snapHint);
+      }
       setSnapHint(null);
       try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* already released */ }
     },
@@ -108,6 +132,8 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
       e.stopPropagation();
       wm.focus(win.id);
       const start = { mx: e.clientX, my: e.clientY, x: win.x, y: win.y, w: win.w, h: win.h };
+      let now = { x: win.x, y: win.y, w: win.w, h: win.h };
+      const frame = frameRef.current;
       const target = e.currentTarget as HTMLElement;
       target.setPointerCapture(e.pointerId);
 
@@ -119,14 +145,19 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
         if (edge.includes("s")) h = Math.max(minH, start.h + dy);
         if (edge.includes("w")) { w = Math.max(minW, start.w - dx); x = start.x + (start.w - w); }
         if (edge.includes("n")) { h = Math.max(minH, start.h - dy); y = start.y + (start.h - h); }
-        wm.resize(win.id, w, h, x, y);
+        now = { x, y, w, h };
+        if (frame) Object.assign(frame.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
       };
       const onUp = () => {
         target.removeEventListener("pointermove", onMove);
         target.removeEventListener("pointerup", onUp);
+        target.removeEventListener("pointercancel", onUp);
+        settled.current = true;
+        wm.resize(win.id, now.w, now.h, now.x, now.y);
       };
       target.addEventListener("pointermove", onMove);
       target.addEventListener("pointerup", onUp);
+      target.addEventListener("pointercancel", onUp);
     },
     [win.id, win.x, win.y, win.w, win.h, wm, minW, minH],
   );
@@ -143,15 +174,25 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
     return () => window.removeEventListener("resize", onResize);
   }, [win.state, win.id, wm]);
 
-  if (win.state === "minimized") return null;
-  if (!app) {
-    return null;
-  }
+  // Snapping, maximizing, tiling: glide from the old place instead of jumping. A window the
+  // hand already moved is where it should be, so it does not glide.
+  const last = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const hidden = win.state === "minimized" || !app;
+  useLayoutEffect(() => {
+    const el = frameRef.current;
+    const to = { x: win.x, y: win.y, w: win.w, h: win.h };
+    if (!el || hidden) { last.current = null; return; }
+    const from = last.current;
+    last.current = to;
+    if (!from) { const o = windowOrigin(to); if (o) el.style.transformOrigin = o; return; }
+    if (settled.current) { settled.current = false; return; }
+    if (from.x !== to.x || from.y !== to.y || from.w !== to.w || from.h !== to.h) glide(el, from, to);
+  }, [win.x, win.y, win.w, win.h, hidden]);
 
-  const Body = app.component;
-  const mac = settings.titlebarStyle === "mac";
-  const minimal = settings.titlebarStyle === "minimal";
-  const chrome = settings.windowChrome;
+  if (hidden || !app) return null;
+
+  const mac = titlebarStyle === "mac";
+  const minimal = titlebarStyle === "minimal";
 
   return (
     <>
@@ -168,9 +209,9 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
         // Read by the global context menu to build this window's commands.
         data-window-id={win.id}
         onPointerDown={() => wm.focus(win.id)}
-        onMouseEnter={() => settings.focusFollowsMouse && wm.focus(win.id)}
+        onMouseEnter={() => useSettings.getState().focusFollowsMouse && wm.focus(win.id)}
         className={cn(
-          "os-window-enter absolute flex flex-col overflow-hidden",
+          "os-window-enter absolute",
           chrome === "glass" && "glass",
           chrome === "solid" && "border border-[var(--border)] bg-[var(--panel-solid)]",
           chrome === "outline" && "border-2 border-[var(--accent)]/40 bg-[var(--bg)]",
@@ -187,11 +228,15 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
           transition: "opacity 160ms ease, box-shadow 160ms ease",
         }}
       >
+        {/* Clipped here, not on the frame: the frame used to clip its own resize handles, so
+            the outermost pixel of a window edge could not be grabbed. */}
+        <div className="flex h-full flex-col overflow-hidden rounded-[inherit]">
         {/* ── Titlebar ── */}
         <div
           onPointerDown={onTitlePointerDown}
           onPointerMove={onTitlePointerMove}
           onPointerUp={onTitlePointerUp}
+          onPointerCancel={onTitlePointerUp}
           onDoubleClick={() => wm.toggleMaximize(win.id)}
           className={cn(
             "no-select flex shrink-0 items-center gap-2 px-2.5",
@@ -228,7 +273,8 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
             Each app renders inside its own scroll container so a scrolling app
             can never scroll the desktop underneath it. */}
         <div className="app-surface relative min-h-0 flex-1 overflow-hidden">
-          <Body win={win} args={win.args} />
+          <AppBody app={app} win={win} />
+        </div>
         </div>
 
         {/* ── Resize handles ── */}
@@ -254,7 +300,7 @@ export function WindowFrame({ win }: { win: WindowInstance }) {
       </div>
     </>
   );
-}
+});
 
 function TrafficLight({ color, title, onClick, glyph }: { color: string; title: string; onClick: () => void; glyph: string }) {
   return (

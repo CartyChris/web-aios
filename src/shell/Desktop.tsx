@@ -39,11 +39,14 @@ import { installViewportFit } from "@/kernel/viewport";
 import { installBridgePairing } from "@/kernel/bridge";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { ScreenFitNotice } from "./ScreenFitNotice";
+import { MotionLayer } from "./MotionLayer";
 
 export function Desktop() {
   const hydrated = useHydrated();
   const vp = useViewport();
-  const wm = useWM();
+  const wm = useWM.getState();
+  const windows = useWM((s) => s.windows);
+  const activeWorkspace = useWM((s) => s.activeWorkspace);
   const settings = useSettings();
   const [launcher, setLauncher] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -121,7 +124,7 @@ export function Desktop() {
     if (!hydrated) return;
     const onKey = (e: KeyboardEvent) => {
       const kb = settings.keybinds;
-      const focused = wm.focused;
+      const { focused, workspaces, activeWorkspace } = useWM.getState();
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable;
 
       // The palette and launcher must work even from inside a text field —
@@ -143,8 +146,8 @@ export function Desktop() {
         ["window.snapLeft", () => focused && wm.snap(focused, "left")],
         ["window.snapRight", () => focused && wm.snap(focused, "right")],
         ["window.tile", () => wm.tileAll()],
-        ["workspace.next", () => wm.setWorkspace(Math.min(wm.workspaces, wm.activeWorkspace + 1))],
-        ["workspace.prev", () => wm.setWorkspace(Math.max(1, wm.activeWorkspace - 1))],
+        ["workspace.next", () => wm.setWorkspace(Math.min(workspaces, activeWorkspace + 1))],
+        ["workspace.prev", () => wm.setWorkspace(Math.max(1, activeWorkspace - 1))],
         ["shell.settings", () => wm.open("settings", { title: "Settings", icon: "settings", singleton: true, size: { w: 960, h: 680 } })],
         ["shell.showDesktop", () => wm.minimizeAll()],
       ];
@@ -169,7 +172,7 @@ export function Desktop() {
       // ⌘1..9 jumps straight to a workspace.
       if ((e.metaKey || e.ctrlKey) && !e.altKey && /^[1-9]$/.test(e.key)) {
         const n = Number(e.key);
-        if (n <= wm.workspaces) { e.preventDefault(); wm.setWorkspace(n); }
+        if (n <= workspaces) { e.preventDefault(); wm.setWorkspace(n); }
       }
       if (e.key === "Escape") { setLauncher(false); setPalette(false); setSheet(false); }
     };
@@ -222,8 +225,8 @@ export function Desktop() {
   }, [wm]);
 
   const visible = useMemo(
-    () => wm.windows.filter((w) => w.pinned || w.workspace === wm.activeWorkspace),
-    [wm.windows, wm.activeWorkspace],
+    () => windows.filter((w) => w.pinned || w.workspace === activeWorkspace),
+    [windows, activeWorkspace],
   );
 
   if (!hydrated) {
@@ -259,6 +262,7 @@ export function Desktop() {
 
       <PetLayer />
       <CustomizeLayer />
+      <MotionLayer />
       <ScreenFitNotice top="calc(var(--os-top) + 8px)" />
 
       <TopBar onLauncher={() => setLauncher((v) => !v)} onPalette={() => setPalette((v) => !v)} />

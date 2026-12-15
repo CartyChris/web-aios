@@ -446,6 +446,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         return (
           <div
             key={item.id}
+            data-app-id={item.kind === "app" ? item.ref : undefined}
             data-desktop-icon={item.id}
             onPointerDown={(e) => onIconPointerDown(e, item.id)}
             className={cn(

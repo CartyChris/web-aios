@@ -19,6 +19,7 @@ import { findConflicts, actionLabel, searchSettings, type SettingEntry } from "@
 import { ShortcutSheet } from "@/shell/ShortcutSheet";
 import { ScreenFit } from "@/shell/ScreenFit";
 import { readBackup } from "@/lib/backup";
+import { dropPendingSaves } from "@/kernel/storage";
 
 const TAB_LABELS: Record<string, string> = {
   providers: "Providers & Keys", ai: "AI", keys: "Keyboard", screen: "Phone & Screen", privacy: "Privacy", storage: "Storage", about: "About",
@@ -381,6 +382,8 @@ export default function Settings({ args }: AppProps) {
                 onClick={() => {
                   if (!confirm("Erase all Web-AIOS data in this browser? This cannot be undone.")) return;
                   Object.keys(localStorage).filter((k) => k.startsWith("webaios.")).forEach((k) => localStorage.removeItem(k));
+                  // A save still waiting would write the old state back on the way out.
+                  dropPendingSaves();
                   location.reload();
                 }}
               >

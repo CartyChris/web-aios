@@ -222,8 +222,9 @@ input, textarea, select, button { font: inherit; color: inherit; }
    sets opacity inline so unfocused windows dim, and a forwards fill would pin
    opacity at 1 for the life of the window. Scaled by --motion so the setting
    and the OS reduced-motion preference both turn it off. */
-@keyframes os-window-in { from { opacity: 0; transform: translateY(8px) scale(0.965); } to { opacity: 1; transform: none; } }
-.os-window-enter { animation: os-window-in calc(200ms * var(--motion, 1)) cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards; }
+/* Grows out of the icon that was pressed: shell/motion.ts sets the transform-origin. */
+@keyframes os-window-in { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: none; } }
+.os-window-enter { animation: os-window-in calc(170ms * var(--motion, 1)) cubic-bezier(0.2, 0.9, 0.3, 1.08) backwards; }
 /* Personalize > Effects: how windows arrive (lib/customize.ts). */
 @keyframes os-window-zoom { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
 @keyframes os-window-slide { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }

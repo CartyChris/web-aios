@@ -30,12 +30,15 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
   const linuxOn = useLinux((s) => s.status === "on");
 
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
+    // The clock shows minutes, so it wakes on the minute, not every second.
+    let t = 0;
+    const tick = () => { setNow(new Date()); t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 20); };
+    t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 20);
     const up = () => setOnline(navigator.onLine);
     up();
     window.addEventListener("online", up);
     window.addEventListener("offline", up);
-    return () => { clearInterval(t); window.removeEventListener("online", up); window.removeEventListener("offline", up); };
+    return () => { clearTimeout(t); window.removeEventListener("online", up); window.removeEventListener("offline", up); };
   }, []);
 
   if (!topBarVisible) return null;

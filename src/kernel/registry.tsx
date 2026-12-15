@@ -1,7 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, type ComponentType } from "react";
+import { lazyApp, type LazyApp } from "./lazyapp";
 import { useWM } from "./wm";
 import { useJobs } from "./jobs";
 import type { AppManifest, AppProps } from "./types";
@@ -9,8 +9,7 @@ import type { AppManifest, AppProps } from "./types";
 /** Every app is code-split. The desktop shell boots in one small chunk and an
  *  app's bundle is fetched the first time it is opened — which is why a 20-app
  *  OS still has a fast first paint. */
-const lazy = (loader: () => Promise<{ default: ComponentType<AppProps> }>): ComponentType<AppProps> =>
-  dynamic(loader, { ssr: false, loading: () => <AppSkeleton /> }) as ComponentType<AppProps>;
+const lazy = (loader: () => Promise<{ default: ComponentType<AppProps> }>): LazyApp => lazyApp(loader, AppSkeleton);
 
 function AppSkeleton() {
   // A module that takes more than a moment to arrive shows up in the live
@@ -606,3 +605,9 @@ export const CATEGORY_LABELS: Record<string, string> = {
   system: "System",
   game: "Games",
 };
+
+/** Fetch an app's code before it is asked for (pointer over its icon, or idle time). */
+export function preloadApp(id: string) {
+  const c = getApp(id)?.component as Partial<LazyApp> | undefined;
+  void c?.preload?.().catch(() => { /* offline: opening it will say so */ });
+}

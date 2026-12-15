@@ -3,7 +3,8 @@
 import { CUSTOMIZE_DEFAULTS, normaliseCustomize, type Customize } from "@/lib/customize";
 import { useMemo } from "react";
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { batchedStorage } from "./storage";
 import { THEMES, FONT_STACKS, type Theme, type WallpaperId } from "./themes";
 import { allThemes } from "./customthemes";
 import { PROFILES, getProfile } from "./profiles";
@@ -427,7 +428,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: "webaios.settings.v1",
-      storage: createJSONStorage(() => localStorage),
+      storage: batchedStorage(),
       version: 1,
       merge: (persisted, current) => {
         // v1 stored `desktopIcons: string[]` in a fixed column. Convert rather

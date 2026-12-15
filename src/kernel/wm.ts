@@ -2,7 +2,8 @@
 
 import { appHeight, safeArea } from "./viewport";
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { batchedStorage } from "./storage";
 import { resolveOpen } from "@/lib/window-open";
 import { tile, zoneRect } from "@/lib/zones";
 import type { Notification, WindowInstance, WindowState } from "./types";
@@ -329,7 +330,7 @@ export const useWM = create<WMState>()(
     }),
     {
       name: "webaios.wm.v1",
-      storage: createJSONStorage(() => localStorage),
+      storage: batchedStorage(),
       // Notifications are ephemeral; window layout is the thing worth restoring.
       partialize: (s) => ({
         windows: s.windows,

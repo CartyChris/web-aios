@@ -121,7 +121,7 @@ export function Launcher({ onClose }: { onClose: () => void }) {
             onClick={() => launch(app.id)}
             title={`${app.description}\n\nRight-click for more`}
             className="os-card group relative flex flex-col items-center gap-2 text-center transition hover:-translate-y-1"
-            style={{ animation: `os-fade-up 260ms ease both`, animationDelay: `${Math.min(i * 18, 300)}ms` }}
+            style={{ animation: "os-fade-up 160ms ease both", animationDelay: `${Math.min(i * 5, 90)}ms` }}
           >
             <span
               role="button"

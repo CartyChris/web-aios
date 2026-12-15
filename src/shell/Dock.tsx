@@ -17,9 +17,9 @@ export const NARROW_DOCK = 768;
 export function Dock({ onLauncher }: { onLauncher: () => void }) {
   const wm = useWM();
   const { dockApps, dockPosition, dockMagnify, dockAutohide, dockLabels, reorderDock, motion } = useSettings();
-  const [hovered, setHovered] = useState<number | null>(null);
   const [peek, setPeek] = useState(false);
   const dragIndex = useRef<number | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const vp = useViewport();
   const narrow = vp.w < NARROW_DOCK;
 
@@ -35,16 +35,36 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
   );
   const hiddenAway = dockAutohide && !peek;
 
-  const scaleFor = (i: number) => {
-    if (!dockMagnify || hovered === null || !motion) return 1;
-    const d = Math.abs(i - hovered);
-    return d === 0 ? 1.42 : d === 1 ? 1.2 : d === 2 ? 1.07 : 1;
+  // Magnification follows the pointer itself, not "which icon is hovered", and is written
+  // straight to the elements: a re-render of the dock per pointer move is what made it steppy.
+  const swell = (e: React.PointerEvent | null) => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const on = e && e.pointerType === "mouse" && dockMagnify && motion;
+    const icons = [...bar.querySelectorAll<HTMLElement>("button[data-app-id]")];
+    const at = on ? (vertical ? e.clientY : e.clientX) : 0;
+    const box = bar.getBoundingClientRect();
+    const scales = icons.map((el) => {
+      if (!on) return 1;
+      // offsetLeft/Top ignore the transform, so the icons do not chase their own growth.
+      const mid = vertical ? box.top + el.offsetTop + el.offsetHeight / 2 : box.left + el.offsetLeft - bar.scrollLeft + el.offsetWidth / 2;
+      return 1 + 0.5 * Math.exp(-(((at - mid) / (el.offsetWidth * 1.15)) ** 2));
+    });
+    // Neighbours make room: each icon moves by half the growth around it.
+    const grow = scales.map((k, i) => (k - 1) * (icons[i]?.offsetWidth ?? 0));
+    const total = grow.reduce((a, b) => a + b, 0);
+    let before = 0;
+    icons.forEach((el, i) => {
+      const shift = on ? before + grow[i] / 2 - total / 2 : 0;
+      before += grow[i];
+      el.style.transform = on ? `translate${vertical ? "Y" : "X"}(${shift.toFixed(1)}px) scale(${scales[i].toFixed(3)})` : "";
+    });
   };
 
   return (
     <div
       onMouseEnter={() => setPeek(true)}
-      onMouseLeave={() => { setPeek(false); setHovered(null); }}
+      onMouseLeave={() => setPeek(false)}
       className={cn(
         "fixed z-[9000] flex items-end justify-center",
         dockPosition === "bottom" && "bottom-0 left-0 right-0",
@@ -70,6 +90,9 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
       <div
         className={cn("glass no-select flex gap-1.5 p-1.5", vertical ? "flex-col" : "flex-row", "items-center", narrow && !vertical && "max-w-[calc(100vw-16px)] overflow-x-auto")}
         style={{ borderRadius: "calc(var(--radius) * 1.2)" }}
+        ref={barRef}
+        onPointerMove={swell}
+        onPointerLeave={() => swell(null)}
         data-dock
       >
         <DockButton
@@ -77,7 +100,6 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
           icon="launcher"
           active={false}
           running={false}
-          scale={1}
           showLabel={dockLabels}
           vertical={vertical}
           onClick={onLauncher}
@@ -99,10 +121,9 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
               elsewhere={wm.windows.some(
                 (w) => w.appId === id && !w.pinned && w.workspace !== wm.activeWorkspace,
               )}
-              scale={scaleFor(i)}
               showLabel={dockLabels}
               vertical={vertical}
-              onMouseEnter={() => setHovered(i)}
+              data-app-id={id}
               draggable
               onDragStart={() => (dragIndex.current = i)}
               onDragOver={(e) => e.preventDefault()}
@@ -147,7 +168,6 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
                 icon={w.icon}
                 running
                 active={false}
-                scale={1}
                 showLabel={dockLabels}
                 vertical={vertical}
                 onClick={() => wm.restore(w.id)}
@@ -169,29 +189,28 @@ interface DockButtonProps extends React.HTMLAttributes<HTMLButtonElement> {
   active: boolean;
   /** Open on another workspace, not this one. */
   elsewhere?: boolean;
-  scale: number;
   showLabel: boolean;
   vertical: boolean;
   draggable?: boolean;
 }
 
-function DockButton({ label, icon, accent, running, active, elsewhere, scale, showLabel, vertical, ...rest }: DockButtonProps) {
+function DockButton({ label, icon, accent, running, active, elsewhere, showLabel, vertical, ...rest }: DockButtonProps) {
   return (
     <button
       {...rest}
       title={label}
       aria-label={label}
-      className="group relative grid place-items-center rounded-[var(--os-icon-radius,calc(var(--radius)*0.8))] transition-transform"
+      className="group relative grid shrink-0 place-items-center rounded-[var(--os-icon-radius,calc(var(--radius)*0.8))] transition-transform active:brightness-125"
       style={{
         width: "var(--dock-size)",
         height: "var(--dock-size)",
-        transform: `scale(${scale})`,
         transformOrigin: vertical ? "left center" : "bottom center",
         background: active
           ? `color-mix(in srgb, ${accent ?? "var(--accent)"} 26%, transparent)`
           : "color-mix(in srgb, var(--panel-solid) 60%, transparent)",
         border: `1px solid ${active ? (accent ?? "var(--accent)") : "var(--border)"}`,
-        transitionDuration: "160ms",
+        // Short enough to feel attached to the hand, long enough to ease in and out.
+        transitionDuration: "70ms",
       }}
     >
       <Icon name={icon} size="calc(var(--dock-size) * 0.46)" />

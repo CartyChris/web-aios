@@ -18,6 +18,7 @@ import { LiveToasts } from "./LiveToasts";
 import { AiosChat } from "./AiosChat";
 import { ModelPicker } from "./ModelPicker";
 import { ScreenFitNotice } from "./ScreenFitNotice";
+import { MotionLayer } from "./MotionLayer";
 
 /* ────────────────────────────────────────────────────────────────────────────
    MobileShell — the phone paradigm.
@@ -131,6 +132,7 @@ export function MobileShell() {
     >
       <Wallpaper />
       <CustomizeLayer />
+      <MotionLayer />
       <ScreenFitNotice top="calc(var(--sa-t) + 34px)" />
 
       {/* ── Status bar ── */}

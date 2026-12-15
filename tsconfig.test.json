@@ -140,6 +140,7 @@
     "src/lib/bridge-link.ts",
     "src/lib/sync-plan.ts",
     "src/lib/computer-page.ts",
-    "src/lib/resources.ts"
+    "src/lib/resources.ts",
+    "src/lib/batched-storage.ts"
   ]
 }
