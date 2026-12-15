@@ -33,13 +33,24 @@ describe one and run it sandboxed. And every source could only emit a single HTM
 Studio now targets nine real project shapes, because a single file is a fine way to make
 something in five minutes and a poor way to keep it.
 
+## Whole HTML apps, framed (2026-12-15)
+
+Run as they are in a sandbox, with the edits recorded in `scripts/port-html.py`.
+
+| App | Source | Changed |
+|---|---|---|
+| Claude Drive | `ClaudeDrivePt2.html` | files saved through the desktop, model chosen in Settings, emoji replaced, phone layout |
+| City Shooter | `city-shooter-enhanced.html` | a name for its canvas |
+| Nexus Worlds | `ThreeJSExperiences.html` (made by Grok) | its own API key fields removed, model chosen in Settings |
+| FrameForge | `FrameForge_VideoEditor_V2_1.html` | dingbats replaced |
+
 ## Deliberate omissions
 
 - **Seeded demo data** (Signals) — removed. Fake data that looks real is a liability.
 - **The 3D editor's WebGL pipeline** — replaced with a software renderer. The scene graph,
   entity model and export format are faithful; the shader pipeline is not. A full WebGL
   editor belongs in its own app, not inside an OS that must stay fast to boot.
-- **Bundled game demos** (Neon Crime City, Vector FPS) — not ported. They are complete
+- **Bundled game demos** (Neon Crime City, Vector FPS): not bundled. They are complete
   games, not OS features, and HTML Studio can install them as user apps.
 - **Per-app bespoke theming** — every app now reads OS tokens instead. That is what makes
   twenty-seven ports look like one product.

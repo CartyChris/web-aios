@@ -96,6 +96,7 @@ export function operatorCore(win: Window & typeof globalThis, secretSource: stri
     const walk = (el: Element, inside: boolean) => {
       if (el.matches(HUMAN) || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|LINK|META)$/.test(el.tagName)) return;
       if (o.skip && el.matches(o.skip)) return;
+      if (el.tagName === "CANVAS" && el.getAttribute("aria-hidden") === "true") return;
       if (!shown(el)) return;
       if (el.tagName === "svg" || el.tagName === "SVG") { const t = clean(el.getAttribute("aria-label")); if (t && !inside) buf += ` ${t} `; return; }
       const hot = el.matches(ACTIVE) || (!inside && win.getComputedStyle(el).cursor === "pointer" && clean((el as HTMLElement).innerText).length > 0);

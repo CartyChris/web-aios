@@ -100,6 +100,14 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - **Don't** break the React Compiler rules: no refs or impure calls in render, and no
   synchronous `setState` in effects. `useSyncExternalStore` suits browser state.
 - **Remember** a `*/` inside a JSDoc comment ends the comment.
+- **Remember** windows have `role=dialog`. A key guard that ignores keys while a dialog is open must
+  look for `[role=dialog]:not([data-window-id])`, or no app ever gets a key.
+- **Do** keep treating a password field as secret after it is revealed: its type changes to text.
+- **Remember** a sandboxed frame without `allow-same-origin` throws on `localStorage`. Run HTML apps
+  through `hostFrame` (`src/kernel/frames.ts`), and never add `allow-same-origin`: that hands them
+  the saved API keys.
+- **Don't** edit `public/ported/*.html`; edit `scripts/port-html.py` and run it.
+- **Remember** on the phone shell `__aios.open` does nothing visible; emit `app:open` on the bus.
 
 ## Process
 

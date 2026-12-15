@@ -11,20 +11,18 @@ Live:   https://web-aios.vercel.app     — Vercel auto-deploys main. A push to 
 Stack:  Next.js 16.3.5 App Router · React 19.3 · TypeScript 5.9 strict · Tailwind v4 over CSS vars · zustand 5 + persist
 ```
 
-**Verified state on 2026-09-27:** HEAD is the docs commit right after `245be2c`, working tree
-clean. **Not pushed:** `origin/main` is `9974135` unless Chris has pushed since (`git status -sb`
-shows how far ahead). All five checks were green together:
+**Verified state on 2026-12-15:** HEAD is the docs commit for HANDOFF §25. Compare with `origin/main`
+(`git status -sb`) to see whether it has been pushed. All five checks were green together:
 
 | Check | Result |
 |---|---|
-| `npm run check` | OK: 45 apps, 58 themes, 658 buttons with accessible names |
-| `npm test` | 1499/1499 |
+| `npm run check` | OK: 63 apps, 58 themes, 756 buttons with accessible names |
+| `npm test` | 1536/1536 |
 | `tsc --noEmit` | clean |
 | ESLint | 0 errors, 0 warnings |
 | `next build` | OK |
 
-The work since the last hand-off is ten commits, `1d78a9a` to `245be2c`, plus the docs commit
-(HANDOFF §22). `git log -11` explains each one in prose, including how it was verified.
+`git log` explains each commit in prose, including how it was verified.
 
 ---
 
@@ -33,7 +31,7 @@ The work since the last hand-off is ten commits, `1d78a9a` to `245be2c`, plus th
 1. **Rematerialize the repo from iCloud**, before anything else (see §1a).
 2. **Read these, in this order:**
    - `docs/LESSONS.md`: one page of do/don't rules, each learned the hard way.
-   - `docs/HANDOFF-2026-09-20.md` §16–§23. That's everything built in the last seven sessions, what was verified, and what wasn't.
+   - `docs/HANDOFF-2026-09-20.md` §16–§25. That's everything built in the last nine sessions, what was verified, and what wasn't.
    - `docs/ROADMAP-2026-09-25.md`. It lists the 10 roadmap features and their sources. All 10 have a first slice.
 3. **Prove the baseline yourself** (§1c). If a number differs from the table above, find out why before you change anything.
 4. **Write a numbered stage plan**, giving each stage a check that can fail. Then build.
@@ -194,6 +192,7 @@ npm run lint                       # must be 0 errors AND 0 warnings
 | User base URLs must be http(s) and public. DNS is re-checked at connect time (anti-rebinding). Redirects are refused. | `checkBaseUrl`, `pinnedFetch` in `server-guard.ts` |
 | Proxied web pages: iframe sandbox without `allow-same-origin`, AND a `CSP: sandbox` header on every `/api/web` response. localStorage holds the keys. | `src/lib/webproxy.ts`, `src/app/api/web/[sid]/[...path]` |
 | postMessage from iframes is trusted only by `event.source` | Browser, `McpAppView.tsx`, Loop preview |
+| Framed apps: never `allow-same-origin`; calls need the run's token and the right `event.source` | `src/lib/framed.ts`, `src/kernel/frames.ts` |
 | MCP App views: CSP meta tag first, sandboxed, may call only their own server's tools | `src/lib/mcp-apps.ts` |
 | AIOS Chat tools that change things block on Approve/Deny and time out at 60s with Redo. Email is only ever a draft plus mailto. | `src/lib/aios-agent.ts`, `src/shell/AiosChat.tsx` |
 | A handed-off desktop URL is parsed as untrusted and asks before opening anything | `src/lib/handoff.ts` |
@@ -243,6 +242,9 @@ npm run lint                       # must be 0 errors AND 0 warnings
 
 | Subsystem | Where | § |
 |---|---|---|
+| **Chris's HTML apps**, framed with their own storage; AI Studio apps get it too | `src/lib/framed.ts`, `src/kernel/frames.ts`, `scripts/port-html.py`, `public/ported/` | 25 |
+| **Operator:** agents see and use the whole desktop, also over MCP through bridge 2.1 | `src/lib/operator*.ts`, `src/kernel/operator*.ts` | 25 |
+| **Games and stock apps:** 11 new, rules in pure tested modules; alarms ring with the window closed | `src/lib/`, `src/apps/`, `src/kernel/alarms.ts` | 25 |
 | **Linux in a tab:** unkernel (Linux 7.3 in WebAssembly, Alpine), Turn on Linux, network via the bridge's Wisp relay, /vm full speed | `kernel/linux.ts`, `apps/Linux.tsx`, `app/vm`, `public/linux/` | 24 |
 | **Bridge 2.0 + Agent Console:** PTY terminals for Claude Code / Codex / Kimi Code / shell, proxy, Ollama passthrough, Wisp, sync, one-click pairing | `public/web-aios-bridge.mjs` (source of truth), `kernel/bridge.ts`, `apps/AgentConsole.tsx`, `apps/_term.tsx`, `apps/_bridgeSync.tsx` | 24 |
 | **Browser "computer" mode, linux_exec tool, Resources** | `lib/computer-page.ts`, `shell/AiosChat.tsx`, `lib/resources.ts` | 24 |

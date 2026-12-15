@@ -411,7 +411,7 @@ async function init() {
   renderer.shadowMap.enabled = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isProbablyMobile() ? CONFIG.lowDpr : CONFIG.highDpr));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  els.container.appendChild(renderer.domElement);
+  renderer.domElement.setAttribute('aria-label','City'); els.container.appendChild(renderer.domElement);
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87a7ca);

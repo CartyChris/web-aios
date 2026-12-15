@@ -52,15 +52,17 @@ s=re.sub('✓ ?','',s); s=re.sub('[★] ?','Starred ',s).replace("?' Starred '",
 s=re.sub('(?<=[\'"`>])'+EM.pattern+'+️? (?=\\S)','',s); s=EM.sub('',s)
 for a,b in [("Enter;  to ask Claude)","Enter)"),("or press  to ask Claude","or use the button above to ask the assistant"),("Claude wants to","The assistant wants to"),("Claude can still","The assistant can still"),("Ask Claude","Ask AI"),("Tell Claude","Tell AI"),("Edit with Claude","Edit with AI"),("Edit sheet with Claude","Edit sheet with AI"),("Create with Claude","Create with AI"),("Claude is not connected","No model is connected"),("<b>Claude isn't connected in this view.</b>","<b>No model is connected.</b>"),("I'm Claude, inside your Drive","I'm the assistant inside your Drive"),("Let Claude search","Let the assistant search"),("chat with Claude about","chat about"),("let Claude create","let the assistant create"),("Right now Claude is reached through","Right now the assistant runs on"),("Claude writes it into","The assistant writes it into"),("<title>ClaudeDrive","<title>Claude Drive"),("Welcome to ClaudeDrive","Welcome to Claude Drive")]:
     assert a in s,a; s=s.replace(a,b)
+# Below 820px the original squeezes its labels into a 64px rail; on a phone make it icons only.
+s=sub(s,[('class="rowchk" ','class="rowchk" aria-label="Select ${esc(f.name)}" ')]); s=sub(s,[("@media (max-width:820px){.mlist{width:100%}.mread{display:none}}","@media (max-width:820px){.mlist{width:100%}.mread{display:none}}\n@media (max-width:620px){nav{width:52px;padding:8px 4px}.nv{font-size:0;gap:0;justify-content:center;padding:7px 0}#newbtn{font-size:0;padding:12px 15px}#newbtn::before{content:'+';font-size:20px;line-height:1}#content{margin:0 6px 6px 0;padding:12px}header{gap:4px;padding:8px}.logo{font-size:0;gap:0}#q{min-width:0;padding:11px 14px}.ib{flex:none;width:36px}#content th:nth-child(n+3),#content td:nth-child(n+3):not(:last-child){display:none}}")])
 assert not EM.search(s); open(O+"drive.html","w").write(s)
 
-s=open(A+"city-shooter-enhanced.html",encoding='utf8').read(); assert not EM.search(s); open(O+"city.html","w").write(s)
+s=open(A+"city-shooter-enhanced.html",encoding='utf8').read(); s=sub(s,[("els.container.appendChild(renderer.domElement);","renderer.domElement.setAttribute('aria-label','City'); els.container.appendChild(renderer.domElement);")]); assert not EM.search(s); open(O+"city.html","w").write(s)
 
 s=open(A+"ThreeJSExperiences.html",encoding='utf8').read()
 a=s.index("    const res=await fetch('https://openrouter.ai"); b=s.index("    const parsed=extractJSON(text);")
 s=s[:a]+"    const r=await aiosHost.ask({ messages:[{role:'system', content:sys},{role:'user', content:prompt}] });\n    const text=r.text;\n"+s[b:]
 s=sub(s,[("  const key=(document.getElementById('or-key').value||'').trim();\n  const model=(document.getElementById('or-model').value||'openai/gpt-4o-mini').trim();\n",""),
-("  if (!key){ status.textContent='Save an API key first.'; return; }\n",""),("  localStorage.setItem('nexus.openrouter.key', key);\n",""),("status.textContent='Network error';","status.textContent=err.message;"),
+("  if (!key){ status.textContent='Save an API key first.'; return; }\n",""),("  localStorage.setItem('nexus.openrouter.key', key);\n",""),('<canvas id="view">','<canvas id="view" aria-label="Worlds">'),("status.textContent='Network error';","status.textContent=err.message;"),
 ('<h3>OpenRouter</h3>','<h3>Generate</h3>')])
 s,n=re.subn(r'  <label class="f">API Key.*?\n  <label class="f">Model<.*?\n','',s); assert n==1
 i=s.index("  bindAtelierKey = document.getElementById('or-key');"); j=s.index("toast('Key saved locally');\n  });\n",i)+len("toast('Key saved locally');\n  });\n"); s=s[:i]+s[j:]

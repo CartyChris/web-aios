@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useWM } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { preloadApp } from "@/kernel/registry";
 import { bus } from "@/kernel/bus";
-import { RingLayer } from "./RingLayer";
 import { notePress, farewell, hop, celebrate } from "./motion";
+
+// After the desktop is up: the calendar rules behind it are not needed to show one.
+const RingLayer = lazy(() => import("./RingLayer").then((m) => ({ default: m.RingLayer })));
 
 /** Watches the window list and animates what changed, so every route to it (mouse, keys,
  *  palette, an agent) moves the same way. Also warms up app code before it is needed:
@@ -40,5 +42,5 @@ export function MotionLayer() {
       if (window.cancelIdleCallback) window.cancelIdleCallback(ric); else clearTimeout(ric);
     };
   }, []);
-  return <RingLayer />;
+  return <Suspense fallback={null}><RingLayer /></Suspense>;
 }

@@ -177,6 +177,7 @@ body:has(#ai[style*="display: flex"]) #mailview{right:400px}body:has(#ai.wide[st
 .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:10px;background:var(--surface2);color:var(--muted2);margin-left:6px}.pill.ok{background:var(--sel);color:var(--selfg)}
 .grow{display:block;padding:5px 2px;border-bottom:1px solid var(--border2)}
 @media (max-width:820px){.mlist{width:100%}.mread{display:none}}
+@media (max-width:620px){nav{width:52px;padding:8px 4px}.nv{font-size:0;gap:0;justify-content:center;padding:7px 0}#newbtn{font-size:0;padding:12px 15px}#newbtn::before{content:'+';font-size:20px;line-height:1}#content{margin:0 6px 6px 0;padding:12px}header{gap:4px;padding:8px}.logo{font-size:0;gap:0}#q{min-width:0;padding:11px 14px}.ib{flex:none;width:36px}#content th:nth-child(n+3),#content td:nth-child(n+3):not(:last-child){display:none}}
 table.provt{border-collapse:collapse;width:100%;font-size:13px}table.provt td{padding:5px 8px;border-bottom:1px solid var(--border2);vertical-align:top}
 
 </style></head><body>
@@ -991,7 +992,7 @@ function render(){
  else if(Cfg.d.viewMode==='grid')h+='<div class="grid">'+l.map(f=>`<div class="card ${sel.has(f.id)?'sel':''}" data-id="${f.id}" draggable="true">${icon(f)}<b>${esc(f.name)}</b>${f.starred?' (starred)':''}<div style="color:var(--muted2);font-size:12px;margin-top:6px">${fmt(f.modified)}</div></div>`).join('')+'</div>';
  else{const home=view==='home',sh=view==='shared',sk=k=>Cfg.d.sort.k===k?(Cfg.d.sort.d>0?' ▲':' ▼'):'';
   h+=`<table><tr><th style="width:28px"></th><th class="sortable" data-sort="name">Name${view==='drive'?sk('name'):''}</th>${home?'<th>Reason suggested</th><th>Owner</th><th>Location</th>':sh?'<th>Shared by</th><th>Date shared</th>':`<th>Owner</th><th class="sortable" data-sort="modified">Last modified${view==='drive'?sk('modified'):''}</th><th class="sortable" data-sort="size">Size${view==='drive'?sk('size'):''}</th>`}<th></th></tr>`+
-  l.map(f=>`<tr class="row ${sel.has(f.id)?'sel':''}" data-id="${f.id}" draggable="true"${f.type==='folder'?' data-folder="1"':''}><td><input type="checkbox" class="rowchk" ${sel.has(f.id)?'checked':''}></td><td>${icon(f)}${esc(f.name)}${f.starred?' (starred)':''}${f.summary?' <span title="Has an AI summary" style="color:var(--aiaccent)"></span>':''}</td>`+
+  l.map(f=>`<tr class="row ${sel.has(f.id)?'sel':''}" data-id="${f.id}" draggable="true"${f.type==='folder'?' data-folder="1"':''}><td><input type="checkbox" class="rowchk" aria-label="Select ${esc(f.name)}" ${sel.has(f.id)?'checked':''}></td><td>${icon(f)}${esc(f.name)}${f.starred?' (starred)':''}${f.summary?' <span title="Has an AI summary" style="color:var(--aiaccent)"></span>':''}</td>`+
   (home?`<td>You ${f.action==='edited'?'edited':f.action==='uploaded'?'uploaded':f.action==='imported'?'imported':'opened'} • ${fmt(f.opened)}</td><td>${esc(f.owner)}</td><td>${esc(Drive.pathOf(f))}</td>`:sh?`<td>${esc(f.owner)}</td><td>${fmt(f.created)}</td>`:`<td>${esc(f.owner)}</td><td>${fmt(f.modified)}</td><td>${f.type==='folder'?'—':size(f.size||0)}</td>`)+
   `<td style="width:40px"><button class="ib" data-menu="${f.id}">⋮</button></td></tr>`).join('')+'</table>'}
  C.innerHTML=h;
