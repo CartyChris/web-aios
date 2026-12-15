@@ -1,0 +1,113 @@
+/* The games' rules, against answers that are not ours: perft counts, a published sudoku, and
+   games played to the end by a machine. */
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as S from "../.test-build/games/solitaire.js";
+import * as C from "../.test-build/games/chess.js";
+import * as D from "../.test-build/games/sudoku.js";
+import * as B from "../.test-build/games/blocks.js";
+import * as L from "../.test-build/games/words.js";
+import * as F from "../.test-build/games/starfall.js";
+
+const rng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+test("chess: the move generator matches the published perft counts", () => {
+  const p = C.fromFen(C.START);
+  assert.deepEqual([1, 2, 3, 4].map((d) => C.perft(p, d)), [20, 400, 8902, 197281]);
+  // Positions picked by chess programmers because they break castling, pins, en passant and promotion.
+  for (const [fen, want] of [
+    ["r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", [48, 2039, 97862]],
+    ["8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", [14, 191, 2812, 43238]],
+    ["r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", [6, 264, 9467]],
+    ["rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", [44, 1486, 62379]],
+  ]) assert.deepEqual(want.map((_, i) => C.perft(C.fromFen(fen), i + 1)), want, fen);
+});
+test("chess: endings, notation and the opponent", () => {
+  const mate = C.fromFen("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3");
+  assert.equal(C.result(mate), "checkmate");
+  assert.equal(C.result(C.fromFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")), "stalemate");
+  assert.equal(C.result(C.fromFen("7k/8/6K1/8/8/8/5N2/8 b - - 0 1")), "material");
+  assert.equal(C.result(C.fromFen("7k/8/6K1/8/8/8/5R2/8 b - - 100 80")), "fifty");
+  const start = C.fromFen(C.START);
+  assert.equal(C.result(start, [C.key(start), C.key(start), C.key(start)]), "repetition");
+  assert.equal(C.toFen(start), C.START);
+  const two = C.fromFen("k7/8/8/8/8/8/8/KR5R w - - 0 1");
+  assert.equal(C.san(two, { from: C.parseSq("b1"), to: C.parseSq("e1") }), "Rbe1");
+  assert.equal(C.san(C.fromFen("6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1"), { from: C.parseSq("e1"), to: C.parseSq("e8") }), "Re8#");
+  // It finds mate in one, mate in two, and does not leave its queen to be taken.
+  const uci = (m) => C.sq(m.from) + C.sq(m.to);
+  assert.equal(uci(C.think(C.fromFen("6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1"), C.LEVELS[2]).move), "e1e8");
+  const two2 = C.think(C.fromFen("kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1"), C.LEVELS[2]);
+  assert.equal(uci(two2.move), "a1a6"); assert.ok(two2.score > 90000);
+  assert.equal(uci(C.think(C.fromFen("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1"), C.LEVELS[1]).move), "e4d5");
+});
+test("chess: a stronger level beats a weaker one", () => {
+  let score = 0;
+  for (const strong of [1, -1]) {
+    let p = C.fromFen(C.START); const r = rng(strong + 5), seen = [];
+    for (let i = 0; i < 160; i++) {
+      seen.push(C.key(p)); const end = C.result(p, seen); if (end) { if (end === "checkmate") score += p.turn === strong ? -1 : 1; break; }
+      const l = C.LEVELS[p.turn === strong ? 2 : 0]; p = C.make(p, C.think(p, { ...l, nodes: Math.min(l.nodes, 30000), seen, rand: r }).move);
+    }
+  }
+  assert.ok(score >= 1, `score ${score}`);
+});
+test("solitaire: 52 cards always, illegal moves refused, and hints can win a deal", () => {
+  const count = (g) => [...g.stock, ...g.waste, ...g.home.flat(), ...g.cols.flatMap((c) => c.cards)].sort((a, b) => a - b);
+  let wins = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    let g = S.deal(rng(seed)), idle = 0;
+    assert.deepEqual(g.cols.map((c) => [c.cards.length, c.down]), [[1, 0], [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6]]);
+    for (let i = 0; i < 900 && !S.won(g) && idle < 60; i++) { const h = S.hint(g); if (!h) break; idle = h === "turn" ? idle + 1 : 0; const n = h === "turn" ? S.turn(g) : S.play(g, h); assert.ok(n, "a hint is always legal"); g = n; }
+    assert.deepEqual(count(g), Array.from({ length: 52 }, (_, i) => i));
+    if (S.won(g)) wins++;
+  }
+  assert.ok(wins >= 5, `won ${wins} of 60`);
+  const g = { ...S.deal(rng(1)), cols: [{ cards: [12 + 13, 11], down: 0 }, { cards: [10 + 26], down: 0 }, { cards: [], down: 0 }, { cards: [5], down: 0 }, { cards: [], down: 0 }, { cards: [], down: 0 }, { cards: [], down: 0 }] };
+  assert.ok(S.play(g, { from: "c0", to: "c2", count: 2 }), "king and queen to an empty column");
+  assert.ok(S.play(g, { from: "c1", to: "c0", count: 1 }), "red jack on black queen");
+  assert.equal(S.play(g, { from: "c3", to: "c2", count: 1 }), null, "only a king starts a column");
+  assert.equal(S.play(g, { from: "c3", to: "f0", count: 1 }), null, "an ace starts a foundation");
+});
+test("sudoku: a published puzzle, and every generated one has exactly one answer", () => {
+  const row = (s) => [...s].map(Number);
+  const [a] = D.solve(row("530070000600195000098000060800060003400803001700020006060000280000419005000080079"));
+  assert.equal(a.join(""), "534678912672195348198342567859761423426853791713924856961537284287419635345286179");
+  for (let seed = 1; seed <= 12; seed++) {
+    const { clues } = D.LEVELS[seed % 3], { puzzle, answer } = D.generate(rng(seed), clues);
+    const all = D.solve(puzzle, 2);
+    assert.equal(all.length, 1); assert.deepEqual(all[0], answer); assert.equal(D.conflicts(answer).size, 0);
+    const n = puzzle.filter(Boolean).length; assert.ok(n >= clues - 1 && n <= clues + 8, `${n} clues for ${clues}`);
+  }
+  assert.deepEqual([...D.conflicts([5, 5, ...new Array(79).fill(0)])], [0, 1]);
+});
+test("blocks: the bag is fair, lines clear, scores add up, and the well stays whole", () => {
+  let g = B.start(rng(3)); const seen = [g.now.kind, ...g.bag];
+  assert.deepEqual([...seen.slice(0, 7)].sort(), [1, 2, 3, 4, 5, 6, 7]);
+  const well = new Array(B.W * B.H).fill(0); for (let x = 0; x < 10; x++) for (const y of [18, 19, 20, 21]) if (x !== 9) well[y * 10 + x] = 2;
+  g = { ...g, well, now: { kind: 1, rot: 1, x: 7, y: 4 } };
+  const d = B.drop(g); assert.equal(d.lines, 4); assert.deepEqual(d.cleared, [18, 19, 20, 21]); assert.equal(d.score, 800 + 2 * 14); assert.ok(d.well.every((v) => !v));
+  // A flat I against the wall still turns, by kicking off it.
+  const wall = { ...B.start(rng(1)), now: { kind: 1, rot: 1, x: 7, y: 8 } }; const r = B.rotate(wall); assert.notEqual(r, wall); assert.ok(B.fits(r.well, r.now));
+  assert.equal(B.hold(B.hold(g)).held, true); assert.equal(B.hold(B.hold(g)).hold, 1, "one hold per piece");
+  const rand = rng(9); let p = B.start(rng(8)), pieces = 0;
+  while (!p.over && pieces < 500) { for (let i = 0; i < 4; i++) p = rand() < 0.5 ? B.shift(p, rand() < 0.5 ? -1 : 1) : B.rotate(p, rand() < 0.5 ? 1 : -1); p = B.drop(p); pieces++; assert.equal(p.well.length, 220); }
+  assert.ok(p.over && pieces > 8);
+  assert.ok(B.speed(1) === 1000 && B.speed(10) < B.speed(5) && B.speed(40) >= 45);
+});
+test("words: repeated letters are credited once, and a year has no repeats", () => {
+  assert.deepEqual(L.mark("speed", "erase"), [1, 0, 1, 1, 0]);
+  assert.deepEqual(L.mark("allow", "llama"), [1, 2, 1, 0, 0]);
+  assert.deepEqual(L.mark("geese", "erase"), [0, 1, 0, 2, 2], "the third e has no match left");
+  assert.deepEqual(L.mark("crane", "crane"), [2, 2, 2, 2, 2]);
+  assert.equal(new Set(L.WORDS).size, L.WORDS.length); assert.ok(L.WORDS.every((w) => /^[a-z]{5}$/.test(w)));
+  const d = L.dayNumber(2026, 11, 15); assert.equal(new Set(Array.from({ length: 365 }, (_, i) => L.wordOfDay(d + i))).size, 365);
+  assert.equal(L.keyboard(["speed"], "erase").e, 1);
+});
+test("starfall: it can be lost, a moving ship outlasts a still one, and frame rate does not decide", () => {
+  const run = (seed, move, dt = 1 / 60) => { const g = F.begin(rng(seed)); let t = 0; while (!g.over && t < 240) { const near = g.foes.concat(g.shots.filter((s) => !s.mine)).filter((f) => Math.abs(f.x - g.x) < 34 && f.y > g.y - 150 && f.y < g.y + 10)[0]; F.step(g, { dx: move && near ? (near.x > g.x ? -1 : 1) * (g.x < 30 || g.x > 330 ? -1 : 1) : 0, dy: 0 }, dt); t += dt; assert.ok(g.x >= 12 && g.x <= 348 && Number.isFinite(g.score)); } return { t, g }; };
+  const avg = (m) => [1, 2, 3, 4, 5, 6].reduce((a, s) => a + run(s, m).t, 0) / 6;
+  const still = avg(false), moving = avg(true);
+  assert.ok(still < 240 && moving > still, `still ${still}, moving ${moving}`);
+  const g = F.begin(rng(1)); F.step(g, { dx: 1, dy: 0 }, 0.2); const h = F.begin(rng(1)); for (let i = 0; i < 12; i++) F.step(h, { dx: 1, dy: 0 }, 0.2 / 12); assert.ok(Math.abs(g.x - h.x) < 1);
+});

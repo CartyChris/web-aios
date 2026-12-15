@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppProps } from "@/kernel/types";
 import { useSettings } from "@/kernel/settings";
 import { bus } from "@/kernel/bus";
@@ -10,8 +8,7 @@ import { EGGS, useEggs } from "@/lib/easter";
 import { Tabs, Empty } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
-import { useWM } from "@/kernel/wm";
-import { insertScore, TABLE_SIZE, type ScoreEntry } from "@/lib/leaderboard";
+import { Board, token, useScores, useAway, useSwipe, useKeys, type GameProps } from "./_games";
 
 /* ────────────────────────────────────────────────────────────────────────────
    Arcade.
@@ -26,38 +23,15 @@ import { insertScore, TABLE_SIZE, type ScoreEntry } from "@/lib/leaderboard";
    with the rest of the desktop.
    ──────────────────────────────────────────────────────────────────────────── */
 
-interface ScoreState {
-  best: Record<string, number>;
-  /** Top scores per game, with when they were set. Added later than `best`,
-   *  so an older save simply starts with empty tables. */
-  tables: Record<string, ScoreEntry[]>;
-  submit: (game: string, score: number) => boolean;
-}
-
-const useScores = create<ScoreState>()(
-  persist(
-    (set, get) => ({
-      best: {},
-      tables: {},
-      /** True when it is a new record, so the caller can say so. */
-      submit: (game, score) => {
-        const { list } = insertScore(get().tables?.[game] ?? [], { score, at: Date.now() });
-        set((s) => ({ tables: { ...(s.tables ?? {}), [game]: list } }));
-        if (score <= (get().best[game] ?? 0)) return false;
-        set((s) => ({ best: { ...s.best, [game]: score } }));
-        return true;
-      },
-    }),
-    { name: "webaios.arcade.v1", storage: createJSONStorage(() => localStorage) },
-  ),
-);
-
 const GAMES = [
   { id: "snake", name: "Snake", icon: "loop", blurb: "Arrow keys or swipe. It gets faster." },
   { id: "breakout", name: "Breakout", icon: "grid", blurb: "Drag or use the arrows. Three lives." },
   { id: "tiles", name: "2048", icon: "layers", blurb: "Slide to merge. Reach 2048." },
   { id: "mines", name: "Minesweeper", icon: "warning", blurb: "Click to clear, right-click to flag." },
 ] as const;
+
+/** A new record gets confetti. */
+const party = (record: boolean) => { if (record) bus.emit("celebrate"); return record; };
 
 export default function Arcade({ args, win }: AppProps) {
   const [tab, setTab] = useState<string>((args?.game as string) ?? "snake");
@@ -66,36 +40,12 @@ export default function Arcade({ args, win }: AppProps) {
      the arcade (a new best score is one) handed the games a new onScore, and
      the real-time games' effects restarted the round underneath the player. */
   const submit = useScores((s) => s.submit);
-  const onSnake = useCallback((n: number) => submit("snake", n), [submit]);
-  const onBreakout = useCallback((n: number) => submit("breakout", n), [submit]);
+  const onSnake = useCallback((n: number) => party(submit("snake", n)), [submit]);
+  const onBreakout = useCallback((n: number) => party(submit("breakout", n)), [submit]);
   const onTiles = useCallback((n: number) => submit("tiles", n), [submit]);
-  const onMines = useCallback((n: number) => submit("mines", n), [submit]);
+  const onMines = useCallback((n: number) => party(submit("mines", n)), [submit]);
 
-  /* Pause when the player looks away: another OS window takes focus, the
-     browser window blurs, or the tab is hidden. Resuming is always a click or
-     a key, never automatic, so coming back is not an instant death. */
-  const focusedId = useWM((s) => s.focused);
-  const [manual, setManual] = useState(false);
-  const [away, setAway] = useState(false);
-  const osFocused = !win || focusedId === win.id;
-  const [wasFocused, setWasFocused] = useState(osFocused);
-  if (osFocused !== wasFocused) {
-    setWasFocused(osFocused);
-    if (!osFocused) setAway(true);
-  }
-  useEffect(() => {
-    const onBlur = () => setAway(true);
-    const onVis = () => { if (document.hidden) setAway(true); };
-    window.addEventListener("blur", onBlur);
-    document.addEventListener("visibilitychange", onVis);
-    return () => { window.removeEventListener("blur", onBlur); document.removeEventListener("visibilitychange", onVis); };
-  }, []);
-  const paused = manual || away;
-  const togglePause = useCallback(() => {
-    // Only the focused arcade window can resume; a P typed elsewhere must not.
-    if (paused) { if (!osFocused) return; setManual(false); setAway(false); } else setManual(true);
-  }, [paused, osFocused]);
-  const pause = { paused, onTogglePause: togglePause };
+  const { pause } = useAway(win);
 
   return (
     <div className="flex h-full flex-col">
@@ -107,108 +57,12 @@ export default function Arcade({ args, win }: AppProps) {
       <div className="min-h-0 flex-1 overflow-hidden">
         {tab === "snake" && <Snake onScore={onSnake} best={scores.best.snake ?? 0} table={scores.tables?.snake} {...pause} />}
         {tab === "breakout" && <Breakout onScore={onBreakout} best={scores.best.breakout ?? 0} table={scores.tables?.breakout} {...pause} />}
-        {tab === "tiles" && <Tiles onScore={onTiles} best={scores.best.tiles ?? 0} table={scores.tables?.tiles} />}
+        {tab === "tiles" && <Tiles win={win} onScore={onTiles} best={scores.best.tiles ?? 0} table={scores.tables?.tiles} />}
         {tab === "mines" && <Mines onScore={onMines} best={scores.best.mines ?? 0} table={scores.tables?.mines} />}
         {tab === "secrets" && <Secrets />}
       </div>
     </div>
   );
-}
-
-/* ── Shared chrome ────────────────────────────────────────────────────────── */
-
-interface PauseProps { paused?: boolean; onTogglePause?: () => void }
-interface GameProps extends PauseProps { onScore: (n: number) => boolean; best: number; table?: ScoreEntry[] }
-
-function Board({ title, score, best, status, onRestart, children, footer, paused, onTogglePause, table }: {
-  title: string; score: number; best: number; status?: string;
-  onRestart: () => void; children: React.ReactNode; footer?: string;
-  table?: ScoreEntry[];
-} & PauseProps) {
-  const [showTable, setShowTable] = useState(false);
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
-        <span className="text-[12.5px] font-medium">{title}</span>
-        <span className="os-chip tabular-nums">score {score}</span>
-        <span className="os-chip tabular-nums">best {best}</span>
-        {status && <span className="os-chip !border-[var(--accent)] !text-[var(--accent)]">{status}</span>}
-        <div className="flex-1" />
-        <button className="os-btn !py-1 text-[11px]" onClick={() => setShowTable((v) => !v)} aria-expanded={showTable} title={`Top ${TABLE_SIZE} scores on this device`}>
-          <Icon name="trophy" size={11} className="mr-1" />Top {TABLE_SIZE}
-        </button>
-        {onTogglePause && (
-          <button className="os-btn !py-1 text-[11px]" onClick={onTogglePause} title="Pause or resume (P)">
-            <Icon name={paused ? "play" : "pause"} size={11} className="mr-1" />{paused ? "Resume" : "Pause"}
-          </button>
-        )}
-        <button className="os-btn !py-1 text-[11px]" onClick={onRestart}>
-          <Icon name="refresh" size={11} className="mr-1" />New game
-        </button>
-      </div>
-      {showTable && (
-        <div className="shrink-0 border-b border-[var(--border)] px-2.5 py-1.5 text-[11px]">
-          {!table?.length ? (
-            <span className="text-[var(--muted)]">No finished games yet. A score is recorded when a round ends.</span>
-          ) : (
-            <ol className="grid gap-0.5">
-              {table.map((e, i) => (
-                <li key={`${e.at}-${i}`} className="flex items-center gap-2 tabular-nums">
-                  <span className="w-4 text-[var(--muted)]">{i + 1}.</span>
-                  <span className="w-16 font-medium">{e.score}</span>
-                  <span className="text-[var(--muted)]">{new Date(e.at).toLocaleDateString()} {new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
-      <div className="relative grid min-h-0 flex-1 place-items-center overflow-hidden p-2">
-        {children}
-        {paused && onTogglePause && (
-          <button
-            className="absolute inset-0 grid place-items-center"
-            style={{ background: "color-mix(in srgb, var(--bg) 55%, transparent)" }}
-            onClick={onTogglePause}
-            aria-label="Paused. Resume"
-          >
-            <span className="glass flex items-center gap-2 px-4 py-2 text-[13px] font-medium" style={{ borderRadius: "var(--radius)" }}>
-              <Icon name="play" size={14} />Paused. Click or press P to resume
-            </span>
-          </button>
-        )}
-      </div>
-      {footer && <div className="shrink-0 border-t border-[var(--border)] px-2.5 py-1 text-[10.5px] text-[var(--muted)]">{footer}</div>}
-    </div>
-  );
-}
-
-/** Read a live theme token, so a game repaints with the OS instead of being
- *  the one surface that ignores the palette. */
-function token(name: string, fallback: string) {
-  if (typeof window === "undefined") return fallback;
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
-
-/** Swipe detection shared by the two grid games — this OS runs on phones, and
- *  arrow keys are not available there. */
-function useSwipe(el: React.RefObject<HTMLElement | null>, onSwipe: (dir: "up" | "down" | "left" | "right") => void) {
-  useEffect(() => {
-    const node = el.current;
-    if (!node) return;
-    let sx = 0, sy = 0, active = false;
-    const down = (e: PointerEvent) => { sx = e.clientX; sy = e.clientY; active = true; };
-    const up = (e: PointerEvent) => {
-      if (!active) return;
-      active = false;
-      const dx = e.clientX - sx, dy = e.clientY - sy;
-      if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
-      onSwipe(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up");
-    };
-    node.addEventListener("pointerdown", down);
-    node.addEventListener("pointerup", up);
-    return () => { node.removeEventListener("pointerdown", down); node.removeEventListener("pointerup", up); };
-  }, [el, onSwipe]);
 }
 
 /* ── Snake ────────────────────────────────────────────────────────────────── */
@@ -531,7 +385,7 @@ function move(g: Grid, dir: "left" | "up" | "right" | "down"): { grid: Grid; gai
 
 const TILE_TINT: Record<number, number> = { 2: 8, 4: 16, 8: 26, 16: 36, 32: 48, 64: 60, 128: 70, 256: 80, 512: 88, 1024: 94, 2048: 100 };
 
-function Tiles({ onScore, best, table }: GameProps) {
+function Tiles({ onScore, best, table, win }: GameProps & Pick<Partial<AppProps>, "win">) {
   const [grid, setGrid] = useState<Grid>(() => addTile(addTile(emptyGrid())));
   const [score, setScore] = useState(0);
   const [status, setStatus] = useState<string | undefined>();
@@ -561,18 +415,14 @@ function Tiles({ onScore, best, table }: GameProps) {
 
   useSwipe(wrapRef, push);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const map: Record<string, "left" | "up" | "right" | "down"> = {
-        ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
-        a: "left", d: "right", w: "up", s: "down",
-      };
-      const d = map[e.key];
-      if (d) { e.preventDefault(); push(d); }
+  useKeys(win, (e) => {
+    const map: Record<string, "left" | "up" | "right" | "down"> = {
+      ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+      a: "left", d: "right", w: "up", s: "down",
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [push]);
+    const d = map[e.key];
+    if (d) { e.preventDefault(); push(d); }
+  });
 
   return (
     <Board

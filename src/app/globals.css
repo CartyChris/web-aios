@@ -394,3 +394,24 @@ input, textarea, select, button { font: inherit; color: inherit; }
 @media (max-width: 639px) {
   [data-topbar] [data-narrow-hide] { display: none; }
 }
+
+/* ── Games ────────────────────────────────────────────────────────────────── */
+.solitaire-card { perspective: 500px; transition: transform 210ms cubic-bezier(.2, .85, .25, 1); cursor: grab; }
+.solitaire-inner { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform 240ms ease; }
+.solitaire-inner[data-up="false"] { transform: rotateY(180deg); }
+.solitaire-face, .solitaire-back { position: absolute; inset: 0; border-radius: inherit; backface-visibility: hidden; overflow: hidden; border-radius: 8% / 6%; }
+.solitaire-face { background: #fbfcfe; }
+.solitaire-back { transform: rotateY(180deg); border: 2px solid #fbfcfe; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 75%, #0b1730) 0 5px, color-mix(in srgb, var(--accent) 45%, #0b1730) 5px 10px); }
+.chess-piece { transition: transform 190ms cubic-bezier(.2, .85, .25, 1); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .35)); }
+@keyframes games-wave { 40% { transform: scale(1.22); background: var(--accent); color: var(--on-accent); } }
+.sudoku-cell { transition: background 110ms; }
+.sudoku-done { animation: games-wave 520ms ease both; }
+@keyframes words-turn { 0% { background: transparent; transform: none; } 49% { background: transparent; transform: rotateX(90deg); } 51% { background: var(--tone); color: #fff; transform: rotateX(90deg); } 100% { background: var(--tone); color: #fff; border-color: transparent; transform: none; } }
+@keyframes words-pop { 50% { transform: scale(1.12); } }
+@keyframes words-shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+@keyframes words-won { 40% { transform: translateY(-12px); } }
+.words-app { container-type: inline-size; }
+.words-turn { animation: words-turn 420ms ease both; }
+.words-pop { animation: words-pop 110ms ease; }
+.words-shake { animation: words-shake 320ms ease; }
+.words-won { animation: words-won 460ms 1050ms ease; }
