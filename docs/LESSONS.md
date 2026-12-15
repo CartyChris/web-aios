@@ -46,6 +46,34 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - **Remember** simulator screenshots lag the screen by a second or two. Wait, take two, and only
   then tap by coordinate.
 
+## The bridge, Linux and terminals (learned 2026-12-14)
+
+- **Do** edit the daemon in `public/web-aios-bridge.mjs` only, then run
+  `node scripts/gen-bridge.mjs`. The app and tests use the generated
+  `src/lib/bridge-daemon-source.ts`, and the gate fails if the two differ.
+- **Don't** put the token in a query string or anywhere but the #fragment of the pairing
+  link, the `x-aurora-token` header, and the Wisp path (a browser WebSocket cannot send
+  headers). Pairing must also run on `hashchange`: a link opened in a tab that already has
+  the OS does not reload it.
+- **Do** keep the proxy and the relay refusing private and loopback addresses by default.
+  Resolve once, check every address, then connect with those exact addresses (a pinned
+  lookup). `localhost` resolving to ::1 first broke a Wisp stream until the daemon tried
+  each address.
+- **Remember** a WebSocket client that offers a subprotocol must get one back or browsers
+  drop the connection. Echo it, then send CONTINUE first to keep a Wisp v2 client on v1.
+- **Don't** auto-start anything heavy from a restored window. Windows come back with the
+  desktop, and the Linux window used to fetch a 13 MB kernel on every visit.
+- **Do** cross-origin isolate one page only (`/vm`). The desktop embeds third-party frames
+  that COEP would block; leave `/vm` with a full page load, never client navigation.
+- **Don't** statically import `unkernel` or `@xterm/*` from anything the shell loads. The
+  startup-graph test enforces it.
+- **Remember** xterm.js draws on a canvas, so DOM text checks see nothing. Read the screen
+  with a screenshot, or check the backend's bytes.
+- **Do** run the bridge tests, `npm test` and `next start` outside a sandboxed shell if it
+  forbids binding local ports ("No free port in ..." is the symptom). Every time, say so.
+- **Remember** iCloud offloads root files too (package.json, next.config.ts, .git/index).
+  Rehydrate the whole repo, not just src/, before tools run.
+
 ## Verifying anything
 
 - **Do** give every stage a check that can fail, and prove each new test fails against the old
@@ -53,6 +81,8 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - **Do** run a production build (`next build` + `next start -p 3190`), restart the server by
   port (`lsof -ti tcp:3190 | xargs kill`), and check its start time. Dev mode and stale servers
   have both lied before.
+- **Do** count before you write a number into a commit or doc. A commit said 82 resources;
+  the catalogue had 78.
 - **Don't** report unverified things as done. Say what was not verified (a real device, real
   Office, real CLIs, a real model).
 - **Remember** browser-pane quirks: `type` fires no keydown, `Cmd+K` is taken by the pane,

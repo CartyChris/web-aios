@@ -18,7 +18,7 @@ shows how far ahead). All five checks were green together:
 | Check | Result |
 |---|---|
 | `npm run check` | OK: 45 apps, 58 themes, 658 buttons with accessible names |
-| `npm test` | 1462/1462 |
+| `npm test` | 1499/1499 |
 | `tsc --noEmit` | clean |
 | ESLint | 0 errors, 0 warnings |
 | `next build` | OK |
@@ -95,6 +95,7 @@ mkdir -p .next && xattr -w 'com.apple.fileprovider.ignore#P' 1 .next
 | 21 | Snap geometry, Rewind v2, Timeline tool, chart/timeline/diff panels, cheat sheet, startup -18% |
 | 22 | iPhone fit, office suite, Bridge CLI provider, ThreeUI + Effects, pets, resumable AIOS Chat |
 | 23 | iPhone app fills the screen (opaque status bar), top bar takes taps, main model on phones, Restore from backup |
+| 24 | Linux in a tab (unkernel), Agent Console (Claude Code, Codex, Kimi Code...), Bridge 2.0, Computer-mode browsing, desktop sync, linux_exec, Resources |
 
 `HANDOFF.md` at the repo root is stale and has a banner pointing to the docs file.
 There's no `docs/WORKLOG.md` here; that convention belongs to the sibling Eigenstate project.
@@ -242,6 +243,9 @@ npm run lint                       # must be 0 errors AND 0 warnings
 
 | Subsystem | Where | § |
 |---|---|---|
+| **Linux in a tab:** unkernel (Linux 7.3 in WebAssembly, Alpine), Turn on Linux, network via the bridge's Wisp relay, /vm full speed | `kernel/linux.ts`, `apps/Linux.tsx`, `app/vm`, `public/linux/` | 24 |
+| **Bridge 2.0 + Agent Console:** PTY terminals for Claude Code / Codex / Kimi Code / shell, proxy, Ollama passthrough, Wisp, sync, one-click pairing | `public/web-aios-bridge.mjs` (source of truth), `kernel/bridge.ts`, `apps/AgentConsole.tsx`, `apps/_term.tsx`, `apps/_bridgeSync.tsx` | 24 |
+| **Browser "computer" mode, linux_exec tool, Resources** | `lib/computer-page.ts`, `shell/AiosChat.tsx`, `lib/resources.ts` | 24 |
 | **Office suite:** Office start centre, Writer, Sheets, Impress, Draw, Math, Base, each with an AI panel; .docx .xlsx .pptx and ODF in/out | `src/lib/office/*` (pure), `src/apps/office/*` | 22 |
 | **Bridge CLI provider:** AI through local Claude Code / Codex via the Bridge daemon's `/ai` | `src/lib/bridge-cli.ts`, `useAI.ts` "bridge" branch | 22 |
 | **iPhone installed-app fit:** opaque status bar by default (the see-through one strands a band iOS won't draw), safe-area insets on every edge, the reinstall notice, Restore from backup | `lib/viewport-fit.ts`, `kernel/viewport.ts`, `shell/ScreenFit.tsx`, `shell/ScreenFitNotice.tsx`, `lib/backup.ts` | 23 |
@@ -316,7 +320,12 @@ Done since the last hand-off: **24** backwards window cycling. Still open:
 tests). 21. C2PA (verify a signer exists first). 22. Realtime voice (Chris's key). 23. Third-party
 MCP Apps. And 15b: **Agent Loop checkpoints**, the other half of resumable runs.
 
-### D. Implementation map (updated 2026-09-28)
+### D. Implementation map (updated 2026-12-14)
+
+**0. Check the 2026-12-14 work live (minutes, Chris).** On the live site, run the bridge
+command from the Bridge app and click its link. Open the Agent Console and start Claude Code.
+Turn on Linux and run `apk update`. Check that /linux/unkernel.wasm downloads (it is copied at
+build time). Note what Safari does with http://127.0.0.1.
 
 **1. Verify the iPhone fix on the device (minutes, Chris).** Done in the iOS 27 simulator
 (HANDOFF §23); still to confirm on the iPhone Air itself. Download a backup, remove the Home
