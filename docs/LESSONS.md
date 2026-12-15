@@ -71,6 +71,8 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
   with a screenshot, or check the backend's bytes.
 - **Do** run the bridge tests, `npm test` and `next start` outside a sandboxed shell if it
   forbids binding local ports ("No free port in ..." is the symptom). Every time, say so.
+- **Remember** `vercel.json` has its own `buildCommand`. It must stay `npm run build`, or
+  the `prebuild` hook (which copies the Linux kernel) never runs on Vercel.
 - **Remember** iCloud offloads root files too (package.json, next.config.ts, .git/index).
   Rehydrate the whole repo, not just src/, before tools run.
 
