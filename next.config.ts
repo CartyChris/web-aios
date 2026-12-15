@@ -9,6 +9,20 @@ const nextConfig: NextConfig = {
   // directory looking for a lockfile and infers the wrong project.
   turbopack: { root: path.resolve(import.meta.dirname) },
   experimental: { optimizePackageImports: ["lucide-react"] },
+  // Full-speed Linux (/vm) runs the kernel in a worker on several CPUs, which needs
+  // shared memory, which needs this page cross-origin isolated. Only this page: the
+  // desktop embeds third-party frames that isolation would block.
+  async headers() {
+    return [
+      {
+        source: "/vm",
+        headers: [
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+          { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

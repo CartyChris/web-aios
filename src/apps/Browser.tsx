@@ -16,6 +16,7 @@ import { mediaEmbedFor } from "@/lib/media-embed";
 import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
+import { useLinux } from "@/kernel/linux";
 import { computerSrcdoc, textSrcdoc, readComputerNav } from "@/lib/computer-page";
 import {
   type BrowserMode, type BrowserView, type TabsState, type BrowserTab, type Bookmark, type Visit, type HostMemory,
@@ -310,6 +311,12 @@ export default function Browser({ args }: AppProps) {
         v = "web";
         setAutoNotes((n) => ({ ...n, [tabId]: `auto: web (framing check failed: ${e instanceof Error ? e.message : "error"})` }));
       } finally { setBusy(null); }
+    }
+    // Linux on and the computer connected: the CORS-free path is the computer itself,
+    // so a page that refuses framing is fetched by it rather than by the server proxy.
+    if (chosen === "auto" && v === "web" && useLinux.getState().status === "on" && useBridge.getState().status === "online") {
+      v = "computer";
+      setAutoNotes((n) => ({ ...n, [tabId]: "auto: computer (Linux is on, so pages that refuse framing are fetched by your computer)" }));
     }
     updateTab(tabId, (x) => pushEntry(x, { url: target, view: v, confirmed: v !== "web" }));
     await show(tabId, target, v);

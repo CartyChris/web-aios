@@ -24,11 +24,12 @@ interface LinuxState {
   persistent: boolean;
   bootMs: number | null;
   progress: string;
+  cpus: number;
   set: (p: Partial<Omit<LinuxState, "set">>) => void;
 }
 
 export const useLinux = create<LinuxState>()((set) => ({
-  status: "off", problem: null, net: "none", persistent: true, bootMs: null, progress: "",
+  status: "off", problem: null, net: "none", persistent: true, bootMs: null, progress: "", cpus: 1,
   set: (p) => set(p),
 }));
 
@@ -88,10 +89,16 @@ export async function turnOnLinux(opts: { fresh?: boolean } = {}): Promise<boole
     replay = []; replayBytes = 0;
     say(`\x1b[1;33mWeb-AIOS Linux\x1b[0m  booting Linux 7.3 (unkernel) with Alpine 3.24${wisp ? ", internet through your computer" : ", no network (connect your computer in the Bridge app to get one)"}...\r\n`);
     const t0 = performance.now();
+    // Cross-origin isolated (the /vm page): the kernel runs in a worker on several
+    // CPUs. Anywhere else: one CPU on this thread, which needs no isolation.
+    const fast = typeof crossOriginIsolated !== "undefined" && crossOriginIsolated;
+    const cpus = fast ? Math.max(2, Math.min(4, navigator.hardwareConcurrency || 2)) : 1;
+    st.set({ cpus });
     const handle = (await uk.createKernel({
       kernel: LINUX_KERNEL_URL,
       distro: LINUX_DISTRO_URL,
-      cpus: 1,
+      cpus,
+      ...(fast ? { worker: true } : {}),
       consoleSize: size,
       ...(persistent ? { disks: [{ kind: "data", template: "bundled" }] } : {}),
       ...(wisp ? { net: { kind: "net", backend: { kind: "wisp", servers: wisp } } } : {}),

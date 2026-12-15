@@ -73,6 +73,10 @@ export default function Linux({ args }: AppProps) {
         {!on && !busy && (
           <button className="os-btn !py-1 text-[11px]" onClick={() => void turnOnLinux({ fresh: true })} title="Boot without your saved files (they stay saved for next time)">Start fresh</button>
         )}
+        {on && L.cpus > 1 && <span className="os-chip" title="Kernel in a worker, cross-origin isolated page">{L.cpus} CPUs</span>}
+        {typeof window !== "undefined" && window.location.pathname !== "/vm" && (
+          <a className="os-btn !py-1 text-[11px]" href="/vm" target="_blank" rel="noopener" title="Its own page can be cross-origin isolated, so the kernel gets several CPUs">Full speed</a>
+        )}
       </div>
 
       {L.problem && (
