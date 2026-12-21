@@ -16,6 +16,7 @@ import { mediaEmbedFor } from "@/lib/media-embed";
 import { parseYoutubeUrl, youtubeUrlFor } from "@/lib/youtube";
 import { YouTubeView } from "./browser/YouTubeView";
 import { ProblemPanel } from "./browser/ProblemPanel";
+import "./browser/browser.css";
 import { assessPage, chooseFallback, problemFor, readShimReport, BLANK_AFTER_MS, SILENT_AFTER_MS, type Problem, type ShimReport } from "@/lib/page-health";
 import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
@@ -443,9 +444,9 @@ export default function Browser({ args }: AppProps) {
     };
   });
 
-  const addTab = useCallback((url?: string, focus = true) => {
+  const addTab = useCallback((url?: string, focus = true, mode: Mode = "auto") => {
     if (tabsState.tabs.length >= MAX_TABS) { setError(`At most ${MAX_TABS} tabs per window.`); return; }
-    const t = newTab(newId("tab"), url ?? "");
+    const t = newTab(newId("tab"), url ?? "", mode);
     setTabs((s) => openTab(s, t, focus));
     setFind({ open: false, q: "", at: 0 });
     // The new tab exists after this render; the effect below navigates it.
@@ -459,8 +460,11 @@ export default function Browser({ args }: AppProps) {
     const key = `${args?.url ?? ""}|${args?.nav ?? ""}`;
     if (key === seenNav.current) return;
     seenNav.current = key;
-    if (typeof args?.url === "string" && /^https?:\/\//i.test(args.url)) addTab(args.url);
-  }, [args?.url, args?.nav, addTab]);
+    // web_open can ask for a mode: "web" is the one an agent can operate (Web mode pages answer ui_ tools).
+    const asked = args?.mode;
+    const mode: Mode = typeof asked === "string" && (MODES as readonly string[]).includes(asked) ? (asked as Mode) : "auto";
+    if (typeof args?.url === "string" && /^https?:\/\//i.test(args.url)) addTab(args.url, true, mode);
+  }, [args?.url, args?.nav, args?.mode, addTab]);
 
   useEffect(() => {
     if (!pending) return;
@@ -632,7 +636,7 @@ export default function Browser({ args }: AppProps) {
   const autoNote = autoNotes[tab.id] || null;
 
   return (
-    <div ref={rootRef} className="app-surface flex h-full flex-col" onKeyDown={onKeyDown}>
+    <div ref={rootRef} data-browser-root className="app-surface flex h-full flex-col" onKeyDown={onKeyDown}>
       {/* Tab strip */}
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--border)] px-1.5 pt-1" role="tablist" aria-label="Browser tabs">
         {tabsState.tabs.map((t, i) => (
@@ -758,7 +762,7 @@ export default function Browser({ args }: AppProps) {
             </span>
           )}
           {(view === "frame" || view === "computer") && current && (
-            <button className="os-btn !min-h-8 !px-2 !py-0 !text-[10.5px]" data-page-not-showing
+            <button className="os-btn !px-2 !py-0 !text-[10.5px]" data-page-not-showing
               onClick={() => { setDismissed((d) => { const { [tab.id]: _g, ...rest } = d; void _g; return rest; }); setProblems((p) => ({ ...p, [tab.id]: { url: current.url, problem: problemFor("blank", "A page in a frame cannot be measured from here. If it shows nothing, or a check for robots, these are the other ways to open it.") } })); }}>
               Page not showing?
             </button>
@@ -882,6 +886,7 @@ export default function Browser({ args }: AppProps) {
               <iframe
                 key={`f${t.id}${n}`}
                 src={e.url}
+                data-browser-frame="frame"
                 className={cn("absolute inset-0 h-full w-full border-0 bg-white", hidden && "invisible")}
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
                 // Official video players refuse to play without a referrer, so
@@ -902,6 +907,7 @@ export default function Browser({ args }: AppProps) {
               key={`w${t.id}${n}`}
               ref={(el) => { if (el) frames.current.set(t.id, el); else frames.current.delete(t.id); }}
               src={src}
+              data-browser-frame="web"
               className={cn("absolute inset-0 h-full w-full border-0 bg-white", hidden && "invisible")}
               sandbox={SANDBOX_TOKENS}
               allow="fullscreen; autoplay; clipboard-write"
@@ -1079,7 +1085,7 @@ function NewTabPage({ onGo, onOpenNew }: { onGo: (url: string) => void; onOpenNe
           <div className="os-label mb-1.5">Quick links</div>
           <div className="flex flex-wrap gap-1.5">
             {QUICK_LINKS.map((q) => (
-              <button key={q.url} className="os-btn !min-h-10 !px-3 text-[12px]" onClick={() => onGo(q.url)} title={q.url}>{q.label}</button>
+              <button key={q.url} className="os-btn min-h-[40px] !px-3 text-[12px]" onClick={() => onGo(q.url)} title={q.url}>{q.label}</button>
             ))}
           </div>
         </section>

@@ -16,7 +16,7 @@ import {
  *  validated by readYtResult before anything is drawn. Pure rules live in src/lib/youtube.ts. */
 
 const PLAYER_ORIGIN = "https://www.youtube-nocookie.com";
-const btn = "os-btn !min-h-10 !px-3 text-[12.5px]";
+const btn = "os-btn min-h-[40px] !px-3 text-[12.5px]";
 
 type Entry = YtResult | { error: string };
 
@@ -97,7 +97,7 @@ export function YouTubeView({ tabId, url, nonce, hidden, onGo, onOpenNew, onTitl
 
   return (
     <div data-yt-view className={cn("absolute inset-0 overflow-y-auto @container", hidden && "invisible")} aria-hidden={hidden || undefined}>
-      <div className="mx-auto w-full max-w-6xl p-3 @md:p-4">
+      <div className="mx-auto w-full max-w-6xl p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @md:p-4 @md:pb-[max(1rem,env(safe-area-inset-bottom))]">
         <SearchBox key={url} initial={target?.kind === "search" ? target.q : ""} onSearch={(q) => onGo(searchUrlFor(q))} />
         {target?.kind === "home" && <Home onGo={onGo} />}
         {loading && <div className="py-6"><Spinner label="Asking YouTube..." /></div>}
@@ -112,7 +112,7 @@ export function YouTubeView({ tabId, url, nonce, hidden, onGo, onOpenNew, onTitl
               <div className="min-w-0">
                 <h1 className="text-base font-medium">{result.title}</h1>
                 {result.description && <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-[11.5px] text-[var(--muted)]">{result.description}</p>}
-                <a href={youtubeUrlFor({ kind: "channel", path: result.path })} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-10 items-center gap-1 text-[11.5px] text-[var(--accent)] underline">
+                <a href={youtubeUrlFor({ kind: "channel", path: result.path })} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-[40px] items-center gap-1 text-[11.5px] text-[var(--accent)] underline">
                   <Icon name="external" size={11} /> Open channel on YouTube
                 </a>
               </div>
@@ -131,7 +131,7 @@ function SearchBox({ initial, onSearch }: { initial: string; onSearch: (q: strin
   const [q, setQ] = useState(initial);
   return (
     <form role="search" className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (q.trim()) onSearch(q); }}>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search YouTube" aria-label="Search YouTube" className="os-input min-h-10 min-w-0 flex-1" style={{ fontSize: 16 }} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search YouTube" aria-label="Search YouTube" className="os-input min-h-[40px] min-w-0 flex-1" style={{ fontSize: 16 }} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       <button type="submit" className={btn} data-variant="primary" disabled={!q.trim()}><Icon name="search" size={13} /> Search</button>
     </form>
   );
@@ -271,22 +271,22 @@ function WatchPage({ data, id: idProp, start, open }: { data: YtWatch | null; id
             <h1 className="text-[15px] font-medium leading-snug">{data.title}</h1>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--muted)]">
               {data.channelPath ? (
-                <a href={youtubeUrlFor({ kind: "channel", path: data.channelPath })} onClick={(e) => open(e, youtubeUrlFor({ kind: "channel", path: data.channelPath }))} className="inline-flex min-h-10 items-center text-[var(--fg,inherit)] underline">{data.channel}</a>
+                <a href={youtubeUrlFor({ kind: "channel", path: data.channelPath })} onClick={(e) => open(e, youtubeUrlFor({ kind: "channel", path: data.channelPath }))} className="inline-flex min-h-[40px] items-center text-[var(--fg,inherit)] underline">{data.channel}</a>
               ) : <span>{data.channel}</span>}
               {data.views && <span>{viewsLabel(data.views)}</span>}
               {data.seconds > 0 && <span>{lengthLabel(data.seconds)}</span>}
-              <a href={ytUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1 text-[var(--accent)] underline"><Icon name="external" size={11} /> Open on YouTube</a>
+              <a href={ytUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[40px] items-center gap-1 text-[var(--accent)] underline"><Icon name="external" size={11} /> Open on YouTube</a>
             </div>
             {data.description && (
               <div className="os-card !p-2.5 text-[12px]">
                 <p className={cn("whitespace-pre-wrap break-words", !more && "line-clamp-3")}>{data.description}</p>
-                <button className="mt-1 inline-flex min-h-10 items-center text-[var(--accent)] underline" onClick={() => setMore((m) => !m)}>{more ? "Show less" : "Show more"}</button>
+                <button className="mt-1 inline-flex min-h-[40px] items-center text-[var(--accent)] underline" onClick={() => setMore((m) => !m)}>{more ? "Show less" : "Show more"}</button>
               </div>
             )}
             <div className="os-card !p-2.5 text-[12px]">
               {data.cues.length ? (
                 <>
-                  <button className="inline-flex min-h-10 items-center gap-1 font-medium" aria-expanded={showCues} onClick={() => setShowCues((s) => !s)}>
+                  <button className="inline-flex min-h-[40px] items-center gap-1 font-medium" aria-expanded={showCues} onClick={() => setShowCues((s) => !s)}>
                     Transcript ({data.cues.length.toLocaleString("en-US")} lines) <Icon name="chevronRight" size={11} className={cn("transition-transform", showCues && "rotate-90")} />
                   </button>
                   {showCues && (

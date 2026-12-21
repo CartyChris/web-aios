@@ -1,3 +1,6 @@
+import { operatorFrameScript } from "./operator-dom";
+import { SECRET_SOURCE } from "./operator";
+
 /* Pure rewriting logic for the Browser's Web mode (/api/web).
 
    No I/O, no DOM, no clock, no randomness: every function here takes strings
@@ -215,10 +218,17 @@ export function rewriteHtml(html: string, pageUrl: string, prefix: string, headI
 }
 
 /** The <base> tag plus the runtime shim, ready to inject. */
+let operatorScript: string | null = null;
+
+/** What goes at the top of every proxied page. After the shim comes the operator's frame script: with it
+ *  the page can answer its parent's ui_snapshot, ui_click and ui_type requests (and nobody else's: it
+ *  checks that a message came from the parent window), so an agent can use a page it opened in Web mode.
+ *  The page can only describe itself; it is handed nothing about the desktop. */
 export function headInjection(finalUrl: string, prefix: string, docCookies: string, status = 0): string {
   const cfg = JSON.stringify({ prefix, url: finalUrl, marker: DIR_MARKER, cookies: docCookies, status })
     .replace(/</g, "\\u003c");
-  return `<base href="${escapeAttr(finalUrl)}"><script>${shimSource(cfg)}</script>`;
+  operatorScript ??= operatorFrameScript(SECRET_SOURCE);
+  return `<base href="${escapeAttr(finalUrl)}"><script>${shimSource(cfg)}</script>${operatorScript}`;
 }
 
 /** The runtime shim, as source. Runs first in the proxied page, before any of

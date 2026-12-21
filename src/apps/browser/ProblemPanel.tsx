@@ -8,7 +8,7 @@ import type { Problem } from "@/lib/page-health";
  *  plain words, and every way forward. Choosing the text version or the person's own computer is
  *  remembered for the site (both are free); cloud costs money, so it is offered and never remembered. */
 
-const btn = "os-btn !min-h-10 !px-3 text-[12.5px] inline-flex items-center justify-center gap-1";
+const btn = "os-btn min-h-[40px] !px-3 text-[12.5px] inline-flex items-center justify-center gap-1";
 
 interface Props {
   problem: Problem;
@@ -30,7 +30,7 @@ export function ProblemPanel({ problem, url, bridgeOnline, hasCloudKey, onChoose
             <div className="text-[14px] font-medium">{problem.headline}</div>
             <p className="mt-1 text-[var(--muted)]">{problem.detail}</p>
           </div>
-          <button className="os-btn !min-h-10 !min-w-10 !px-2" onClick={onDismiss} aria-label="Hide this message and look at the page anyway" title="Hide this message"><Icon name="close" size={12} /></button>
+          <button className="os-btn min-h-[40px] min-w-[40px] !px-2" onClick={onDismiss} aria-label="Hide this message and look at the page anyway" title="Hide this message"><Icon name="close" size={12} /></button>
         </div>
         <div className="grid gap-2 @container">
           <button className={btn} data-variant="primary" onClick={() => onChoose("reader")}><Icon name="file" size={12} /> Read the text</button>

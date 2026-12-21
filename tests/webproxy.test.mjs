@@ -137,7 +137,7 @@ test("effectiveBase honours a page's own base tag", () => {
 
 test("the injected config cannot break out of its script tag", () => {
   const inj = headInjection("https://site.test/</script><script>alert(1)</script>", P, "");
-  assert.equal(inj.split("</script>").length, 2, "only the shim's own closing tag");
+  assert.equal(inj.split("</script>").length, 3, "only the two injected scripts' own closing tags (the shim and the operator)");
   assert.ok(inj.includes("postMessage"), "the shim reports URL and title to the Browser");
   assert.ok(inj.includes('credentials="include"'), "shim fetches carry the cookie jar");
 });
@@ -200,7 +200,7 @@ test("the shim reports what the page shows, and the status the proxy saw, to the
   ctx.window = ctx;
   const inject = headInjection("https://a.test/page", P, "", 404);
   assert.match(inject, /"status":404/);
-  vm.runInNewContext(inject.replace(/^<base[^>]*><script>/, "").replace(/<\/script>$/, ""), ctx);
+  vm.runInNewContext(/^<base[^>]*><script>([\s\S]*?)<\/script><script>/.exec(inject)[1], ctx);
   listeners.load();
   assert.equal(posted.length, 1);
   const [msg, origin] = posted[0];
@@ -213,4 +213,17 @@ test("the shim reports what the page shows, and the status the proxy saw, to the
   assert.equal(posted.length, 2);
   assert.equal(posted[1][0].m.t, 500);
   assert.equal(posted[1][0].m.s.length, 200, "the first words are capped");
+});
+
+
+test("every proxied page also carries the operator frame script, which answers only its parent", () => {
+  const inj = headInjection("https://a.test/x", "http://os.test/api/web/abcdef12", "", 200);
+  const scripts = inj.match(/<script>/g) ?? [];
+  assert.equal(scripts.length, 2, "the shim, then the operator");
+  assert.ok(inj.indexOf("__aios_operator") > inj.indexOf("aios-web"), "the operator comes after the shim");
+  assert.match(inj, /e\.source!==parent/, "a message from anything but the parent window is dropped");
+  assert.match(inj, /no such operation/, "only the named operations are answered");
+  assert.doesNotMatch(inj, /<\/script>[^<]*<\/script>/, "the operator text cannot end its element early");
+  const hostile = headInjection("https://a.test/</script><script>alert(1)</script>", "http://os.test/api/web/abcdef12", "", 200);
+  assert.equal((hostile.match(/<script>/g) ?? []).length, 2, "a hostile address adds no script element");
 });

@@ -183,7 +183,11 @@ async function withFrames(lines: string[]): Promise<string[]> {
     try {
       const inner = await askFrame<string[]>(el, "snapshot", [{}], 500);
       out.push(...inner.map((x) => "  " + x.replace(/^\[(e\d+)\]/, `[${m[1]}.$1]`)));
-    } catch { out.push("  (this frame cannot be read or operated: it belongs to another site or was not made here)"); }
+    } catch {
+      out.push(el.getAttribute("data-browser-frame") === "frame"
+        ? '  (a site shown as a frame can only be used by the person; to operate it, open it again with web_open and mode "web")'
+        : "  (this frame cannot be read or operated: it belongs to another site or was not made here)");
+    }
   }
   return out;
 }
