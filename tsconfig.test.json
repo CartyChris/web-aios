@@ -159,6 +159,7 @@
     "src/lib/gguf.ts",
     "src/lib/webread.ts",
     "src/lib/webtool-spec.ts",
-    "src/lib/dsh/webtools.ts"
+    "src/lib/dsh/webtools.ts",
+    "src/lib/harness/pagetools.ts"
   ]
 }

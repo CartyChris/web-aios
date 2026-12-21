@@ -10,6 +10,7 @@ import { uid } from "./format";
 import { runReAct, type LoopDeps } from "./harness/loop";
 import { createRegistry, builtinTools, toolCatalogueText } from "./harness/tools";
 import { webTools, DEFAULT_WEB_TOOLS } from "./harness/webtools";
+import { pageTools, type PageToolRunners } from "./harness/pagetools";
 import { SERVICES, type ServiceDef } from "./services";
 import { FIXTURES } from "./harness/fixtures";
 import { createFactStore } from "./harness/context";
@@ -103,6 +104,12 @@ function factsFrom(paths: string[]): Fact[] {
   return out;
 }
 
+/** Web search and page reading through the one shared client (kernel/webtools.ts), loaded when first used. */
+const PAGE_RUNNERS: PageToolRunners = {
+  search: async (q, site) => (await import("@/kernel/webtools")).webSearch(q, site),
+  read: async (url, o) => (await import("@/kernel/webtools")).webRead(url, o),
+};
+
 export async function startRun(opts: StartRunOptions): Promise<RunResult> {
   const settings = useSettings.getState();
   const vfs = useVFS.getState();
@@ -136,6 +143,8 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
   const wanted = opts.webServices ?? DEFAULT_WEB_TOOLS;
   if (wanted.length > 0) {
     for (const tool of webTools({ only: wanted, fetchText: browserFetchText })) registry.register(tool);
+    // Search the web and read any page: the same two tools every other agent has.
+    for (const tool of pageTools(PAGE_RUNNERS)) registry.register(tool);
   }
 
   const spans: Span[] = [];
@@ -209,6 +218,7 @@ export function installHarness() {
       const r = createRegistry();
       for (const t of builtinTools({ fixtures: FIXTURES })) r.register(t);
       for (const t of webTools({ only: DEFAULT_WEB_TOOLS, fetchText: browserFetchText })) r.register(t);
+      for (const t of pageTools(PAGE_RUNNERS)) r.register(t);
       return r.list().map((t) => ({ name: t.name, deterministic: t.deterministic, openWorld: t.annotations.openWorld }));
     },
     services: () => SERVICES.map((s) => ({ id: s.id, provider: s.provider, reach: s.reach })),
