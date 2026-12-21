@@ -11,12 +11,13 @@ import { bridgeFetch, useBridge } from "./bridge";
 import { useWM } from "./wm";
 import { bus } from "./bus";
 import {
-  SEARCH_ENGINES, urlGuard, formatHits, formatPage, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
-  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, videoFromPlayer,
+  SEARCH_ENGINES, urlGuard, formatPage, formatSearchRun, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
+  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, runSearch, videoFromPlayer,
 } from "@/lib/webread";
 import { mediaEmbedFor } from "@/lib/media-embed";
 
-interface ReadAnswer { text?: string; error?: string; thin?: boolean }
+/** `weak`: the server found results but none matched the words asked for (see runSearch). */
+interface ReadAnswer { text?: string; error?: string; thin?: boolean; weak?: boolean }
 
 async function server(params: Record<string, string>): Promise<ReadAnswer> {
   try {
@@ -44,7 +45,8 @@ async function videoViaBridge(id: string, maxChars: number): Promise<string | nu
   if (!v) v = parseYoutubeWatch((await viaBridge(`https://www.youtube.com/watch?v=${id}`)).body);
   if (!v) return null;
   const track = pickCaption(v.captions);
-  let transcript = "", why = v.captions.length ? "the caption file could not be read" : "this video has no captions";
+  let transcript = "";
+  const why = v.captions.length ? "the caption file could not be read" : "this video has no captions";
   if (track) { try { transcript = parseTimedText((await viaBridge(track.url)).body, maxChars); } catch { /* keep the reason */ } }
   return formatVideo(v, transcript, why);
 }
@@ -77,16 +79,16 @@ export async function webSearch(query: string, site?: string): Promise<string> {
   if (blocked) return blocked;
   const yt = site === "youtube";
   const a = await server({ kind: "search", q, ...(yt ? { site: "youtube" } : {}) });
-  if (a.text && !a.error) return a.text;
+  if (a.text && !a.error && !a.weak) return a.text;
   if (bridgeUp()) {
     try {
       if (yt) return formatVideoHits(q, parseYoutubeResults((await viaBridge(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`)).body));
-      for (const e of SEARCH_ENGINES) {
-        try { const hits = e.parse((await viaBridge(e.url(q))).body); if (hits.length) return formatHits(q, `${e.id}, through your computer`, hits.slice(0, 10)); } catch { /* next engine */ }
-      }
+      // The same engine order and the same on-topic check as the server, from the person's own address.
+      const { run } = await runSearch(q, SEARCH_ENGINES, async (e) => ({ status: 200, body: (await viaBridge(e.url(q))).body }));
+      if (run && (!run.weak || !a.text)) return formatSearchRun(q, run, ", through your computer");
     } catch { /* fall through */ }
   }
-  return a.error ?? `No results for "${q}".`;
+  return a.text || a.error || `No results for "${q}".`;
 }
 
 /** Show a page to the person in the Browser app (opens it, or adds a tab to the open one). */
