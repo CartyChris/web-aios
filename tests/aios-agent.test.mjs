@@ -75,7 +75,8 @@ test("the schema text names every tool and marks the gated ones", () => {
   const sys = agentSystemPrompt("windows: 2");
   assert.ok(sys.includes(`at most ${MAX_AGENT_STEPS} steps`));
   assert.ok(sys.endsWith("windows: 2"));
-  assert.equal(MAX_AGENT_STEPS, 8);
+  // 12 since the web tools: search, read a few pages, read one more, answer.
+  assert.equal(MAX_AGENT_STEPS, 12);
 });
 
 test("approval prompts describe the call", () => {

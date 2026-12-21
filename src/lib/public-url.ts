@@ -1,45 +1,17 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
-import { isPrivateAddress } from "./ssrf";
+import { assertPublicWith, BLOCKED_HOSTS } from "./ssrf";
 
 /* Server-only. The one SSRF gate shared by every route that fetches a URL a
-   user typed: /api/proxy (reader text, raw bytes, framing check) and /api/web
-   (the rewriting proxy behind the Browser's Web mode). Factored out of the
-   proxy route so the two cannot drift apart.
+   user typed: /api/proxy (reader text, raw bytes, framing check), /api/web
+   (the rewriting proxy behind the Browser's Web mode) and /api/read (what agents read).
+   The rules themselves are pure and live in ./ssrf (tested there with a fake resolver);
+   this file only supplies the real DNS lookup.
 
    The address is judged after DNS resolution, not by hostname, because a
    hostname can resolve to anything; callers that follow redirects must call
-   this again on every hop. */
+   this again on every hop (followPublic does). */
 
-export const BLOCKED_HOSTS = new Set(["localhost", "metadata.google.internal", "metadata.goog", "instance-data"]);
+export { BLOCKED_HOSTS };
 
-export async function assertPublic(rawUrl: string): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new Error("Not a valid URL.");
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Only http and https are allowed.");
-
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (BLOCKED_HOSTS.has(host) || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) {
-    throw new Error("That host is not reachable through the proxy.");
-  }
-
-  // Resolve first, then judge the address. Checking only the hostname is what
-  // makes most naive proxies trivially bypassable.
-  if (isIP(host)) {
-    if (isPrivateAddress(host)) throw new Error("That address range is not reachable through the proxy.");
-  } else {
-    let addrs: Array<{ address: string }>;
-    try {
-      addrs = await lookup(host, { all: true });
-    } catch {
-      throw new Error("Could not resolve that host.");
-    }
-    if (!addrs.length) throw new Error("Could not resolve that host.");
-    if (addrs.some((a) => isPrivateAddress(a.address))) throw new Error("That host resolves to a private address.");
-  }
-  return url;
-}
+export const assertPublic = (rawUrl: string): Promise<URL> =>
+  assertPublicWith(rawUrl, async (host) => (await lookup(host, { all: true })).map((a) => a.address));
