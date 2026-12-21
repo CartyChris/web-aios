@@ -181,7 +181,8 @@ async function withFrames(lines: string[]): Promise<string[]> {
     const el = getCore().element(m[1]);
     if (!(el instanceof HTMLIFrameElement)) continue;
     try {
-      const inner = await askFrame<string[]>(el, "snapshot", [{}], 500);
+      // A proxied page answers for itself, and a big page takes a moment to describe.
+      const inner = await askFrame<string[]>(el, "snapshot", [{}], el.getAttribute("data-browser-frame") === "web" ? 4000 : 500);
       out.push(...inner.map((x) => "  " + x.replace(/^\[(e\d+)\]/, `[${m[1]}.$1]`)));
     } catch {
       out.push(el.getAttribute("data-browser-frame") === "frame"

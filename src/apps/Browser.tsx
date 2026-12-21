@@ -59,6 +59,16 @@ interface CloudState { id: string; liveUrl: string; startedAt: number; timeoutMs
 interface ReaderPage { title: string; text: string; url: string }
 
 const MODES: Mode[] = ["auto", "frame", "web", "reader", "cloud", "computer"];
+
+/** The mode a page opened with web_open starts in. A mode the caller asked for wins. Otherwise it is Web mode,
+ *  because only a page served through the proxy answers an agent's ui_ tools: a framed site belongs to another
+ *  origin and can only be used by the person. YouTube has its own native view, which agents can read already. */
+function modeForOpen(args: Record<string, unknown> | undefined): Mode {
+  const asked = args?.mode;
+  if (typeof asked === "string" && (MODES as readonly string[]).includes(asked)) return asked as Mode;
+  const url = typeof args?.url === "string" ? args.url : "";
+  return args?.nav !== undefined && /^https?:\/\//i.test(url) && !parseYoutubeUrl(url) ? "web" : "auto";
+}
 const MODE_HINT: Record<Mode, string> = {
   auto: "Frame when the site allows it, otherwise Web",
   frame: "Plain iframe (many sites refuse)",
@@ -167,7 +177,12 @@ export default function Browser({ args }: AppProps) {
   const settings = useSettings();
   const data = useBrowserData();
   const cloudKey = settings.ai.keys[CLOUD_PROVIDER] ?? "";
-  const [tabsState, setTabs] = useState<TabsState>(() => initialTabs(newId("tab"), (args?.url as string) ?? ""));
+  const [tabsState, setTabs] = useState<TabsState>(() => {
+    // A window opened by web_open starts in the mode that call is shown in (modeForOpen, below).
+    const t = initialTabs(newId("tab"), (args?.url as string) ?? "");
+    const m = modeForOpen(args);
+    return m === "auto" ? t : { ...t, tabs: [{ ...t.tabs[0], mode: m }] };
+  });
   const [reloads, setReloads] = useState<Record<string, number>>({});
   const [autoNotes, setAutoNotes] = useState<Record<string, string>>({});
   /** Bumped by Reload on a YouTube tab, so it refetches (Back and Forward reuse what was fetched). */
@@ -460,11 +475,8 @@ export default function Browser({ args }: AppProps) {
     const key = `${args?.url ?? ""}|${args?.nav ?? ""}`;
     if (key === seenNav.current) return;
     seenNav.current = key;
-    // web_open can ask for a mode: "web" is the one an agent can operate (Web mode pages answer ui_ tools).
-    const asked = args?.mode;
-    const mode: Mode = typeof asked === "string" && (MODES as readonly string[]).includes(asked) ? (asked as Mode) : "auto";
-    if (typeof args?.url === "string" && /^https?:\/\//i.test(args.url)) addTab(args.url, true, mode);
-  }, [args?.url, args?.nav, args?.mode, addTab]);
+    if (typeof args?.url === "string" && /^https?:\/\//i.test(args.url)) addTab(args.url, true, modeForOpen(args));
+  }, [args, addTab]);
 
   useEffect(() => {
     if (!pending) return;
