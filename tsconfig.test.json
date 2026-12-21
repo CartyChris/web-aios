@@ -157,6 +157,7 @@
     "src/lib/beats.ts",
     "src/lib/framed.ts",
     "src/lib/gguf.ts",
-    "src/lib/webread.ts"
+    "src/lib/webread.ts",
+    "src/lib/youtube.ts"
   ]
 }
