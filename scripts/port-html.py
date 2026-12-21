@@ -76,7 +76,7 @@ def port_drive(s):
 
     # ---- 2. The model chosen in Web-AIOS Settings: a provider with no key in here. ----
     R("const Conns={\n of(prov){const c=Cfg.d.ai;if(prov==='openai')","const AIOS_CONN={id:'aios',name:'Model set in Web-AIOS',base:'',key:'',model:'auto:default',models:[]};\nconst Conns={\n of(prov){const c=Cfg.d.ai;if(prov==='aios')return AIOS_CONN;if(prov==='openai')")
-    R("return APP.standalone?all.filter(p=>p.id!=='sample'):all},","return(window.aiosHost&&aiosHost.ai?[{id:'aios',label:'Web-AIOS (the model set in Settings)',ok:true,why:''}]:[]).concat(APP.standalone?all.filter(p=>p.id!=='sample'):all)},")
+    R("return APP.standalone?all.filter(p=>p.id!=='sample'):all},","return(window.aiosHost&&aiosHost.ai?[{id:'aios',label:'Web-AIOS (the model set in Settings)',ok:!Cfg.d.ai.localOnly,why:Cfg.d.ai.localOnly?'Local only is on (AI Harness → Limits)':''}]:[]).concat(APP.standalone?all.filter(p=>p.id!=='sample'):all)},")
     R("IMPL.openai=async o=>{","""IMPL.aios=async o=>{
  let r;try{r=await aiosHost.ask({messages:o.wire,maxTokens:o.maxTokens,effort:o.effort,tools:(o.tools||[]).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.inputSchema||{type:'object',properties:{}}}}))},{signal:o.signal,onPart:p=>{if(p.text!=null)o.onText&&o.onText(p.text);if(p.reasoning!=null)o.onReasoning&&o.onReasoning(p.reasoning)}})}
  catch(e){if(e.name==='AbortError')throw e;throw new AiError('host',e.message)}

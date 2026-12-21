@@ -1549,7 +1549,7 @@ const Prov={
  list(){const c=Cfg.d.ai,art=IN_ARTIFACT();const all=[
   {id:'sample',label:'Claude · this app',ok:ENV.sample,why:ENV.sample?'':(art?'The page was not granted AI access':'Only available when opened inside Claude')},
   {id:'anthropic',label:'Anthropic API',ok:!!c.anthropicKey&&!art,why:art?'Direct network is blocked inside the artifact sandbox':(c.anthropicKey?'':'Add an API key in Settings → AI')},
-  {id:'openai',label:'OpenAI-compatible',ok:!!(c.openaiBase&&(c.openaiKey||/localhost|127\.0\.0\.1|\[::1\]/.test(c.openaiBase)))&&!art,why:art?'Direct network is blocked inside the artifact sandbox':'Add a base URL (and key) in Settings → AI'}];return(window.aiosHost&&aiosHost.ai?[{id:'aios',label:'Web-AIOS (the model set in Settings)',ok:true,why:''}]:[]).concat(APP.standalone?all.filter(p=>p.id!=='sample'):all)},
+  {id:'openai',label:'OpenAI-compatible',ok:!!(c.openaiBase&&(c.openaiKey||/localhost|127\.0\.0\.1|\[::1\]/.test(c.openaiBase)))&&!art,why:art?'Direct network is blocked inside the artifact sandbox':'Add a base URL (and key) in Settings → AI'}];return(window.aiosHost&&aiosHost.ai?[{id:'aios',label:'Web-AIOS (the model set in Settings)',ok:!Cfg.d.ai.localOnly,why:Cfg.d.ai.localOnly?'Local only is on (AI Harness → Limits)':''}]:[]).concat(APP.standalone?all.filter(p=>p.id!=='sample'):all)},
  current(){const c=Cfg.d.ai.provider,l=this.list();if(c!=='auto'){const p=l.find(x=>x.id===c);if(p&&p.ok)return c}const f=l.find(x=>x.ok);return f?f.id:null},
 };
 
