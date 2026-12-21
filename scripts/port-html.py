@@ -28,8 +28,10 @@ EM_OLD=re.compile('[\U0001F300-\U0001FAFF\U0001F000-\U0001F0FF☀-➿️⬆⬇]'
 PORT_CSS = r"""
 /* Web-AIOS port. On a touch screen or a phone: every control at least 40 px, and the row checkbox drawn at that size. */
 @media (pointer:coarse),(max-width:620px){
- .ib{flex:none;min-width:40px;min-height:40px}
- .btn,.chip,select,.tabs button,.menu div,#q,input[type=text],input[type=search],input[type=number],input[type=email],input[type=password],input:not([type]){min-height:40px}
+ button,select,summary,[role=button]{min-width:40px;min-height:40px}
+ .ib{flex:none}
+ label:has(>input[type=checkbox]),label:has(>input[type=radio]){display:inline-flex;align-items:center;gap:6px;min-height:40px}
+ .chip,.menu div,#q,input[type=text],input[type=search],input[type=number],input[type=email],input[type=password],input:not([type]){min-height:40px}
  td:has(>input.rowchk){width:40px;padding:0;text-align:center}
  input.rowchk{-webkit-appearance:none;appearance:none;position:relative;width:40px;height:40px;margin:0;border:0;background:none;cursor:pointer;vertical-align:middle}
  input.rowchk::before{content:"";position:absolute;inset:10px;border:2px solid var(--muted,#888);border-radius:5px}
