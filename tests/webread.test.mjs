@@ -98,6 +98,13 @@ test("the words that carry a query: no stop words, no best/top/free, no repeats"
   assert.deepEqual(W.queryTerms("Rust rust RUST"), ["rust"]);
 });
 
+test("a language written without spaces cannot be judged word by word, so it is left unjudged", () => {
+  assert.deepEqual(W.queryTerms("\u6a5f\u68b0\u5b66\u7fd2 \u5165\u9580"), []);
+  assert.deepEqual(W.queryTerms("rust \u6559\u7a0b"), ["rust"]);
+  const unrelated = [{ title: "unrelated", url: "https://b.test/", snippet: "" }];
+  assert.equal(W.judgeHits("\u6a5f\u68b0\u5b66\u7fd2 \u5165\u9580", unrelated).ok, true, "nothing to judge, so the first engine's answer stands and no false warning is printed");
+});
+
 test("the shop-page answer scores 0.075 and the on-topic one 0.8: that gap is the whole check", () => {
   const q = "best small local llm 2026";
   const shop = W.judgeHits(q, W.parseBing(fx("bing-shop.html")));

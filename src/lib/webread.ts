@@ -176,12 +176,16 @@ const STOP = new Set("a an the and or of in on at to for from with by is are was
 /** Words that fit any page about anything ("best", "top", "free"): they say nothing about the topic. */
 const FILLER = new Set("best top good great new newest latest free cheap online official guide review reviews tutorial list vs versus near get find".split(" "));
 
+/** Scripts written without spaces between words: a query in them is one long "word", so it cannot
+ *  be matched word by word and a list would always look off-topic. Such words are not judged. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
 const normalize = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 
-/** The words of a query that carry its meaning: no stop words, no "best"/"top"/"free", no repeats. */
+/** The words of a query that carry its meaning: no stop words, no "best"/"top"/"free", no repeats, none in a script without spaces. */
 export function queryTerms(query: string): string[] {
   const seen = new Set<string>();
-  for (const w of normalize(query).trim().split(" ")) if (w && !STOP.has(w) && !FILLER.has(w)) seen.add(w);
+  for (const w of normalize(query).trim().split(" ")) if (w && !STOP.has(w) && !FILLER.has(w) && !UNSPACED.test(w)) seen.add(w);
   return [...seen];
 }
 
