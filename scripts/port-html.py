@@ -25,7 +25,18 @@ def sub(s,prs):
 def svg(d): return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>'
 X='\u00d7'; SPARK='M12 3l2 6.500L20.500 12 14 14.500 12 21l-2-6.500L3.500 12 10 9.500z'
 EM_OLD=re.compile('[\U0001F300-\U0001FAFF\U0001F000-\U0001F0FF☀-➿️⬆⬇]')
-PORT_CSS=""
+PORT_CSS = r"""
+/* Web-AIOS port. On a touch screen or a phone: every control at least 40 px, and the row checkbox drawn at that size. */
+@media (pointer:coarse),(max-width:620px){
+ .ib{flex:none;min-width:40px;min-height:40px}
+ .btn,.chip,select,.tabs button,.menu div,#q,input[type=text],input[type=search],input[type=number],input[type=email],input[type=password],input:not([type]){min-height:40px}
+ td:has(>input.rowchk){width:40px;padding:0;text-align:center}
+ input.rowchk{-webkit-appearance:none;appearance:none;position:relative;width:40px;height:40px;margin:0;border:0;background:none;cursor:pointer;vertical-align:middle}
+ input.rowchk::before{content:"";position:absolute;inset:10px;border:2px solid var(--muted,#888);border-radius:5px}
+ input.rowchk:checked::before{background:var(--accent,#1a73e8);border-color:var(--accent,#1a73e8)}
+ input.rowchk:checked::after{content:"";position:absolute;left:16px;top:11px;width:6px;height:12px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+}
+"""
 
 def port_drive(s):
     """HTML-Drive.html (or one of its sister builds) in, the page the desktop frames out."""
@@ -165,7 +176,7 @@ def finish(s,page,P,ENG,PAGE_LINE,RE0):
     R('data-act="bulkclear">✕</span>','data-act="bulkclear" aria-label="Clear selection">×</span>')
     R("${f.starred?' ★':''}","${f.starred?' '+li('star'):''}",2)
     R('style="color:var(--danger)">⚠</span>','style="color:var(--danger)" aria-label="Problem">!</span>')
-    R('style="color:var(--aiaccent)">✦</span>','style="color:var(--aiaccent)">${li(\'spark\')}</span>')
+    R('Has an AI summary" style="color:var(--aiaccent)">✦</span>','Has an AI summary" style="color:var(--aiaccent)">\'+li(\'spark\')+\'</span>')
     R('<div data-v="">📁 My Drive</div>','<div data-v="">My Drive</div>')
     R('px">📁 ${esc(t.f.name)}</div>','px">${esc(t.f.name)}</div>')
     R("title:'✦ Create with AI'","title:'Create with AI'")
@@ -202,6 +213,7 @@ def finish(s,page,P,ENG,PAGE_LINE,RE0):
     R('id="msum">✦ Summarize</button>','id="msum">Summarize</button>')
     R('id="mrep">✦ Draft reply</button>','id="mrep">Draft reply</button>')
     R('id="mask">✦ Ask AI…</button>','id="mask">Ask AI…</button>')
+    R('<input type="checkbox" class="rowchk" ${sel.has(f.id)?\'checked\':\'\'}>','<input type="checkbox" class="rowchk" aria-label="Select ${esc(f.name)}" ${sel.has(f.id)?\'checked\':\'\'}>')
     R("<div>📎 ${esc(x.name)}","<div>${li('doc')} ${esc(x.name)}")
     R('placeholder="✦ Tell AI what to write or change','placeholder="Tell AI what to write or change')
     R("'✓ '+await Mail.ad(a).test(a)","'OK: '+await Mail.ad(a).test(a)")
