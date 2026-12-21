@@ -96,6 +96,7 @@ test("Drive port: phone sizes and names are in the page", () => {
   assert.ok(DRIVE.includes("input.rowchk{-webkit-appearance:none;appearance:none;position:relative;width:40px;height:40px"), "the row checkbox is a 40 pixel target");
   assert.ok(DRIVE.includes('aria-label="Select ${esc(f.name)}"'), "row checkbox has a name");
   assert.ok(DRIVE.includes('id="aiclose" title="Close" aria-label="Close"'));
+  assert.equal(DRIVE.split('<textarea id="ta" aria-label="File contents"').length - 1, 2, "both text editors have a named text box");
 });
 test("Drive port: the port script says how to run it, and fails loudly on a build it does not understand", (t) => {
   assert.match(PORT, /python3 scripts\/port-html\.py --drive \/path\/to\/HTML-Drive\.html/);

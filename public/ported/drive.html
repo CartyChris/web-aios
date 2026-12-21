@@ -3032,7 +3032,7 @@ const Viewer={cur:null,el:null,urls:[],
  markIn(root,text){const needle=text.replace(/\s+/g,' ').trim().slice(0,50).toLowerCase();if(!needle)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const i=n.nodeValue.replace(/\s+/g,' ').toLowerCase().indexOf(needle.slice(0,Math.min(needle.length,30)));if(i>=0){const idx=n.nodeValue.toLowerCase().indexOf(needle.slice(0,Math.min(needle.length,30)));if(idx<0)continue;const r=document.createRange();r.setStart(n,idx);r.setEnd(n,Math.min(n.nodeValue.length,idx+needle.length));const m=document.createElement('mark');try{r.surroundContents(m);m.scrollIntoView({block:'center'});return}catch(e){}}}},
  /* ---- plain text / markdown / code ---- */
  async text(f,st,body,tools,e){const txt=await f.blob.text();const isMd=e==='md'||e==='markdown';
-  body.innerHTML=`<div class="vtext"><textarea id="ta" spellcheck="false" wrap="${/^(md|txt|markdown)$/.test(e)?'soft':'off'}"></textarea>${isMd?'<div id="mdp" class="mdprev" style="display:none"></div>':''}</div>`;const ta=$('#ta',body);ta.value=txt;
+  body.innerHTML=`<div class="vtext"><textarea id="ta" aria-label="File contents" spellcheck="false" wrap="${/^(md|txt|markdown)$/.test(e)?'soft':'off'}"></textarea>${isMd?'<div id="mdp" class="mdprev" style="display:none"></div>':''}</div>`;const ta=$('#ta',body);ta.value=txt;
   ta.addEventListener('input',()=>Viewer.setDirty(true));ta.addEventListener('keydown',ev=>{if(ev.key==='Tab'&&!ev.shiftKey){ev.preventDefault();ta.setRangeText('  ',ta.selectionStart,ta.selectionEnd,'end');Viewer.setDirty(true)}});
   st.getText=()=>ta.value;st.insert=t=>{ta.setRangeText((ta.selectionStart>0&&!/\n$/.test(ta.value.slice(0,ta.selectionStart))?'\n\n':'')+t,ta.selectionStart,ta.selectionEnd,'end');Viewer.setDirty(true)};
   st.edit={getSelection:()=>{const a=ta.selectionStart,b=ta.selectionEnd;if(b>a){st._sel=[a,b];return{text:ta.value.slice(a,b),whole:false}}st._sel=null;return{text:ta.value,whole:true}},replace:(t,whole)=>{if(whole||!st._sel)ta.value=t;else ta.setRangeText(t,st._sel[0],st._sel[1],'select');Viewer.setDirty(true)}};
@@ -3072,7 +3072,7 @@ const Viewer={cur:null,el:null,urls:[],
   this.toolBtn('Edit text',()=>pptxEditor(f,st,body,tools).catch(e=>ui.alert(e.message)))},
  /* edit the text a PDF / deck was built from; Save rebuilds the file */
  draftEdit(f,st,body,tools){body.style.cursor='';st.cleanup&&st.cleanup();st.cleanup=null;body.onscroll=null;tools.innerHTML='';const deck=ext(f.name)==='pptx';
-  body.innerHTML=`<div class="vtext"><textarea id="ta" spellcheck="true"></textarea><div class="mdprev ${deck?'vdeck':''}" id="mdp" style="display:none"></div></div>`;const ta=$('#ta',body);ta.value=f.draft;
+  body.innerHTML=`<div class="vtext"><textarea id="ta" aria-label="File contents" spellcheck="true"></textarea><div class="mdprev ${deck?'vdeck':''}" id="mdp" style="display:none"></div></div>`;const ta=$('#ta',body);ta.value=f.draft;
   ta.addEventListener('input',()=>this.setDirty(true));st.getText=()=>ta.value;st.save=()=>Office.update(f,ta.value);$('#vsave',this.el).style.display='';
   st.insert=t=>{ta.setRangeText('\n\n'+t,ta.selectionStart,ta.selectionEnd,'end');this.setDirty(true)};
   st.edit={getSelection:()=>{const a=ta.selectionStart,b=ta.selectionEnd;if(b>a){st._sel=[a,b];return{text:ta.value.slice(a,b),whole:false}}st._sel=null;return{text:ta.value,whole:true}},replace:(t,whole)=>{if(whole||!st._sel)ta.value=unfence(t);else ta.setRangeText(t,st._sel[0],st._sel[1],'select');this.setDirty(true)}};

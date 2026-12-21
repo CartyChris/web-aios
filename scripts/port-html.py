@@ -215,6 +215,9 @@ def finish(s,page,P,ENG,PAGE_LINE,RE0):
     R('id="msum">✦ Summarize</button>','id="msum">Summarize</button>')
     R('id="mrep">✦ Draft reply</button>','id="mrep">Draft reply</button>')
     R('id="mask">✦ Ask AI…</button>','id="mask">Ask AI…</button>')
+    # the plain-text and markdown editors have a text box with no name
+    R('<textarea id="ta" spellcheck="false" wrap=','<textarea id="ta" aria-label="File contents" spellcheck="false" wrap=')
+    R('<textarea id="ta" spellcheck="true">','<textarea id="ta" aria-label="File contents" spellcheck="true">')
     R('<input type="checkbox" class="rowchk" ${sel.has(f.id)?\'checked\':\'\'}>','<input type="checkbox" class="rowchk" aria-label="Select ${esc(f.name)}" ${sel.has(f.id)?\'checked\':\'\'}>')
     R("<div>📎 ${esc(x.name)}","<div>${li('doc')} ${esc(x.name)}")
     R('placeholder="✦ Tell AI what to write or change','placeholder="Tell AI what to write or change')
