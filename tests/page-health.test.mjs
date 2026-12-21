@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readShimReport, assessPage, looksReadable, chooseFallback, problemFor, BLANK_AFTER_MS, SILENT_AFTER_MS, MIN_TEXT, MIN_IMAGES, READABLE_TEXT, BOT_PATTERN } from "../.test-build/page-health.js";
+import { readShimReport, assessPage, looksReadable, chooseFallback, problemFor, BLANK_AFTER_MS, SILENT_AFTER_MS, MIN_TEXT, MIN_IMAGES, READABLE_TEXT, BOT_PATTERN, NEEDS_JS } from "../.test-build/page-health.js";
 
 const meas = (text, imgs = 0, links = 0, snippet = "", media = 0) => ({ text, imgs, links, media, snippet });
 const rep = (title, m, status = 200, ageMs = 9000) => ({ title, measure: m, status, ageMs, reported: true });
@@ -71,4 +71,21 @@ test("what auto mode tries: the person's computer, then readable text, else the 
   assert.equal(looksReadable("a".repeat(299)), false);
   assert.equal(looksReadable("a".repeat(300)), true);
   assert.equal(problemFor("blank").headline, "This page did not show anything");
+});
+
+test("a page that only says it needs JavaScript is neither shown as working nor offered as readable text", () => {
+  // What x.com sends to a plain fetch, measured 2026-12-21 (367 characters in all).
+  const stub = "X JavaScript is not available. We have detected that JavaScript is disabled in this browser. Please enable JavaScript or switch to a supported browser to continue using x.com. You can see a list of supported browsers in our Help Center. " + "Terms of Service Privacy Policy Cookie Policy ".repeat(2);
+  assert.ok(stub.length >= READABLE_TEXT, "long enough that length alone would pass it");
+  assert.equal(looksReadable(stub, "X"), false);
+  assert.equal(chooseFallback({ bridgeOnline: false, readerText: stub, readerTitle: "X" }), "panel");
+  const a = assessPage(rep("X", meas(367, 1, 3, "JavaScript is not available. We have detected that JavaScript is disabled in this browser."), 200, 1200));
+  assert.equal(a.state, "problem");
+  assert.equal(a.problem.kind, "blank");
+  assert.match(a.problem.detail, /JavaScript/);
+  // A long article that merely mentions it is left alone.
+  const article = "This guide explains how to enable JavaScript in your browser settings. ".repeat(60);
+  assert.equal(looksReadable(article, "Guide"), true);
+  assert.equal(assessPage(rep("Guide", meas(4000, 3, 40, "This guide explains how to enable JavaScript in your browser settings."), 200, 9000)).state, "ok");
+  assert.ok(NEEDS_JS.test("Please enable JavaScript") && !NEEDS_JS.test("I like JavaScript"));
 });

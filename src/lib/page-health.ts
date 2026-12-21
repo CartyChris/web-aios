@@ -41,6 +41,9 @@ export const BOT_PATTERN = new RegExp([
   "checking your browser", "security check", "press (?:&|and) hold", "enable javascript and cookies", "automated queries", "bot detection", "access to this page has been denied",
 ].join("|"), "i");
 
+/** A page whose own words say it needs scripts a proxy cannot run (x.com answers a plain fetch with only this). */
+export const NEEDS_JS = /(?:enable|turn on|activate) javascript|javascript (?:is|has been|was) (?:not available|disabled|turned off|required)|requires? javascript|javascript (?:is )?required|you need to enable javascript/i;
+
 const ERROR_TITLE = /^(?:error\s*)?[45]\d\d\b|\bnot found\b|\bforbidden\b|service unavailable|bad gateway|too many requests|proxy error/i;
 
 export type ProblemKind = "bot-check" | "blank" | "error";
@@ -72,6 +75,7 @@ export function assessPage(i: AssessInput): Assessment {
     const bot = i.status === 403 || i.status === 429 || i.status === 503;
     return { state: "problem", problem: bot ? problemFor("bot-check", `HTTP ${i.status}`) : problemFor("error", `HTTP ${i.status}`) };
   }
+  if (m.text < 1500 && NEEDS_JS.test(m.snippet)) return { state: "problem", problem: problemFor("blank", "The page says it needs JavaScript that this proxy cannot run, so only a real browser can show it.") };
   if (m.text < 800 && ERROR_TITLE.test(i.title)) return { state: "problem", problem: problemFor("error", i.title.slice(0, 80)) };
   if (m.text < MIN_TEXT && m.imgs < MIN_IMAGES && m.media === 0) return i.ageMs >= BLANK_AFTER_MS ? { state: "problem", problem: problemFor("blank") } : { state: "loading" };
   return { state: "ok" };
@@ -80,7 +84,7 @@ export function assessPage(i: AssessInput): Assessment {
 /** Is this fetched text a page worth showing in Reader instead? */
 export function looksReadable(text: string, title = ""): boolean {
   const t = text.trim();
-  return t.length >= READABLE_TEXT && !BOT_PATTERN.test(title) && !(t.length < 1500 && BOT_PATTERN.test(t.slice(0, 400)));
+  return t.length >= READABLE_TEXT && !BOT_PATTERN.test(title) && !(t.length < 1500 && (BOT_PATTERN.test(t.slice(0, 400)) || NEEDS_JS.test(t.slice(0, 800))));
 }
 
 export type Fallback = "computer" | "reader" | "panel";
