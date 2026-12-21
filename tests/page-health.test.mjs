@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readShimReport, assessPage, looksReadable, chooseFallback, problemFor, BLANK_AFTER_MS, SILENT_AFTER_MS, MIN_TEXT, MIN_IMAGES, READABLE_TEXT, BOT_PATTERN } from "../.test-build/page-health.js";
 
-const meas = (text, imgs = 0, links = 0, snippet = "") => ({ text, imgs, links, snippet });
+const meas = (text, imgs = 0, links = 0, snippet = "", media = 0) => ({ text, imgs, links, media, snippet });
 const rep = (title, m, status = 200, ageMs = 9000) => ({ title, measure: m, status, ageMs, reported: true });
 
 test("the pinned numbers", () => {
@@ -10,8 +10,8 @@ test("the pinned numbers", () => {
 });
 
 test("a shim report is validated: hostile fields are clamped, typed and capped", () => {
-  const ok = readShimReport({ type: "aios-web", url: "https://a.example/x", title: "T", m: { t: 12345, i: 4, l: 9, s: "  hello \n world " }, st: 200 });
-  assert.deepEqual(ok, { url: "https://a.example/x", title: "T", measure: { text: 12345, imgs: 4, links: 9, snippet: "hello world" }, status: 200 });
+  const ok = readShimReport({ type: "aios-web", url: "https://a.example/x", title: "T", m: { t: 12345, i: 4, l: 9, f: 2, s: "  hello \n world " }, st: 200 });
+  assert.deepEqual(ok, { url: "https://a.example/x", title: "T", measure: { text: 12345, imgs: 4, links: 9, media: 2, snippet: "hello world" }, status: 200 });
   assert.equal(readShimReport({ type: "aios-web", url: "https://a.example/" }).measure, null, "an older shim sends no measure");
   assert.equal(readShimReport({ type: "other", url: "https://a.example/" }), null);
   assert.equal(readShimReport({ type: "aios-web", url: "javascript:alert(1)" }), null);
@@ -37,6 +37,7 @@ test("a page that stays empty after the wait is blank, with a way forward", () =
   assert.equal(a.problem.kind, "blank");
   assert.equal(assessPage(rep("nytimes.com", meas(0, 0, 0), 200, BLANK_AFTER_MS - 1)).state, "loading");
   assert.equal(assessPage(rep("A logo page", meas(10, 3, 1), 200, 20000)).state, "ok", "images count as something to look at");
+  assert.equal(assessPage(rep("A video page", meas(5, 0, 1, "", 1), 200, 20000)).state, "ok", "an embedded player is something to look at");
   assert.equal(assessPage({ title: "", measure: null, status: 0, ageMs: SILENT_AFTER_MS, reported: false }).problem.kind, "blank");
 });
 

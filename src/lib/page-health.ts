@@ -9,7 +9,7 @@
 
    PURE: no DOM, no clock (the age is passed in), no `@/`. */
 
-export interface ShimMeasure { text: number; imgs: number; links: number; snippet: string }
+export interface ShimMeasure { text: number; imgs: number; links: number; /** iframes, videos, canvases, embeds */ media: number; snippet: string }
 export interface ShimReport { url: string; title: string; measure: ShimMeasure | null; status: number }
 
 /** Below this much text and few images, after BLANK_AFTER_MS, a page counts as blank. */
@@ -29,7 +29,7 @@ export function readShimReport(data: unknown): ShimReport | null {
   if (!d || typeof d !== "object" || d.type !== "aios-web" || typeof d.url !== "string" || !/^https?:\/\//i.test(d.url)) return null;
   const m = d.m as Record<string, unknown> | null | undefined;
   const measure: ShimMeasure | null = m && typeof m === "object"
-    ? { text: num(m.t), imgs: num(m.i, 100000), links: num(m.l, 100000), snippet: typeof m.s === "string" ? m.s.replace(/\s+/g, " ").trim().slice(0, 200) : "" }
+    ? { text: num(m.t), imgs: num(m.i, 100000), links: num(m.l, 100000), media: num(m.f, 100000), snippet: typeof m.s === "string" ? m.s.replace(/\s+/g, " ").trim().slice(0, 200) : "" }
     : null;
   return { url: d.url.slice(0, 4000), title: typeof d.title === "string" ? d.title.slice(0, 300) : "", measure, status: num(d.st, 999) };
 }
@@ -73,7 +73,7 @@ export function assessPage(i: AssessInput): Assessment {
     return { state: "problem", problem: bot ? problemFor("bot-check", `HTTP ${i.status}`) : problemFor("error", `HTTP ${i.status}`) };
   }
   if (m.text < 800 && ERROR_TITLE.test(i.title)) return { state: "problem", problem: problemFor("error", i.title.slice(0, 80)) };
-  if (m.text < MIN_TEXT && m.imgs < MIN_IMAGES) return i.ageMs >= BLANK_AFTER_MS ? { state: "problem", problem: problemFor("blank") } : { state: "loading" };
+  if (m.text < MIN_TEXT && m.imgs < MIN_IMAGES && m.media === 0) return i.ageMs >= BLANK_AFTER_MS ? { state: "problem", problem: problemFor("blank") } : { state: "loading" };
   return { state: "ok" };
 }
 

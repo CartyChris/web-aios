@@ -180,3 +180,37 @@ test("session ids are validated", () => {
   assert.equal(validSid("abcDEF12_-"), true);
   for (const bad of ["", "short", "../../etc", "a".repeat(65), "has space1"]) assert.equal(validSid(bad), false, bad);
 });
+
+/* The shim, run for real in a stub page: what it tells the Browser about the page it is in. */
+import vm from "node:vm";
+test("the shim reports what the page shows, and the status the proxy saw, to the parent window", () => {
+  const P = "http://os.test/api/web/abcdef12";
+  const posted = [];
+  const listeners = {};
+  const document = {
+    title: "Hello page", baseURI: "https://a.test/page", body: { innerText: "  Some real words on the page  " }, images: [1, 2, 3], links: [1, 2],
+    querySelectorAll: () => [1], addEventListener() {},
+  };
+  const ctx = {
+    URL, JSON, Object, String, Array, Math, RegExp, parseInt, document, history: { pushState() {}, replaceState() {} },
+    location: { href: `${P}/https/a.test/page?q=1#top` }, parent: { postMessage: (m, o) => posted.push([m, o]) },
+    HTMLFormElement: Object.assign(function () {}, { prototype: { submit() {} } }),
+    addEventListener: (n, f) => { listeners[n] = f; }, setInterval: () => 0,
+  };
+  ctx.window = ctx;
+  const inject = headInjection("https://a.test/page", P, "", 404);
+  assert.match(inject, /"status":404/);
+  vm.runInNewContext(inject.replace(/^<base[^>]*><script>/, "").replace(/<\/script>$/, ""), ctx);
+  listeners.load();
+  assert.equal(posted.length, 1);
+  const [msg, origin] = posted[0];
+  assert.equal(origin, "*");
+  assert.deepEqual({ ...msg, m: { ...msg.m } }, { type: "aios-web", url: "https://a.test/page?q=1#top", title: "Hello page", m: { t: 27, i: 3, l: 2, f: 1, s: "Some real words on the page" }, st: 404 });
+  listeners.load();
+  assert.equal(posted.length, 1, "an unchanged page is not reported twice");
+  document.body.innerText = "x".repeat(500);
+  listeners.load();
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1][0].m.t, 500);
+  assert.equal(posted[1][0].m.s.length, 200, "the first words are capped");
+});
