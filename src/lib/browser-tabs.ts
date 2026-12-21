@@ -7,8 +7,9 @@
 
    No DOM, no clock, no randomness: ids and timestamps are passed in. */
 
-/** "computer": fetched by the person's own computer through the bridge (lib/computer-page.ts). */
-export type BrowserView = "frame" | "web" | "reader" | "cloud" | "computer";
+/** "computer": fetched by the person's own computer through the bridge (lib/computer-page.ts).
+ *  "youtube": the native YouTube view (lib/youtube.ts), which no proxy can replace. */
+export type BrowserView = "frame" | "web" | "reader" | "cloud" | "computer" | "youtube";
 export type BrowserMode = "auto" | BrowserView;
 
 export interface TabEntry {

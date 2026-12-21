@@ -13,6 +13,8 @@ import { Icon } from "@/shell/icons";
 import { Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
 import { cn } from "@/lib/cn";
 import { mediaEmbedFor } from "@/lib/media-embed";
+import { parseYoutubeUrl, youtubeUrlFor } from "@/lib/youtube";
+import { YouTubeView } from "./browser/YouTubeView";
 import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
@@ -61,6 +63,7 @@ const MODE_HINT: Record<Mode, string> = {
   reader: "Text only, through the OS proxy",
   cloud: "Remote Chromium: any site, uses your Steel credits",
   computer: "Fetched by your own computer through the bridge: any public page, no CORS, no proxy server",
+  youtube: "Native YouTube view with YouTube's official player",
 };
 const CLOUD_PROVIDER = "steel";
 const CLOUD_SIGNUP = "https://app.steel.dev/settings/api-keys";
@@ -134,6 +137,16 @@ function releaseBeacon(sessionId: string, key: string) {
   fetch("/api/cloudbrowser", { method: "POST", body, keepalive: true, headers: { "content-type": "application/json" } }).catch(() => {});
 }
 
+/** The text of a YouTube page (a video with its transcript, or a results list) through /api/read. */
+async function fetchYoutubeText(target: string): Promise<ReaderPage> {
+  const t = parseYoutubeUrl(target);
+  const api = t?.kind === "search" ? `/api/read?kind=search&site=youtube&q=${encodeURIComponent(t.q)}` : `/api/read?url=${encodeURIComponent(target)}`;
+  const res = await fetch(api);
+  const d = await res.json();
+  if (!res.ok || d.error) throw new Error(d.error ?? `${res.status}`);
+  return { title: d.title || "YouTube", text: d.text ?? "", url: target };
+}
+
 async function fetchReader(target: string): Promise<ReaderPage> {
   const res = await fetch(`/api/proxy?url=${encodeURIComponent(target)}&mode=text`);
   const data = await res.json();
@@ -154,6 +167,8 @@ export default function Browser({ args }: AppProps) {
   const [tabsState, setTabs] = useState<TabsState>(() => initialTabs(newId("tab"), (args?.url as string) ?? ""));
   const [reloads, setReloads] = useState<Record<string, number>>({});
   const [autoNotes, setAutoNotes] = useState<Record<string, string>>({});
+  /** Bumped by Reload on a YouTube tab, so it refetches (Back and Forward reuse what was fetched). */
+  const [ytNonce, setYtNonce] = useState<Record<string, number>>({});
   const [readers, setReaders] = useState<Record<string, ReaderPage>>({});
   /** Computer mode: each tab's page as fetched by the person's computer. */
   const [computerPages, setComputerPages] = useState<Record<string, { doc: string; url: string }>>({});
@@ -288,14 +303,20 @@ export default function Browser({ args }: AppProps) {
     const t = tabsState.tabs.find((x) => x.id === tabId);
     if (!t) return;
     const chosen = forceMode ?? t.mode;
+    // YouTube cannot play through a proxy: in auto mode it gets the native view, under its canonical address.
+    const yt = chosen === "auto" ? parseYoutubeUrl(target) : null;
+    const dest = yt ? youtubeUrlFor(yt) : target;
     setError(null);
     setLibrary(null);
-    useBrowserData.getState().visit(target);
-    bus.emit("activity", { source: "search", text: target });
+    useBrowserData.getState().visit(dest);
+    bus.emit("activity", { source: "search", text: dest });
 
     let v: View;
     const remembered = startView(useBrowserData.getState().hostModes, target, chosen);
-    if (remembered) {
+    if (yt) {
+      v = "youtube";
+      setAutoNotes((n) => ({ ...n, [tabId]: "auto: youtube (native view with the official player)" }));
+    } else if (remembered) {
       v = remembered;
       setAutoNotes((n) => ({ ...n, [tabId]: chosen === "auto" ? `auto: ${v} (remembered: ${hostOf(target)} refused framing before)` : "" }));
     } else {
@@ -318,8 +339,8 @@ export default function Browser({ args }: AppProps) {
       v = "computer";
       setAutoNotes((n) => ({ ...n, [tabId]: "auto: computer (Linux is on, so pages that refuse framing are fetched by your computer)" }));
     }
-    updateTab(tabId, (x) => pushEntry(x, { url: target, view: v, confirmed: v !== "web" }));
-    await show(tabId, target, v);
+    updateTab(tabId, (x) => pushEntry(x, { url: dest, view: v, confirmed: v !== "web" }));
+    await show(tabId, dest, v);
   }, [template, tabsState.tabs, updateTab, show]);
 
   const step = useCallback((delta: number) => {
@@ -331,6 +352,7 @@ export default function Browser({ args }: AppProps) {
   }, [tab, updateTab, show]);
 
   const reload = useCallback(() => {
+    if (current?.view === "youtube") setYtNonce((n) => ({ ...n, [tab.id]: (n[tab.id] ?? 0) + 1 }));
     if (current) void show(tab.id, current.url, current.view);
   }, [current, tab.id, show]);
 
@@ -366,6 +388,18 @@ export default function Browser({ args }: AppProps) {
     return () => clearTimeout(id);
   }, [pending, tabsState.tabs, go]);
 
+  /** The YouTube view learned a title (a video's, a search's): the tab's entry and the history row take it. */
+  const onYtTitle = useCallback((tabId: string, url: string, title: string) => {
+    updateTab(tabId, (t) => {
+      const e = currentEntry(t);
+      if (!e || e.url !== url || e.title === title) return t;
+      const entries = t.entries.slice();
+      entries[t.index] = { ...e, title };
+      return { ...t, entries };
+    });
+    useBrowserData.getState().retitle(url, title);
+  }, [updateTab]);
+
   const closeOne = useCallback((id: string) => {
     frames.current.delete(id);
     setTabs((s) => closeTab(s, id, newId("tab")));
@@ -382,7 +416,7 @@ export default function Browser({ args }: AppProps) {
     if (!current) return null;
     if (reader && reader.url) return reader;
     setBusy("Reading the page through the OS proxy…");
-    try { return await fetchReader(current.url); }
+    try { return current.view === "youtube" ? await fetchYoutubeText(current.url) : await fetchReader(current.url); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not read that page."); return null; }
     finally { setBusy(null); }
   }, [current, reader]);
@@ -625,10 +659,10 @@ export default function Browser({ args }: AppProps) {
         </div>
       </div>
 
-      {(autoNote || view === "web" || cloud || (media && current?.url !== media.url)) && (
+      {(autoNote || view === "web" || cloud || (media && view !== "youtube" && current?.url !== media.url)) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-2.5 py-1 text-[10.5px] text-[var(--muted)]">
           {autoNote && <span className="os-chip !text-[10px]">{autoNote}</span>}
-          {media && current && current.url !== media.url && (
+          {media && view !== "youtube" && current && current.url !== media.url && (
             <span className="flex flex-wrap items-center gap-1" data-browser-sound>
               {view === "cloud" ? "Cloud sessions stream the picture only, with no sound (Steel's live view has no audio track)." : "This page has a video or audio track."}
               <button className="os-btn !px-1.5 !py-0 !text-[10px]" data-variant="primary" onClick={() => void go(tab.id, media.url, "frame")} aria-label={`Play with sound here using the ${media.label}`}>
@@ -783,6 +817,23 @@ export default function Browser({ args }: AppProps) {
           );
         })}
 
+        {tabsState.tabs.map((t) => {
+          const e = currentEntry(t);
+          if (!e || e.view !== "youtube") return null;
+          return (
+            <YouTubeView
+              key={`y${t.id}`}
+              tabId={t.id}
+              url={e.url}
+              nonce={ytNonce[t.id] ?? 0}
+              hidden={t.id !== tab.id}
+              onGo={(u) => void go(t.id, u)}
+              onOpenNew={(u) => addTab(u)}
+              onTitle={onYtTitle}
+            />
+          );
+        })}
+
         {view === "cloud" && cloud && (
           <iframe
             src={cloud.liveUrl}
@@ -872,6 +923,14 @@ export default function Browser({ args }: AppProps) {
   );
 }
 
+const QUICK_LINKS = [
+  { label: "YouTube", url: "https://www.youtube.com/" },
+  { label: "Wikipedia", url: "https://en.wikipedia.org/" },
+  { label: "Hacker News", url: "https://news.ycombinator.com/" },
+  { label: "GitHub", url: "https://github.com/" },
+  { label: "MDN", url: "https://developer.mozilla.org/" },
+];
+
 /** The page a fresh tab shows: search, bookmarks, recent pages, engine choice. */
 function NewTabPage({ onGo, onOpenNew }: { onGo: (url: string) => void; onOpenNew: (url: string) => void }) {
   const data = useBrowserData();
@@ -903,6 +962,15 @@ function NewTabPage({ onGo, onOpenNew }: { onGo: (url: string) => void; onOpenNe
             <Icon name="search" size={13} /> Go
           </button>
         </form>
+
+        <section>
+          <div className="os-label mb-1.5">Quick links</div>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_LINKS.map((q) => (
+              <button key={q.url} className="os-btn !min-h-10 !px-3 text-[12px]" onClick={() => onGo(q.url)} title={q.url}>{q.label}</button>
+            ))}
+          </div>
+        </section>
 
         <section>
           <div className="os-label mb-1.5">Bookmarks {data.bookmarks.length > 0 && `(${marks.length}${q ? ` of ${data.bookmarks.length}` : ""})`}</div>
