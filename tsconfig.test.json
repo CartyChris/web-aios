@@ -158,6 +158,7 @@
     "src/lib/framed.ts",
     "src/lib/gguf.ts",
     "src/lib/webread.ts",
-    "src/lib/youtube.ts"
+    "src/lib/youtube.ts",
+    "src/lib/page-health.ts"
   ]
 }
