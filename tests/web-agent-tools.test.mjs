@@ -127,7 +127,8 @@ test("the ReAct Harness lists web_search and web_read, validates, passes argumen
   assert.deepEqual([failed.status, failed.error], ["error", "socket closed"]);
   assert.ok(failed.observation.includes("a failure, not an empty result"));
   const hr = src("src/lib/harness-runtime.ts");
-  assert.match(hr, /if \(wanted\.length > 0\) \{[\s\S]*?pageTools\(PAGE_RUNNERS\)[\s\S]*?\n  \}/, "registered only when the run wants live tools (webServices: [] stays web-free)");
+  const afterGate = hr.slice(hr.indexOf("if (wanted.length > 0) {"));
+  assert.match(afterGate.slice(0, afterGate.indexOf("\n  }")), /pageTools\(PAGE_RUNNERS\)/, "registered only when the run wants live tools (webServices: [] stays web-free)");
   assert.match(hr, /for \(const t of pageTools\(PAGE_RUNNERS\)\) r\.register\(t\)/, "and listed by window.__aios.harness.tools()");
   assert.match(hr, /webSearch\(q, site\)/);
   assert.match(hr, /webRead\(url, o\)/);
