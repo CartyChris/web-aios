@@ -195,6 +195,12 @@ export async function execTool(tool: string, args: Record<string, unknown>, call
       if (n.kind === "dir") return { text: `${n.path} is a folder; use list_files.` };
       return { text: clip(n.content, 6000) };
     }
+    case "web_search":
+      return { text: await (await import("@/kernel/webtools")).webSearch(str(args.query), str(args.site) || undefined) };
+    case "web_read":
+      return { text: await (await import("@/kernel/webtools")).webRead(str(args.url), { maxChars: Number(args.maxChars) || undefined, links: args.links === false || args.links === "false" ? false : true }) };
+    case "web_open":
+      return { text: (await import("@/kernel/webtools")).webOpen(str(args.url)) };
     case "timeline": {
       // Read-only, so it needs no approval: it reports what the OS already
       // recorded, with a source and a way back to each entry.

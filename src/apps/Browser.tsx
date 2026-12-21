@@ -348,6 +348,16 @@ export default function Browser({ args }: AppProps) {
     if (url) setPending({ tabId: t.id, url });
   }, [tabsState.tabs.length]);
 
+  // An agent (or anything else) asked this window to show a page: web_open sets args.url and
+  // args.nav. The value seen at mount is the window's own start page, not a request.
+  const seenNav = useRef(`${args?.url ?? ""}|${args?.nav ?? ""}`);
+  useEffect(() => {
+    const key = `${args?.url ?? ""}|${args?.nav ?? ""}`;
+    if (key === seenNav.current) return;
+    seenNav.current = key;
+    if (typeof args?.url === "string" && /^https?:\/\//i.test(args.url)) addTab(args.url);
+  }, [args?.url, args?.nav, addTab]);
+
   useEffect(() => {
     if (!pending) return;
     if (!tabsState.tabs.some((t) => t.id === pending.tabId)) return;

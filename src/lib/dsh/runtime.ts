@@ -378,13 +378,12 @@ class DshRuntime {
         run: async (a) => runInWorker(str(a.code)) },
       // "write", not "read": the model picks the URL, so a fetch can carry
       // data out (…?d=<file contents>) after a prompt-injected page says so.
-      { name: "web_fetch", risk: "write", description: "Fetch a public web page as plain text.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
-        run: async (a) => {
-          const r = await fetch(`/api/proxy?mode=text&url=${encodeURIComponent(str(a.url))}`);
-          const j = (await r.json()) as { text?: string; title?: string; error?: string; status?: number };
-          if (j.error) return { content: j.error, isError: true };
-          return `${j.title ?? ""} (HTTP ${j.status})\n${(j.text ?? "").slice(0, 12_000)}`;
-        } },
+      { name: "web_fetch", risk: "write", description: "Read a web page as text: title, summary, headings, text and links. A YouTube video returns its description and transcript.", parameters: { type: "object", properties: { url: { type: "string" }, maxChars: { type: "number" } }, required: ["url"] },
+        run: async (a) => (await import("@/kernel/webtools")).webRead(str(a.url), { maxChars: Number(a.maxChars) || undefined }) },
+      { name: "web_search", risk: "write", description: "Search the web: titles, links and snippets. site: \"youtube\" searches videos.", parameters: { type: "object", properties: { query: { type: "string" }, site: { type: "string" } }, required: ["query"] },
+        run: async (a) => (await import("@/kernel/webtools")).webSearch(str(a.query), str(a.site) || undefined) },
+      { name: "web_open", risk: "read", description: "Show a web page to the user in the Browser app.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
+        run: async (a) => (await import("@/kernel/webtools")).webOpen(str(a.url)) },
       { name: "read_os", risk: "read", description: "Summary of the desktop: open windows, apps, files.", parameters: { type: "object", properties: {} }, run: os("read_os") },
       { name: "list_apps", risk: "read", description: "Every app id you can open.", parameters: { type: "object", properties: {} }, run: os("list_apps") },
       { name: "timeline", risk: "read", description: "What happened on this device, by time: 'yesterday', '3 days ago', 'since monday', 'in march', optionally with search words. Dated entries, each with its source.", parameters: { type: "object", properties: { query: { type: "string" } } }, run: os("timeline") },
