@@ -15,6 +15,8 @@ import { cn } from "@/lib/cn";
 import { mediaEmbedFor } from "@/lib/media-embed";
 import { parseYoutubeUrl, youtubeUrlFor } from "@/lib/youtube";
 import { YouTubeView } from "./browser/YouTubeView";
+import { ProblemPanel } from "./browser/ProblemPanel";
+import { assessPage, chooseFallback, problemFor, readShimReport, BLANK_AFTER_MS, SILENT_AFTER_MS, type Problem, type ShimReport } from "@/lib/page-health";
 import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
@@ -169,6 +171,29 @@ export default function Browser({ args }: AppProps) {
   const [autoNotes, setAutoNotes] = useState<Record<string, string>>({});
   /** Bumped by Reload on a YouTube tab, so it refetches (Back and Forward reuse what was fetched). */
   const [ytNonce, setYtNonce] = useState<Record<string, number>>({});
+
+  // Blank, blocked and bot-checked pages. The web-mode shim reports what the page shows; a verdict is
+  // reached when a report arrives and again when the grace period ends (a blank page reports once).
+  /** tab -> when its current page started loading. */
+  const navAt = useRef(new Map<string, number>());
+  /** tab -> the page's latest report from the shim. */
+  const lastReport = useRef(new Map<string, ShimReport>());
+  /** "tab|url" pairs auto mode already tried to get out of, so it tries once per page. */
+  const autoTried = useRef(new Set<string>());
+  const timers = useRef(new Set<number>());
+  const tabsRef = useRef(tabsState);
+  useEffect(() => { tabsRef.current = tabsState; }, [tabsState]);
+  const [problems, setProblems] = useState<Record<string, { url: string; problem: Problem } | undefined>>({});
+  /** tab -> the address whose panel the person hid. */
+  const [dismissed, setDismissed] = useState<Record<string, string>>({});
+  const assessRef = useRef<(tabId: string) => void>(() => {});
+  const armChecks = useCallback((tabId: string) => {
+    for (const ms of [BLANK_AFTER_MS + 400, SILENT_AFTER_MS + 400]) timers.current.add(window.setTimeout(() => assessRef.current(tabId), ms));
+  }, []);
+  useEffect(() => {
+    const all = timers.current;
+    return () => { for (const id of all) window.clearTimeout(id); };
+  }, []);
   const [readers, setReaders] = useState<Record<string, ReaderPage>>({});
   /** Computer mode: each tab's page as fetched by the person's computer. */
   const [computerPages, setComputerPages] = useState<Record<string, { doc: string; url: string }>>({});
@@ -294,8 +319,13 @@ export default function Browser({ args }: AppProps) {
     if (v === "reader") await loadReader(tabId, target);
     if (v === "cloud") await cloudGo(target);
     if (v === "computer") await loadComputer(tabId, target);
+    // A new page is loading: forget the last verdict and start the clock the page-health checks run against.
+    autoTried.current.delete(`${tabId}|${target}`);
+    lastReport.current.delete(tabId);
+    setProblems((p) => (p[tabId] ? { ...p, [tabId]: undefined } : p));
+    if (v === "web") { navAt.current.set(tabId, Date.now()); armChecks(tabId); }
     setReloads((n) => ({ ...n, [tabId]: (n[tabId] ?? 0) + 1 }));
-  }, [loadReader, cloudGo, loadComputer]);
+  }, [loadReader, cloudGo, loadComputer, armChecks]);
 
   const go = useCallback(async (tabId: string, raw: string, forceMode?: Mode) => {
     const target = normalizeAddress(raw, template);
@@ -312,13 +342,15 @@ export default function Browser({ args }: AppProps) {
     bus.emit("activity", { source: "search", text: dest });
 
     let v: View;
-    const remembered = startView(useBrowserData.getState().hostModes, target, chosen);
+    const mem = startView(useBrowserData.getState().hostModes, target, chosen);
+    // A remembered "computer" is no use while the computer is not connected: probe instead.
+    const remembered = mem === "computer" && !useBridge.getState().token ? null : mem;
     if (yt) {
       v = "youtube";
       setAutoNotes((n) => ({ ...n, [tabId]: "auto: youtube (native view with the official player)" }));
     } else if (remembered) {
       v = remembered;
-      setAutoNotes((n) => ({ ...n, [tabId]: chosen === "auto" ? `auto: ${v} (remembered: ${hostOf(target)} refused framing before)` : "" }));
+      setAutoNotes((n) => ({ ...n, [tabId]: chosen === "auto" ? `auto: ${v} (remembered: ${hostOf(target)} worked best that way before)` : "" }));
     } else {
       setBusy("Checking whether the site allows framing…");
       try {
@@ -360,6 +392,56 @@ export default function Browser({ args }: AppProps) {
     updateTab(tab.id, (t) => ({ ...t, mode: m }));
     if (current && m !== "auto" && m !== current.view) void go(tab.id, current.url, m);
   }, [current, go, tab.id, updateTab]);
+
+  /** Move the tab's current page to a free way of showing it, and remember that for the site. */
+  const fallTo = useCallback((tabId: string, url: string, v: "reader" | "computer", note: string) => {
+    useBrowserData.getState().remember(url, v);
+    setAutoNotes((n) => ({ ...n, [tabId]: note }));
+    updateTab(tabId, (t) => {
+      const e = currentEntry(t);
+      if (!e || e.url !== url) return t;
+      const entries = t.entries.slice();
+      entries[t.index] = { ...e, view: v, confirmed: true };
+      return { ...t, entries };
+    });
+    void show(tabId, url, v);
+  }, [updateTab, show]);
+
+  // The verdict on a proxied page. Called from the shim's reports and from the grace-period timers, through
+  // a ref so each call sees the latest state. In auto mode a failing page gets one free way out of it
+  // (the person's computer when connected, else readable text); paid cloud is only ever offered.
+  useEffect(() => {
+    assessRef.current = (tabId: string) => {
+      const t = tabsRef.current.tabs.find((x) => x.id === tabId);
+      const e = t ? currentEntry(t) : null;
+      const at = navAt.current.get(tabId);
+      if (!t || !e || e.view !== "web" || at === undefined) return;
+      const r = lastReport.current.get(tabId);
+      const a = assessPage({ title: r?.title ?? "", measure: r?.measure ?? null, status: r?.status ?? 0, ageMs: Date.now() - at, reported: !!r });
+      setProblems((p) => {
+        const cur = p[tabId];
+        if (a.state !== "problem") return cur ? { ...p, [tabId]: undefined } : p;
+        return cur && cur.url === e.url && cur.problem.kind === a.problem.kind ? p : { ...p, [tabId]: { url: e.url, problem: a.problem } };
+      });
+      if (a.state !== "problem" || t.mode !== "auto") return;
+      const key = `${tabId}|${e.url}`;
+      if (autoTried.current.has(key)) return;
+      autoTried.current.add(key);
+      const url = e.url;
+      void (async () => {
+        let text: string | null = null;
+        let title = "";
+        if (!bridgeOnline) { try { const pg = await fetchReader(url); text = pg.text; title = pg.title; } catch { text = null; } }
+        const now = tabsRef.current.tabs.find((x) => x.id === tabId);
+        const cur = now ? currentEntry(now) : null;
+        if (!cur || cur.url !== url || cur.view !== "web") return; // the person went elsewhere meanwhile
+        const pick = chooseFallback({ bridgeOnline, readerText: text, readerTitle: title });
+        const host = hostOf(url);
+        if (pick === "computer") fallTo(tabId, url, "computer", `auto: computer (the page stayed ${a.problem.kind === "bot-check" ? "bot-checked" : "blank"} in the proxy, so your computer fetches ${host}; remembered)`);
+        else if (pick === "reader") fallTo(tabId, url, "reader", `auto: reader (the page stayed ${a.problem.kind === "bot-check" ? "bot-checked" : "blank"} in the proxy, but its text reads fine; remembered for ${host})`);
+      })();
+    };
+  });
 
   const addTab = useCallback((url?: string, focus = true) => {
     if (tabsState.tabs.length >= MAX_TABS) { setError(`At most ${MAX_TABS} tabs per window.`); return; }
@@ -446,17 +528,22 @@ export default function Browser({ args }: AppProps) {
       let tabId: string | null = null;
       for (const [id, el] of frames.current) if (el.contentWindow && ev.source === el.contentWindow) { tabId = id; break; }
       if (!tabId) return;
-      const d = ev.data as { type?: string; url?: string; title?: string } | null;
-      if (!d || d.type !== "aios-web" || typeof d.url !== "string" || !/^https?:\/\//i.test(d.url)) return;
-      const reported = d.url.slice(0, 4000);
-      const title = typeof d.title === "string" ? d.title.slice(0, 300) : "";
+      const rep = readShimReport(ev.data);
+      if (!rep) return;
+      const reported = rep.url;
+      const title = rep.title;
       const owner = tabId;
+      // A report for another address is a new document (a clicked link): its grace period starts over.
+      const prev = lastReport.current.get(owner);
+      lastReport.current.set(owner, rep);
+      if (prev && prev.url !== rep.url) { navAt.current.set(owner, Date.now()); armChecks(owner); }
       setTabs((s) => ({ ...s, tabs: s.tabs.map((t) => (t.id === owner ? applyShimReport(t, reported, title) : t)) }));
       if (title) useBrowserData.getState().retitle(reported, title);
+      assessRef.current(owner);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [armChecks]);
 
   // Computer mode: a link clicked in the page asks for the next page by message, and it
   // is fetched through the computer too. Attributed by source window, as above.
@@ -659,7 +746,7 @@ export default function Browser({ args }: AppProps) {
         </div>
       </div>
 
-      {(autoNote || view === "web" || cloud || (media && view !== "youtube" && current?.url !== media.url)) && (
+      {(autoNote || view === "web" || view === "frame" || view === "computer" || cloud || (media && view !== "youtube" && current?.url !== media.url)) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-2.5 py-1 text-[10.5px] text-[var(--muted)]">
           {autoNote && <span className="os-chip !text-[10px]">{autoNote}</span>}
           {media && view !== "youtube" && current && current.url !== media.url && (
@@ -669,6 +756,12 @@ export default function Browser({ args }: AppProps) {
                 <Icon name="speaker" size={10} className="mr-1" />Play with sound here
               </button>
             </span>
+          )}
+          {(view === "frame" || view === "computer") && current && (
+            <button className="os-btn !min-h-8 !px-2 !py-0 !text-[10.5px]" data-page-not-showing
+              onClick={() => { setDismissed((d) => { const { [tab.id]: _g, ...rest } = d; void _g; return rest; }); setProblems((p) => ({ ...p, [tab.id]: { url: current.url, problem: problemFor("blank", "A page in a frame cannot be measured from here. If it shows nothing, or a check for robots, these are the other ways to open it.") } })); }}>
+              Page not showing?
+            </button>
           )}
           {view === "web" && (
             <span className="flex flex-wrap items-center gap-1">
@@ -816,6 +909,25 @@ export default function Browser({ args }: AppProps) {
             />
           );
         })}
+
+        {(() => {
+          const pr = problems[tab.id];
+          if (!pr || !current || pr.url !== current.url || dismissed[tab.id] === pr.url) return null;
+          return (
+            <ProblemPanel
+              problem={pr.problem}
+              url={current.url}
+              bridgeOnline={bridgeOnline}
+              hasCloudKey={!!cloudKey}
+              onChoose={(v) => {
+                if (v === "cloud") { switchView("cloud"); return; }
+                fallTo(tab.id, current.url, v, `${v}: chosen from the page-problem panel (remembered for ${hostOf(current.url)})`);
+              }}
+              onRetry={() => reload()}
+              onDismiss={() => setDismissed((d) => ({ ...d, [tab.id]: pr.url }))}
+            />
+          );
+        })()}
 
         {tabsState.tabs.map((t) => {
           const e = currentEntry(t);
