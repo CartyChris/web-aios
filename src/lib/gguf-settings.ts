@@ -441,7 +441,7 @@ export function estimateMemory(info: GgufInfo | undefined, sizeBytes: number, lo
   const total = weights + c.bytes + OVERHEAD_BYTES;
   const b = memoryBudget(device);
   const level = total <= b.bytes * OK_SHARE ? "ok" : total <= b.bytes ? "tight" : "over";
-  const parts = `model file ${gb(weights)}, context cache ${gb(c.bytes)} for ${nCtx} tokens${c.exact ? "" : " (a rough guess: this file's header does not say how big its cache is)"}, working space ${gb(OVERHEAD_BYTES)} (assumed)`;
+  const parts = `model file ${gb(weights)}, context cache ${gb(c.bytes)} for ${nCtx} tokens${c.exact ? "" : " (a rough guess: the stored details for this file do not include its cache size)"}, working space ${gb(OVERHEAD_BYTES)} (assumed)`;
   const basis = b.basis === "reported"
     ? `${Math.round((device.phone ? BUDGET_SHARE.phone : BUDGET_SHARE.computer) * 100)}% of the ${device.memoryGb} GB this browser reports`
     : `this browser does not report its memory, so ${device.phone ? "a phone" : "a computer"} is assumed`;

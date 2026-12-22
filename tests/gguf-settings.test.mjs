@@ -325,7 +325,8 @@ test("the estimate adds the file, the cache and an assumed working space, and wa
   assert.equal(over.level, "over");
   assert.match(over.text, /more than the 1\.60 GB this device can safely spare \(40% of the 4 GB this browser reports\)/);
   assert.match(over.text, /You can still try\./);
-  assert.match(estimateMemory(undefined, 1e9, load, computer).text, /a rough guess/);
+  assert.match(estimateMemory(undefined, 1e9, load, computer).text, /context cache 0\.06 GB for 2048 tokens \(a rough guess: the stored details for this file do not include its cache size\)/);
+  assert.equal(estimateMemory(qwen, 5e8, load, computer).text.includes("rough guess"), false, "an exact figure is never called a guess");
   // A smaller cache precision lowers the estimate by exactly the cache saving.
   const q = estimateMemory(qwen, 5e8, { n_ctx: 2048, cache_type_k: "q4_0", cache_type_v: "q4_0" }, phone);
   assert.equal(ok.total - q.total, 25165824 - 7077888);
