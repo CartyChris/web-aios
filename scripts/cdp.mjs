@@ -2,10 +2,13 @@
 //
 //   node scripts/cdp.mjs <script.js | -e "expr"> [--url=http://localhost:3190/] [--w=1280 --h=800]
 //        [--mobile] [--shot=out.png] [--timeout=100] [--settle=2000] [--profile=dir]
-//        [--phone | --cpu=4 --net=1638,150]
+//        [--phone | --cpu=4 --net=1638,150] [--idle=5]
 //
 // --phone is the profile the speed numbers in docs use: 375x812 touch, CPU 4x slower, 1.6 Mbit/s,
 // 150 ms round trip. --cpu=N slows the page N times; --net=kbit,ms limits the link (down; up is 40%).
+// --idle=S leaves the page alone for S seconds after it settles, then prints one line, IDLE {...}: the
+// milliseconds of main-thread work per second the browser itself counted (task, script, layout, style).
+// A page nobody touches should be near 0; one that redraws an animation every frame is not.
 //
 // The script runs in the page (top-level await works). Lines of the form
 //   //#key Enter   //#type text   //#click x y   //#drag x1 y1 x2 y2 [hold]   //#release x y
@@ -75,6 +78,14 @@ try {
   const ready = new Promise((r) => { loaded = r; });
   await send("Page.navigate", { url: opt("url", "http://localhost:3190/") });
   await ready; await pause(+opt("settle", 2000));
+  if (+opt("idle", 0) > 0) {
+    await send("Performance.enable");
+    const counters = async () => Object.fromEntries((await send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
+    const secs = +opt("idle", 0), a = await counters(), t0 = Date.now();
+    await pause(secs * 1000);
+    const b = await counters(), per = (k) => Math.round(((b[k] - a[k]) / ((Date.now() - t0) / 1000)) * 1000);
+    console.log("IDLE", JSON.stringify({ seconds: secs, taskMsPerSec: per("TaskDuration"), scriptMsPerSec: per("ScriptDuration"), layoutMsPerSec: per("LayoutDuration"), styleMsPerSec: per("RecalcStyleDuration") }));
+  }
 
   const KEYS = { Enter: [13, "\r"], Escape: [27], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Space: [32, " "], Tab: [9], Backspace: [8] };
   const input = {
