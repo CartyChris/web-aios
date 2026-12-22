@@ -82,3 +82,39 @@ test("context window is small on a phone and never above what the model was trai
   assert.equal(contextFor(1024, true), 1024);
   assert.ok(GGUF_HEAD_BYTES >= 1 << 20);
 });
+
+const llama = (extra) => build([["general.architecture", 8, "llama"], ...extra]);
+
+test("reads the numbers that size the attention cache", () => {
+  const r = readGgufHeader(llama([
+    ["llama.block_count", 4, 16], ["llama.embedding_length", 4, 2048], ["llama.attention.head_count", 4, 32],
+    ["llama.attention.head_count_kv", 4, 8], ["llama.attention.key_length", 4, 64], ["llama.attention.value_length", 4, 64], ["llama.context_length", 4, 131072],
+  ]));
+  assert.deepEqual(r.info, { version: 3, tensors: 7, kvCount: 8, architecture: "llama", contextLength: 131072, blockCount: 16, embeddingLength: 2048, headCount: 32, headCountKv: 8, keyLength: 64, valueLength: 64 });
+});
+
+test("cache heads given per layer are read as a list", () => {
+  const r = readGgufHeader(llama([["llama.attention.head_count_kv", 9, { inner: 4, items: [2, 2, 0, 2] }], ["llama.block_count", 4, 4]]));
+  assert.deepEqual(r.info.headCountKv, [2, 2, 0, 2]);
+  assert.equal(r.info.blockCount, 4, "a key after the list is still read");
+});
+
+test("a list that is too long or not numbers is skipped and later keys are still read", () => {
+  const long = readGgufHeader(llama([["llama.attention.head_count_kv", 9, { inner: 4, items: new Array(1100).fill(1) }], ["llama.block_count", 4, 9]]));
+  assert.equal(long.info.headCountKv, undefined);
+  assert.equal(long.info.blockCount, 9);
+  const words = readGgufHeader(llama([["llama.attention.head_count_kv", 9, { inner: 8, items: ["a", "b"] }], ["llama.block_count", 4, 9]]));
+  assert.equal(words.info.headCountKv, undefined);
+  assert.equal(words.info.blockCount, 9);
+});
+
+test("zeros, another architecture's keys and a cut-short header add nothing wrong", () => {
+  const r = readGgufHeader(llama([["llama.block_count", 4, 0], ["qwen2.block_count", 4, 24], ["llama.attention.head_count", 4, 0]]));
+  assert.equal("blockCount" in r.info, false);
+  assert.equal("headCount" in r.info, false);
+  const full = llama([["llama.block_count", 4, 16], ["llama.embedding_length", 4, 2048]]);
+  const cut = readGgufHeader(full.slice(0, full.length - 6));
+  assert.equal(cut.ok, true);
+  assert.equal(cut.info.blockCount, 16);
+  assert.equal("embeddingLength" in cut.info, false);
+});

@@ -341,6 +341,13 @@ export function engineArgs(
   return { load, chat, notes };
 }
 
+/** The allowed range of a number field in plain words, shown under the control. Empty for a list. */
+export function rangeText(f: FieldInfo): string {
+  if (f.kind === "choice" || f.min === undefined || f.max === undefined) return "";
+  const step = f.multiple && f.multiple > 1 ? `, in steps of ${f.multiple}` : f.kind === "float" && f.step ? `, in steps of ${f.step}` : "";
+  return `Range ${f.min} to ${f.max}${step}.`;
+}
+
 /** The load arguments in plain words, for "waiting for a reload": what differs between the model
  *  that is loaded and what the settings now ask for. Empty when nothing differs. */
 const LOAD_LABELS: Record<string, string> = {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   FIELDS, DEFAULT_SETTINGS, KV_TYPES, MAX_MODELS, GIB, OVERHEAD_BYTES, BUDGET_CAP,
-  toNumber, clampSetting, normaliseSettings, isDefaultSettings, engineArgs, diffLoadArgs, loadFailureHint,
+  toNumber, rangeText, clampSetting, normaliseSettings, isDefaultSettings, engineArgs, diffLoadArgs, loadFailureHint,
   cacheBytes, memoryBudget, estimateMemory, safePreset, contextChoices, migrateStored, modelKey, keyIsForName,
 } from "../.test-build/gguf-settings.js";
 import { contextFor } from "../.test-build/gguf.js";
@@ -358,4 +358,15 @@ test("the context list offers the usual sizes up to what the model was trained f
   assert.deepEqual(contextChoices(4096, 3072), [512, 1024, 2048, 3072, 4096]);
   assert.deepEqual(contextChoices(300, null), [256]);
   assert.deepEqual(contextChoices(NaN, undefined), [512, 1024, 2048, 4096, 8192, 16384, 32768]);
+});
+
+test("the range line under a number is the real range", () => {
+  const text = (k) => rangeText(FIELDS.find((f) => f.key === k));
+  assert.equal(text("temperature"), "Range 0 to 2, in steps of 0.05.");
+  assert.equal(text("contextLength"), "Range 256 to 32768, in steps of 256.");
+  assert.equal(text("topK"), "Range 0 to 1000.");
+  assert.equal(text("batchSize"), "Range 32 to 4096, in steps of 32.");
+  assert.equal(text("repeatPenalty"), "Range 1 to 2, in steps of 0.01.");
+  assert.equal(text("flashAttention"), "");
+  for (const f of FIELDS.filter((x) => x.kind !== "choice")) assert.ok(text(f.key).includes(`${f.min} to ${f.max}`), f.key);
 });
