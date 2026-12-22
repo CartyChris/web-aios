@@ -7,6 +7,7 @@ import { useSettings } from "@/kernel/settings";
 import { bus } from "@/kernel/bus";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
 import { cn } from "@/lib/cn";
+import { isGridKey, moveGridIndex, rankApps } from "@/lib/shellnav";
 import { Icon } from "@/shell/icons";
 
 /** Mounted only while open (see Desktop), so its state is fresh on every
@@ -26,12 +27,28 @@ export function Launcher({ onClose }: { onClose: () => void }) {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const results = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return APPS.filter((a) => cat === "all" || a.category === cat).filter(
-      (a) => !needle || a.name.toLowerCase().includes(needle) || a.description.toLowerCase().includes(needle) || a.id.includes(needle),
-    );
-  }, [q, cat]);
+  // Best match first (name prefix, then word prefix, then contains), so the
+  // Enter below opens what the person meant rather than the first in the list.
+  const results = useMemo(
+    () => rankApps(APPS.filter((a) => cat === "all" || a.category === cat), q),
+    [q, cat],
+  );
+
+  /** Arrow keys move focus over the grid; the number of columns is whatever
+   *  the browser laid out, read from the cards that share the first row. */
+  const onGridKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if (!isGridKey(e.key)) return;
+    const cards = Array.from(gridRef.current?.querySelectorAll<HTMLElement>("button[data-app-id]") ?? []);
+    const at = cards.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    e.preventDefault();
+    const wrap = cards.findIndex((c) => c.offsetTop !== cards[0].offsetTop);
+    const next = moveGridIndex(at, e.key, wrap === -1 ? cards.length : wrap, cards.length);
+    if (next < 0) { inputRef.current?.focus(); return; }
+    cards[next].focus();
+    cards[next].scrollIntoView({ block: "nearest" });
+  };
 
   /** Drop it in the first free grid slot rather than on top of something. */
   const pin = useCallback((id: string, name: string) => {
@@ -84,8 +101,11 @@ export function Launcher({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-[9600] flex flex-col items-center px-4 backdrop-blur-xl"
-      style={{ background: "color-mix(in srgb, var(--bg) 72%, transparent)", paddingTop: "calc(64px + var(--sa-t))", paddingBottom: "var(--sa-b)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Launcher"
+      className="os-scrim fixed inset-0 z-[9600] flex flex-col items-center px-4"
+      style={{ paddingTop: "calc(64px + var(--sa-t))", paddingBottom: "var(--sa-b)" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <input
@@ -95,6 +115,10 @@ export function Launcher({ onClose }: { onClose: () => void }) {
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
           if (e.key === "Enter" && results[0]) launch(results[0].id);
+          if (e.key === "ArrowDown") {
+            const first = gridRef.current?.querySelector<HTMLElement>("button[data-app-id]");
+            if (first) { e.preventDefault(); first.focus(); }
+          }
         }}
         placeholder="Search apps…"
         className="os-input mb-3 max-w-lg text-center text-base"
@@ -106,22 +130,23 @@ export function Launcher({ onClose }: { onClose: () => void }) {
           <button
             key={c}
             onClick={() => setCat(c)}
-            className={cn("os-btn !py-1 text-[11px]", cat === c && "!border-[var(--accent)] !bg-[var(--accent)]/15")}
+            className={cn("os-btn min-h-8 !py-1 text-[11px]", cat === c && "!border-[var(--accent)] !bg-[var(--accent)]/15")}
+            aria-pressed={cat === c}
           >
             {c === "all" ? "All" : CATEGORY_LABELS[c] ?? c}
           </button>
         ))}
       </div>
 
-      <div ref={gridRef} className="grid w-full max-w-5xl gap-3 overflow-y-auto pb-16" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
+      <div ref={gridRef} onKeyDown={onGridKey} className="grid w-full max-w-5xl gap-3 overflow-y-auto pb-16" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
         {results.map((app, i) => (
           <button
             key={app.id}
             data-app-id={app.id}
             onClick={() => launch(app.id)}
             title={`${app.description}\n\nRight-click for more`}
-            className="os-card group relative flex flex-col items-center gap-2 text-center transition hover:-translate-y-1"
-            style={{ animation: "os-fade-up 160ms ease both", animationDelay: `${Math.min(i * 5, 90)}ms` }}
+            className="os-card group relative flex flex-col items-center gap-2 text-center transition-transform hover:-translate-y-1"
+            style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out) both", animationDelay: `${Math.min(i * 5, 90)}ms` }}
           >
             <span
               role="button"
@@ -129,7 +154,7 @@ export function Launcher({ onClose }: { onClose: () => void }) {
               aria-label={`Pin ${app.name} to the desktop`}
               title={`Pin ${app.name} to the desktop`}
               onClick={(e) => { e.stopPropagation(); pin(app.id, app.name); }}
-              className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full border border-[var(--border)] bg-[var(--panel-solid)] opacity-0 transition group-hover:opacity-100 hover:!border-[var(--accent)]"
+              className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full border border-[var(--border)] bg-[var(--panel-solid)] opacity-0 transition-opacity group-hover:opacity-100 hover:!border-[var(--accent)] pointer-coarse:hidden"
             >
               <Icon name="pin" size={11} />
             </span>
@@ -140,10 +165,17 @@ export function Launcher({ onClose }: { onClose: () => void }) {
               <Icon name={app.icon} size={26} />
             </div>
             <div className="text-[13px] font-medium">{app.name}</div>
-            <div className="line-clamp-2 text-[10.5px] leading-snug text-[var(--muted)]">{app.description}</div>
+            <div className="line-clamp-2 text-[11px] leading-snug text-[var(--muted)] [overflow-wrap:anywhere]">{app.description}</div>
           </button>
         ))}
-        {results.length === 0 && <div className="col-span-full py-10 text-center text-[var(--muted)]">No apps match “{q}”.</div>}
+        {results.length === 0 && (
+          <div className="os-empty col-span-full" role="status">
+            <Icon name="search" size={22} />
+            <div className="os-empty-title">No apps match “{q}”</div>
+            <div>Try fewer letters or another category. The command palette also finds settings and files.</div>
+            <button className="os-btn min-h-8 !py-1 text-[11px]" onClick={() => { setQ(""); setCat("all"); inputRef.current?.focus(); }}>Show all apps</button>
+          </div>
+        )}
       </div>
     </div>
   );

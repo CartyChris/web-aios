@@ -136,7 +136,7 @@ export default function Settings({ args }: AppProps) {
           ) : found.slice(0, 8).map((e) => (
             <button key={e.tab + e.label} role="option" aria-selected={false} className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] hover:bg-white/6" onClick={() => { setTab(e.tab); setFind(""); }}>
               <span className="min-w-0 flex-1 truncate">{e.label}</span>
-              <span className="shrink-0 text-[10.5px] text-[var(--muted)]">{e.tabLabel}</span>
+              <span className="shrink-0 text-[11px] text-[var(--muted)]">{e.tabLabel}</span>
             </button>
           ))}
         </div>
@@ -187,10 +187,10 @@ export default function Settings({ args }: AppProps) {
                         {active ? "● Active" : "Use"}
                       </button>
                       <span className="font-medium text-[13px]">{p.name}</span>
-                      {p.local && <span className="os-chip !text-[10px]">local · no key needed</span>}
-                      {hasKey && <span className="os-chip !text-[10px]" style={{ borderColor: "var(--ok)" }}>key set</span>}
+                      {p.local && <span className="os-chip !text-[11px]">local · no key needed</span>}
+                      {hasKey && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--ok)" }}>key set</span>}
                       <div className="flex-1" />
-                      {p.docs && <a href={p.docs} target="_blank" rel="noopener noreferrer" className="text-[11px] text-[var(--accent)] underline">get a key ↗</a>}
+                      {p.docs && <a href={p.docs} target="_blank" rel="noopener noreferrer" className="os-tap min-h-8 text-[11px] text-[var(--accent)] underline">get a key ↗</a>}
                     </div>
 
                     {!p.local && (
@@ -224,10 +224,10 @@ export default function Settings({ args }: AppProps) {
 
                     {/* The model list: refresh asks the provider (with the key
                         and base URL above) and every picker uses the result. */}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--muted)]">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]">
                       <ModelRefreshButton providerId={p.id} />
                       <span className="tabular-nums">{modelsFor(p.id, catalogLists).length} models</span>
-                      <span className="opacity-50">·</span>
+                      <span className="opacity-50" aria-hidden="true">·</span>
                       <ModelRefreshStatus providerId={p.id} className="min-w-0" />
                     </div>
                   </div>
@@ -244,7 +244,7 @@ export default function Settings({ args }: AppProps) {
                 <input value={s.ai.model} onChange={(e) => s.setAI("model", e.target.value)} list="settings-models" className="os-input flex-1" />
                 {provider && <ModelRefreshButton providerId={provider.id} />}
               </div>
-              {provider && <ModelRefreshStatus providerId={provider.id} className="mt-1 block text-[10.5px] text-[var(--muted)]" />}
+              {provider && <ModelRefreshStatus providerId={provider.id} className="mt-1 block text-[11px] text-[var(--muted)]" />}
               <datalist id="settings-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
             </Field>
             <OnDeviceSetup />
@@ -266,8 +266,8 @@ export default function Settings({ args }: AppProps) {
                 <div className="h-full rounded-full" style={{ width: `${Math.min(100, (s.ai.spentUsd / Math.max(0.0001, s.ai.budgetUsd)) * 100)}%`, background: "var(--accent)" }} />
               </div>
               <div className="flex items-center gap-2">
-                <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => s.setAI("spentUsd", 0)}>Reset counter</button>
-                <span className="text-[10.5px] text-[var(--muted)]">
+                <button className="os-btn !py-0.5 text-[11px]" onClick={() => s.setAI("spentUsd", 0)}>Reset counter</button>
+                <span className="text-[11px] text-[var(--muted)]">
                   Estimated from token counts and a published price table — not a bill. Check your provider for actual usage.
                 </span>
               </div>
@@ -289,7 +289,7 @@ export default function Settings({ args }: AppProps) {
               {Object.entries(s.keybinds).map(([action, binding]) => (
                 <div key={action} className="flex items-center gap-2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] px-2 py-1.5">
                   <span className="flex-1 text-[12px]">{action.replace(/\./g, " › ")}</span>
-                  {conflicted.has(action) && <span className="os-chip !text-[10px]" style={{ borderColor: "var(--danger)", color: "var(--danger)" }} title="Another action uses the same keys, so only one of them can run">conflict</span>}
+                  {conflicted.has(action) && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--danger)", color: "var(--danger)" }} title="Another action uses the same keys, so only one of them can run">conflict</span>}
                   <button
                     onClick={() => setCapturing(action)}
                     className={cn("os-btn !py-0.5 font-[family-name:var(--font-mono)] text-[11px]", capturing === action && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
@@ -297,7 +297,7 @@ export default function Settings({ args }: AppProps) {
                     {capturing === action ? "press keys…" : binding}
                   </button>
                   {binding !== DEFAULT_KEYBINDS[action] && (
-                    <button className="text-[10px] opacity-60 hover:opacity-100" title="Reset" onClick={() => s.set("keybinds", { ...s.keybinds, [action]: DEFAULT_KEYBINDS[action] })}><Icon name="backup" size={11} /></button>
+                    <button className="text-[11px] opacity-60 hover:opacity-100" title="Reset" onClick={() => s.set("keybinds", { ...s.keybinds, [action]: DEFAULT_KEYBINDS[action] })}><Icon name="backup" size={11} /></button>
                   )}
                 </div>
               ))}
@@ -371,7 +371,7 @@ export default function Settings({ args }: AppProps) {
                     <Icon name={a.icon} size={12} style={{ color: a.accent ?? "var(--accent)" }} />
                     <span className="w-32 shrink-0 truncate">{a.name}</span>
                     <span className="flex flex-wrap gap-1">
-                      {a.permissions!.map((p) => <span key={p} className="os-chip !px-1.5 !py-0 !text-[9.5px]">{p}</span>)}
+                      {a.permissions!.map((p) => <span key={p} className="os-chip !px-1.5 !py-0 !text-[11px]">{p}</span>)}
                     </span>
                   </div>
                 ))}

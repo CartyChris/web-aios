@@ -84,7 +84,7 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
           : dockPosition === "left" ? "translateX(calc(-100% + 6px))"
           : "translateX(calc(100% - 6px))"
           : "none",
-        transition: motion ? "transform 240ms cubic-bezier(.2,.9,.3,1)" : "none",
+        transition: motion ? "transform var(--os-dur-3) var(--os-ease-out)" : "none",
       }}
     >
       <div
@@ -210,11 +210,11 @@ function DockButton({ label, icon, accent, running, active, elsewhere, showLabel
           : "color-mix(in srgb, var(--panel-solid) 60%, transparent)",
         border: `1px solid ${active ? (accent ?? "var(--accent)") : "var(--border)"}`,
         // Short enough to feel attached to the hand, long enough to ease in and out.
-        transitionDuration: "70ms",
+        transitionDuration: "var(--os-dur-1)",
       }}
     >
       <Icon name={icon} size="calc(var(--dock-size) * 0.46)" />
-      {showLabel && <span className="mt-0.5 max-w-full truncate px-1 text-[9px] text-[var(--muted)]">{label}</span>}
+      {showLabel && <span className="mt-0.5 max-w-full truncate px-1 text-[11px] text-[var(--muted)]">{label}</span>}
       {running && (
         <span
           className="absolute rounded-full"
@@ -238,7 +238,7 @@ function DockButton({ label, icon, accent, running, active, elsewhere, showLabel
       {!showLabel && (
         <span
           className={cn(
-            "pointer-events-none absolute whitespace-nowrap rounded-md bg-[var(--panel-solid)] px-2 py-1 text-[11px] opacity-0 shadow-lg transition group-hover:opacity-100",
+            "pointer-events-none absolute whitespace-nowrap rounded-md bg-[var(--panel-solid)] px-2 py-1 text-[11px] opacity-0 shadow-lg transition-opacity group-hover:opacity-100",
             vertical ? "left-full ml-2" : "bottom-full mb-2",
           )}
           style={{ border: "1px solid var(--border)" }}

@@ -215,7 +215,6 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           chrome === "glass" && "glass",
           chrome === "solid" && "border border-[var(--border)] bg-[var(--panel-solid)]",
           chrome === "outline" && "border-2 border-[var(--accent)]/40 bg-[var(--bg)]",
-          focused ? "shadow-[0_24px_70px_-12px_rgba(0,0,0,0.75)]" : "shadow-[0_10px_30px_-14px_rgba(0,0,0,0.6)]",
         )}
         style={{
           left: win.x,
@@ -225,7 +224,8 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           zIndex: win.z,
           borderRadius: win.state === "maximized" ? 0 : "var(--radius)",
           opacity: focused ? 1 : `calc(0.55 + 0.45 * var(--window-opacity))`,
-          transition: "opacity 160ms ease, box-shadow 160ms ease",
+          boxShadow: focused ? "var(--os-elev-4)" : "var(--os-elev-2)",
+          transition: "opacity var(--os-dur-2) var(--os-ease-out)",
         }}
       >
         {/* Clipped here, not on the frame: the frame used to clip its own resize handles, so
@@ -239,7 +239,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           onPointerCancel={onTitlePointerUp}
           onDoubleClick={() => wm.toggleMaximize(win.id)}
           className={cn(
-            "no-select flex shrink-0 items-center gap-2 px-2.5",
+            "os-titlebar no-select flex shrink-0 items-center gap-2 px-2.5",
             "border-b border-[var(--border)]",
             "cursor-grab active:cursor-grabbing",
             minimal && "opacity-80 hover:opacity-100",
@@ -250,7 +250,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           }}
         >
           {mac && (
-            <div className="flex items-center gap-[7px] pr-1" data-no-drag>
+            <div className="flex items-center gap-0 pr-1" data-no-drag>
               <TrafficLight color="#ff5f57" title="Close" onClick={() => wm.close(win.id)} glyph="close" />
               <TrafficLight color="#febc2e" title="Minimize" onClick={() => wm.minimize(win.id)} glyph="minimize" />
               <TrafficLight color="#28c840" title="Maximize" onClick={() => wm.toggleMaximize(win.id)} glyph="maximize" />
@@ -258,7 +258,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           )}
           <Icon name={win.icon} size={14} className="opacity-90" />
           <span className="truncate text-[13px] font-medium">{win.title}</span>
-          {win.pinned && <span className="os-chip text-[10px]">pinned</span>}
+          {win.pinned && <span className="os-chip text-[11px]">pinned</span>}
           <div className="flex-1" />
           {!mac && (
             <div className="flex items-center" data-no-drag>
@@ -308,11 +308,12 @@ function TrafficLight({ color, title, onClick, glyph }: { color: string; title: 
       title={title}
       aria-label={title}
       onClick={onClick}
-      className="group grid h-[12px] w-[12px] place-items-center rounded-full"
-      style={{ background: color }}
+      className="os-dot group"
     >
-      <span className="leading-none text-black/60 opacity-0 transition group-hover:opacity-100">
-        <Icon name={glyph} size={8} strokeWidth={2.6} />
+      <span style={{ background: color }}>
+        <span className="leading-none text-black/60 opacity-0 transition-opacity group-hover:opacity-100">
+          <Icon name={glyph} size={8} strokeWidth={2.6} />
+        </span>
       </span>
     </button>
   );
@@ -324,10 +325,8 @@ function ChromeBtn({ children, onClick, title, danger }: { children: React.React
       title={title}
       aria-label={title}
       onClick={onClick}
-      className={cn(
-        "grid h-[26px] w-[34px] place-items-center rounded text-[11px] transition",
-        danger ? "hover:bg-[var(--danger)] hover:text-black" : "hover:bg-white/10",
-      )}
+      data-danger={danger || undefined}
+      className="os-win-btn text-[11px]"
     >
       {children}
     </button>

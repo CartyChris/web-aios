@@ -56,15 +56,15 @@ export function WallpaperThemeButton() {
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
         <button className="os-btn !py-1 text-[11px]" data-variant="primary" onClick={() => void derive()}>Theme from wallpaper</button>
         {(["auto", "dark", "light"] as const).map((k) => (
-          <button key={k} className={`os-chip !py-0 !text-[10px] ${prefer === k ? "!border-[var(--accent)] !text-[var(--accent)]" : ""}`}
+          <button key={k} className={`os-chip !py-0 !text-[11px] ${prefer === k ? "!border-[var(--accent)] !text-[var(--accent)]" : ""}`}
             onClick={() => { setPrefer(k); if (preview) void derive(k); }}>{k}</button>
         ))}
         {applied && <button className="os-btn !py-1 text-[11px]" onClick={revert}>Revert</button>}
       </div>
-      <p className="text-[10.5px] leading-snug text-[var(--muted)]">
+      <p className="text-[11px] leading-snug text-[var(--muted)]">
         Pulls a palette from the wallpaper and builds a full theme that still passes every contrast check. Picking a named theme later replaces it.
       </p>
-      {note && <p className="mt-1.5 text-[10.5px] text-[var(--danger)]">{note}</p>}
+      {note && <p className="mt-1.5 text-[11px] text-[var(--danger)]">{note}</p>}
       {preview && (
         <div className="mt-2 rounded p-2" style={{ background: preview.vars["--panel-solid"], color: preview.vars["--text"], border: `1px solid ${preview.vars["--border"]}` }}>
           <div className="mb-1.5 flex h-6 overflow-hidden rounded">
@@ -73,8 +73,8 @@ export function WallpaperThemeButton() {
           <p className="text-[11px]">Body text</p>
           <p className="mb-1.5 text-[11px]" style={{ color: preview.vars["--muted"] }}>Secondary text</p>
           <span className="inline-block rounded px-2 py-0.5 text-[11px] font-semibold" style={{ background: preview.vars["--accent"], color: preview.vars["--on-accent"] }}>Button</span>
-          {preview.notes.map((n) => <p key={n} className="mt-1 text-[10px]" style={{ color: preview.vars["--muted"] }}>{n}</p>)}
-          {gates && !gates.ok && <p className="mt-1 text-[10px] text-[var(--danger)]">{gates.failures.join("; ")}</p>}
+          {preview.notes.map((n) => <p key={n} className="mt-1 text-[11px]" style={{ color: preview.vars["--muted"] }}>{n}</p>)}
+          {gates && !gates.ok && <p className="mt-1 text-[11px] text-[var(--danger)]">{gates.failures.join("; ")}</p>}
           <div className="mt-2 flex gap-1">
             <button className="os-btn !py-1 text-[11px]" data-variant="primary" disabled={!gates?.ok} onClick={apply}>Apply</button>
             <button className="os-btn !py-1 text-[11px]" onClick={() => setPreview(null)}>Cancel</button>

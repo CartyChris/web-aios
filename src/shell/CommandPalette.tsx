@@ -10,6 +10,7 @@ import { WALLPAPERS } from "@/kernel/themes";
 import { useCustomThemes, allThemes } from "@/kernel/customthemes";
 import { useScenes } from "@/kernel/scenes";
 import { LAYOUTS } from "@/lib/zones";
+import { SNAP_ZONES } from "@/lib/shellnav";
 import { describeScene } from "@/lib/scenes";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
@@ -93,7 +94,21 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       })),
     );
 
+    // Snap the window that has focus: the zones that drag-to-snap and the
+    // window.snapLeft and window.snapRight keys already use, for anyone who
+    // has no keyboard shortcut handy (a tablet) or has not learned them.
+    const target = wm.focused;
     out.push(
+      ...(target
+        ? SNAP_ZONES.map(({ zone, label }) => ({
+            id: `snap:${zone}`,
+            label: `Snap window: ${label}`,
+            hint: "the focused window",
+            group: "Window",
+            icon: "layout",
+            run: () => wm.snap(target, zone),
+          }))
+        : []),
       ...LAYOUTS.map((l) => ({
         id: `layout:${l.id}`,
         label: `Layout: ${l.name}`,
@@ -185,11 +200,14 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-[9700] flex justify-center px-4"
-      style={{ paddingTop: "max(12vh, calc(var(--sa-t) + 16px))", background: "color-mix(in srgb, var(--bg) 55%, transparent)", backdropFilter: "blur(6px)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+      className="os-scrim fixed inset-0 z-[9700] flex justify-center px-4"
+      style={{ paddingTop: "max(12vh, calc(var(--sa-t) + 16px))" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="glass h-fit w-full max-w-2xl overflow-hidden shadow-2xl" style={{ borderRadius: "var(--radius)" }}>
+      <div className="glass h-fit w-full max-w-2xl overflow-hidden" style={{ borderRadius: "var(--radius)", boxShadow: "var(--os-elev-3)" }}>
         <input
           ref={inputRef}
           value={q}
@@ -203,10 +221,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             if (e.key === "Enter") { e.preventDefault(); exec(results[sel]); }
           }}
           placeholder="Type a command, app, theme or file…"
+          aria-label="Search commands, apps, themes and files"
           className="w-full bg-transparent px-4 py-3.5 text-[15px] outline-none"
           style={{ borderBottom: "1px solid var(--border)" }}
         />
-        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-1.5">
+        <div ref={listRef} role="listbox" aria-label="Results" className="max-h-[52vh] overflow-y-auto p-1.5">
           {results.map((c, i) => {
             const newGroup = i === 0 || results[i - 1].group !== c.group;
             return (
@@ -214,22 +233,31 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 {newGroup && <div className="os-label px-2.5 pb-1 pt-2">{c.group}</div>}
                 <button
                   data-i={i}
+                  role="option"
+                  aria-selected={i === sel}
                   onMouseMove={() => setSel(i)}
                   onClick={() => exec(c)}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-[calc(var(--radius)*0.6)] px-2.5 py-2 text-left",
+                    "os-menu-item flex w-full items-center gap-3 rounded-[calc(var(--radius)*0.6)] px-2.5 py-2 text-left",
                     i === sel && "bg-[var(--accent)]/16 ring-1 ring-[var(--accent)]/45",
                   )}
                 >
                   {c.icon && <Icon name={c.icon} size={13} className="shrink-0 text-[var(--muted)]" />}
                   <span className="flex-1 truncate text-[13px]">{c.label}</span>
                   {c.hint && <span className="max-w-[45%] truncate text-[11px] text-[var(--muted)]">{c.hint}</span>}
-                  {i === sel && <kbd className="rounded bg-white/10 px-1.5 text-[10px]">↵</kbd>}
+                  {i === sel && <kbd className="os-kbd">↵</kbd>}
                 </button>
               </div>
             );
           })}
-          {results.length === 0 && <div className="px-3 py-8 text-center text-[var(--muted)]">No matches.</div>}
+          {results.length === 0 && (
+            <div className="os-empty" role="status">
+              <Icon name="search" size={22} />
+              <div className="os-empty-title">No matches for “{q.trim()}”</div>
+              <div>Try an app name, a setting such as “theme” or “dock”, or part of a file name.</div>
+              <button className="os-btn min-h-8 !py-1 text-[11px]" onClick={() => { setQ(""); setSel(0); inputRef.current?.focus(); }}>Clear search</button>
+            </div>
+          )}
         </div>
       </div>
     </div>

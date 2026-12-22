@@ -16,7 +16,8 @@ import { cn } from "@/lib/cn";
  * Home/End, Left/Right for submenus, Escape closing one level at a time, and
  * type-ahead. Those rules live in src/lib/ctxmenu.ts and are tested there. */
 
-const EST_ITEM_H = 28;
+/** Rows are 28px with a mouse and 40px under a finger (.os-menu-item). */
+const itemH = () => (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches ? 40 : 28);
 const EST_SEP_H = 9;
 const MIN_W = 200;
 
@@ -29,7 +30,7 @@ function estimate(entries: Entry[]): { w: number; h: number } {
   let longest = 0;
   for (const e of entries) {
     if (isSeparator(e)) { h += EST_SEP_H; continue; }
-    h += EST_ITEM_H;
+    h += itemH();
     longest = Math.max(longest, e.label.length + (e.hint?.length ?? 0) + (e.submenu ? 3 : 0));
   }
   return { w: Math.max(MIN_W, Math.min(360, 44 + longest * 7)), h };
@@ -168,8 +169,8 @@ function MenuLevel({
         aria-orientation="vertical"
         onKeyDown={onKeyDown}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
-        className="glass fixed z-[9950] overflow-y-auto rounded-lg py-1 shadow-[0_18px_50px_-12px_rgba(0,0,0,0.7)] outline-none"
-        style={{ left: pos.x, top: pos.y, minWidth: MIN_W, maxHeight: pos.maxHeight }}
+        className="glass fixed z-[9950] overflow-y-auto rounded-lg py-1 outline-none"
+        style={{ left: pos.x, top: pos.y, minWidth: MIN_W, maxHeight: pos.maxHeight, boxShadow: "var(--os-elev-3)" }}
       >
         {entries.map((e, i) =>
           isSeparator(e) ? (
@@ -192,7 +193,7 @@ function MenuLevel({
               }}
               onClick={(ev) => { ev.stopPropagation(); runItem(e); }}
               className={cn(
-                "mx-1 flex cursor-default items-center gap-2 rounded px-2 py-1 text-[12.5px]",
+                "os-menu-item mx-1 flex cursor-default items-center gap-2 rounded px-2 py-1 text-[12.5px]",
                 e.disabled ? "opacity-40" : "hover:bg-[var(--accent)]/18",
                 focus === i && !e.disabled && "bg-[var(--accent)]/22",
                 e.danger && !e.disabled && "text-[var(--danger)]",
@@ -202,7 +203,7 @@ function MenuLevel({
                 {e.checked ? <Icon name="check" size={11} /> : e.icon ? <Icon name={e.icon} size={12} /> : null}
               </span>
               <span className="min-w-0 flex-1 truncate">{e.label}</span>
-              {e.hint && <span className="shrink-0 text-[10.5px] text-[var(--muted)]">{e.hint}</span>}
+              {e.hint && <span className="shrink-0 text-[11px] text-[var(--muted)]">{e.hint}</span>}
               {e.submenu && <Icon name="chevronRight" size={11} className="shrink-0 opacity-60" />}
             </div>
           ),
@@ -233,6 +234,6 @@ function MenuLevel({
  *  first paint uses. Good enough to line a submenu up with its parent item. */
 function offsetOf(entries: Entry[], index: number): number {
   let h = 4;
-  for (let i = 0; i < index; i++) h += isSeparator(entries[i]) ? EST_SEP_H : EST_ITEM_H;
+  for (let i = 0; i < index; i++) h += isSeparator(entries[i]) ? EST_SEP_H : itemH();
   return h;
 }

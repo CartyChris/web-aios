@@ -83,7 +83,7 @@ export function ProgressBar({ value }: { value: number }) {
   const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
   return (
     <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Progress" className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/10">
-      <div className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300" style={{ width: `${pct}%` }} />
+      <div className="h-full origin-left rounded-full bg-[var(--accent)] transition-transform duration-150" style={{ width: "100%", transform: `scaleX(${pct / 100})` }} />
     </div>
   );
 }
@@ -109,7 +109,7 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
           {job.status === "running" && job.progress !== undefined && <ProgressBar value={job.progress} />}
         </button>
         {!isActive(job) && (
-          <button className="text-[var(--muted)] hover:text-[var(--text)]" onClick={() => remove(job.id)} aria-label="Dismiss"><Icon name="close" size={11} /></button>
+          <button className="os-icon-btn" onClick={() => remove(job.id)} aria-label="Dismiss"><Icon name="close" size={11} /></button>
         )}
       </div>
       {job.actions && job.actions.length > 0 && (
@@ -138,15 +138,15 @@ export function NotificationRow({ n, onNavigate, onDismiss }: { n: Notification;
   const job = useJobs((s) => (n.jobId ? s.jobs.find((j) => j.id === n.jobId) : undefined));
   const target = notificationTarget(n);
   return (
-    <div className="os-card !p-2" data-notification={n.id}>
+    <div className="os-card !p-2" data-notification={n.id} data-kind={n.kind} role={n.kind === "error" ? "alert" : undefined}>
       <div className="flex items-start gap-2">
         <Icon name={KIND_ICON[n.kind]} size={13} style={{ marginTop: 2, color: KIND_COLOR[n.kind] }} />
         <button className="min-w-0 flex-1 text-left" onClick={() => { goTo(target); onNavigate?.(); }} disabled={!target} aria-label={`${n.title}${target ? " — open" : ""}`}>
           <div className="truncate text-[12px] font-medium">{n.title}</div>
           {n.body && <div className="text-[11px] text-[var(--muted)]">{n.body}</div>}
-          <div className="mt-0.5 text-[10px] text-[var(--muted)]">{relTime(n.ts)}</div>
+          <div className="mt-0.5 text-[11px] text-[var(--muted)]">{relTime(n.ts)}</div>
         </button>
-        <button className="text-[var(--muted)] hover:text-[var(--text)]" onClick={onDismiss} aria-label="Dismiss"><Icon name="close" size={11} /></button>
+        <button className="os-icon-btn" onClick={onDismiss} aria-label="Dismiss"><Icon name="close" size={11} /></button>
       </div>
       {job?.actions && job.actions.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1.5 pl-5" data-human-only>
@@ -199,12 +199,12 @@ export function LiveToasts({ compact }: { compact?: boolean }) {
       data-live-toasts
     >
       {live.map((j) => (
-        <div key={j.id} className="glass pointer-events-auto rounded-xl" style={{ animation: "os-fade-up 0.18s ease-out" }}>
+        <div key={j.id} className="glass pointer-events-auto rounded-xl" style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out)" }}>
           <JobRow job={j} />
         </div>
       ))}
       {fresh.map((n) => (
-        <div key={n.id} className="glass pointer-events-auto rounded-xl" style={{ animation: "os-fade-up 0.18s ease-out" }}>
+        <div key={n.id} className="glass pointer-events-auto rounded-xl" style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out)" }}>
           <NotificationRow n={n} onNavigate={() => hide(n.id)} onDismiss={() => { hide(n.id); dismiss(n.id); }} />
         </div>
       ))}

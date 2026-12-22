@@ -88,7 +88,7 @@ function WidgetHost({ widget, onMove, onRemove }: { widget: WidgetInstance; onMo
       <div
         data-widget-handle
         className="absolute inset-x-0 top-0 z-10 flex h-5 cursor-grab items-center justify-center active:cursor-grabbing"
-        style={{ opacity: hover ? 1 : 0, transition: "opacity 140ms ease", background: "linear-gradient(var(--panel-solid), transparent)" }}
+        style={{ opacity: hover ? 1 : 0, transition: "opacity var(--os-dur-2) var(--os-ease-out)", background: "linear-gradient(var(--panel-solid), transparent)" }}
         title="Drag to move"
       >
         <span className="h-[3px] w-8 rounded-full" style={{ background: "color-mix(in srgb, var(--muted) 60%, transparent)" }} />
@@ -182,7 +182,7 @@ function CalendarWidget() {
   return (
     <div className="h-full overflow-hidden">
       <div className="mb-1 text-[11px] font-medium">{now.toLocaleDateString([], { month: "long", year: "numeric" })}</div>
-      <div className="grid grid-cols-7 gap-px text-center text-[9px]">
+      <div className="grid grid-cols-7 gap-px text-center text-[11px]">
         {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => <div key={i} className="text-[var(--muted)]">{d}</div>)}
         {Array.from({ length: first }, (_, i) => <div key={`e${i}`} />)}
         {Array.from({ length: days }, (_, i) => (
@@ -284,7 +284,7 @@ function StorageWidget() {
       <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
         <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct > 85 ? "var(--warn)" : "var(--ok)" }} />
       </div>
-      <div className="text-[10px] text-[var(--muted)]">Local browser storage</div>
+      <div className="text-[11px] text-[var(--muted)]">Local browser storage</div>
     </div>
   );
 }

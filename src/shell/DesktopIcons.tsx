@@ -479,11 +479,11 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
                   if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                   if (e.key === "Escape") setRenaming(null);
                 }}
-                className="w-full rounded bg-[var(--panel-solid)] px-1 text-center text-[10px] outline-none ring-1 ring-[var(--accent)]"
+                className="w-full rounded bg-[var(--panel-solid)] px-1 text-center text-[11px] outline-none ring-1 ring-[var(--accent)]"
               />
             ) : (
               <span
-                className="w-full break-words text-[10px] leading-tight"
+                className="w-full break-words text-[11px] leading-tight"
                 style={selected.includes(item.id) ? undefined : labelStyle(item.x, item.y)}
               >
                 {view?.label ?? item.ref}
