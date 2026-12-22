@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSettings } from "@/kernel/settings";
 import {
-  deviceFacts, ggufSupported, importGguf, isPhone, listGguf, loadGguf, reloadGguf, removeGguf, testRunGguf, unloadGguf, type GgufEntry,
+  deviceFacts, ggufSupported, importGguf, isPhone, listGguf, loadGguf, reloadGguf, removeGguf, testRunGguf, unloadNow, type GgufEntry,
 } from "@/kernel/gguf-core";
 import { useGgufLive, useGgufSettings } from "@/kernel/gguf-state";
 import { registerAiosModule } from "@/lib/aios-api";
@@ -139,7 +139,7 @@ function ModelPanel({ entry, phone }: { entry: GgufEntry; phone: boolean }) {
         {mine ? (
           <>
             <button className={BTN} disabled={working !== null} onClick={() => void run("reload")}>{waiting.length > 0 ? "Reload to apply changes" : "Reload"}</button>
-            <button className={BTN} disabled={working !== null} onClick={() => { void unloadGguf(); setTest(null); }}>Unload</button>
+            <button className={BTN} disabled={working !== null} onClick={() => { setMsg(null); setTest(null); void unloadNow().catch((e: unknown) => setMsg({ text: e instanceof Error ? e.message : String(e), bad: true })); }}>Unload</button>
           </>
         ) : (
           <button className={BTN} disabled={working !== null} onClick={() => void run("load")}>{working === "load" ? "Loading..." : "Load now"}</button>

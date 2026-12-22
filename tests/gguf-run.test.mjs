@@ -158,7 +158,8 @@ test("the engine core goes through engineArgs and the driver, and imports wllama
   assert.ok(src.includes('w.setCompat({ wasm: "/wllama/compat/wllama.wasm" })'));
   assert.equal(/\.subscribe\(/.test(src), false, "the engine never watches the settings");
   // A reload waits for a reply in progress.
-  assert.equal((src.match(/A reply is being written/g) ?? []).length >= 3, true);
+  assert.equal((src.match(/A reply is being written/g) ?? []).length >= 4, true, "load, reload, unload and test run all wait for a reply in progress");
+  assert.match(src, /export async function unloadNow\(\)[^}]*active > 0\) throw new Error\("A reply is being written\. Unload when it has finished\."\)/);
 });
 
 /* ---- the startup graph: the same walk as tests/shell-graph.test.mjs, from shell/Desktop.tsx ---- */

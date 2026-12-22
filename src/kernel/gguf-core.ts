@@ -192,6 +192,12 @@ export async function loadGguf(name: string): Promise<GgufLive> {
   return shown;
 }
 
+/** The Unload button. Refuses while a reply is being written: exit() would cut that reply off with an error. */
+export async function unloadNow(): Promise<void> {
+  if (active > 0) throw new Error("A reply is being written. Unload when it has finished.");
+  await unloadGguf();
+}
+
 /** Unload, then load again with the settings as they are now: the explicit way to apply a changed load setting. */
 export async function reloadGguf(name: string): Promise<GgufLive> {
   if (active > 0) throw new Error("A reply is being written. Reload when it has finished.");
