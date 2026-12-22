@@ -1,3 +1,6 @@
+import { operatorFrameScript } from "./operator-dom";
+import { SECRET_SOURCE } from "./operator";
+
 /* Pure rewriting logic for the Browser's Web mode (/api/web).
 
    No I/O, no DOM, no clock, no randomness: every function here takes strings
@@ -215,10 +218,17 @@ export function rewriteHtml(html: string, pageUrl: string, prefix: string, headI
 }
 
 /** The <base> tag plus the runtime shim, ready to inject. */
-export function headInjection(finalUrl: string, prefix: string, docCookies: string): string {
-  const cfg = JSON.stringify({ prefix, url: finalUrl, marker: DIR_MARKER, cookies: docCookies })
+let operatorScript: string | null = null;
+
+/** What goes at the top of every proxied page. After the shim comes the operator's frame script: with it
+ *  the page can answer its parent's ui_snapshot, ui_click and ui_type requests (and nobody else's: it
+ *  checks that a message came from the parent window), so an agent can use a page it opened in Web mode.
+ *  The page can only describe itself; it is handed nothing about the desktop. */
+export function headInjection(finalUrl: string, prefix: string, docCookies: string, status = 0): string {
+  const cfg = JSON.stringify({ prefix, url: finalUrl, marker: DIR_MARKER, cookies: docCookies, status })
     .replace(/</g, "\\u003c");
-  return `<base href="${escapeAttr(finalUrl)}"><script>${shimSource(cfg)}</script>`;
+  operatorScript ??= operatorFrameScript(SECRET_SOURCE);
+  return `<base href="${escapeAttr(finalUrl)}"><script>${shimSource(cfg)}</script>${operatorScript}`;
 }
 
 /** The runtime shim, as source. Runs first in the proxied page, before any of
@@ -226,7 +236,9 @@ export function headInjection(finalUrl: string, prefix: string, docCookies: stri
  *  APIs a page uses to fetch or navigate so dynamic URLs go through the proxy,
  *  gives the page in-memory stand-ins for document.cookie and Web Storage
  *  (both throw in an opaque origin, which breaks many sites), and reports the
- *  real URL and title to the Browser app via postMessage.
+ *  real URL and title to the Browser app via postMessage, together with a measure of what the
+ *  page shows (text length, images, links, embedded frames, its first words) and the HTTP status
+ *  the proxy got, so the Browser can tell a blank, blocked or bot-checked page from a working one.
  *
  *  What it cannot do: location.assign/replace and `location.href = ...` are
  *  [LegacyUnforgeable] and cannot be patched, and ES module import specifiers
@@ -249,7 +261,8 @@ var jar={};String(C.cookies||"").split(/;\\s*/).forEach(function(kv){var i=kv.in
 try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return Object.keys(jar).map(function(k){return k+"="+jar[k]}).join("; ")},set:function(v){var s=String(v),first=s.split(";")[0],i=first.indexOf("=");if(i<=0)return;var k=first.slice(0,i).trim();if(/max-age=\\s*-?0\\b|max-age=\\s*-|expires=thu, 01 jan 1970/i.test(s))delete jar[k];else jar[k]=first.slice(i+1)}})}catch(e){}
 function mem(){var d={};return{get length(){return Object.keys(d).length},key:function(i){return Object.keys(d)[i]||null},getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}}}}
 ["localStorage","sessionStorage"].forEach(function(k){try{window[k].length}catch(e){try{Object.defineProperty(window,k,{configurable:true,value:mem()})}catch(e2){}}});
-var last="";function report(){try{var u=real(),t=document.title||"",s=u+"\\n"+t;if(s===last)return;last=s;parent.postMessage({type:"aios-web",url:u,title:t},"*")}catch(e){}}
+var last="",ticks=0,MS=null;function measure(){try{var b=document.body;if(!b)return null;var x=(b.innerText||"").trim();return{t:x.length,i:document.images.length,l:document.links.length,f:document.querySelectorAll("iframe,video,canvas,embed,object").length,s:x.slice(0,200)}}catch(e){return null}}
+function report(){try{var u=real(),t=document.title||"";if(ticks++<25)MS=measure()||MS;var s=JSON.stringify([u,t,MS]);if(s===last)return;last=s;parent.postMessage({type:"aios-web",url:u,title:t,m:MS,st:C.status||0},"*")}catch(e){}}
 addEventListener("DOMContentLoaded",report);addEventListener("load",report);addEventListener("popstate",report);addEventListener("hashchange",report);setInterval(report,1000);
 }catch(e){}})();`;
 }

@@ -160,6 +160,8 @@
     "src/lib/webread.ts",
     "src/lib/webtool-spec.ts",
     "src/lib/dsh/webtools.ts",
-    "src/lib/harness/pagetools.ts"
+    "src/lib/harness/pagetools.ts",
+    "src/lib/youtube.ts",
+    "src/lib/page-health.ts"
   ]
 }

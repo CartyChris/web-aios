@@ -1,0 +1,15 @@
+/* The Browser's controls on a phone or any touch screen: every target at least 40 px square.
+   Measured on a 375 px wide touch viewport before this file: the toolbar was 34 px high, Back,
+   Forward and Reload 27 px wide, History, Save and Ask 25 px wide, tab labels 17 px high and the
+   tab close mark 10 px wide. The root font is 14 px, so rem based min-h-10 is 35 px, not 40:
+   the numbers here are pixels on purpose. */
+@media (pointer: coarse), (max-width: 640px) {
+  [data-browser-root] :is(button, select, summary, [role="tab"], a.os-btn, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+    min-height: 40px;
+  }
+  [data-browser-root] :is(button, [role="tab"], a.os-btn) {
+    min-width: 40px;
+  }
+  /* A tab is its label plus its close mark: both are targets, so both get the full height. */
+  [data-browser-root] [data-browser-tab] { padding-block: 0; }
+}

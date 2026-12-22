@@ -137,7 +137,7 @@ test("effectiveBase honours a page's own base tag", () => {
 
 test("the injected config cannot break out of its script tag", () => {
   const inj = headInjection("https://site.test/</script><script>alert(1)</script>", P, "");
-  assert.equal(inj.split("</script>").length, 2, "only the shim's own closing tag");
+  assert.equal(inj.split("</script>").length, 3, "only the two injected scripts' own closing tags (the shim and the operator)");
   assert.ok(inj.includes("postMessage"), "the shim reports URL and title to the Browser");
   assert.ok(inj.includes('credentials="include"'), "shim fetches carry the cookie jar");
 });
@@ -179,4 +179,51 @@ test("cookie jar: per-domain, expiry, httpOnly, parent-domain rules, size cap", 
 test("session ids are validated", () => {
   assert.equal(validSid("abcDEF12_-"), true);
   for (const bad of ["", "short", "../../etc", "a".repeat(65), "has space1"]) assert.equal(validSid(bad), false, bad);
+});
+
+/* The shim, run for real in a stub page: what it tells the Browser about the page it is in. */
+import vm from "node:vm";
+test("the shim reports what the page shows, and the status the proxy saw, to the parent window", () => {
+  const P = "http://os.test/api/web/abcdef12";
+  const posted = [];
+  const listeners = {};
+  const document = {
+    title: "Hello page", baseURI: "https://a.test/page", body: { innerText: "  Some real words on the page  " }, images: [1, 2, 3], links: [1, 2],
+    querySelectorAll: () => [1], addEventListener() {},
+  };
+  const ctx = {
+    URL, JSON, Object, String, Array, Math, RegExp, parseInt, document, history: { pushState() {}, replaceState() {} },
+    location: { href: `${P}/https/a.test/page?q=1#top` }, parent: { postMessage: (m, o) => posted.push([m, o]) },
+    HTMLFormElement: Object.assign(function () {}, { prototype: { submit() {} } }),
+    addEventListener: (n, f) => { listeners[n] = f; }, setInterval: () => 0,
+  };
+  ctx.window = ctx;
+  const inject = headInjection("https://a.test/page", P, "", 404);
+  assert.match(inject, /"status":404/);
+  vm.runInNewContext(/^<base[^>]*><script>([\s\S]*?)<\/script><script>/.exec(inject)[1], ctx);
+  listeners.load();
+  assert.equal(posted.length, 1);
+  const [msg, origin] = posted[0];
+  assert.equal(origin, "*");
+  assert.deepEqual({ ...msg, m: { ...msg.m } }, { type: "aios-web", url: "https://a.test/page?q=1#top", title: "Hello page", m: { t: 27, i: 3, l: 2, f: 1, s: "Some real words on the page" }, st: 404 });
+  listeners.load();
+  assert.equal(posted.length, 1, "an unchanged page is not reported twice");
+  document.body.innerText = "x".repeat(500);
+  listeners.load();
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1][0].m.t, 500);
+  assert.equal(posted[1][0].m.s.length, 200, "the first words are capped");
+});
+
+
+test("every proxied page also carries the operator frame script, which answers only its parent", () => {
+  const inj = headInjection("https://a.test/x", "http://os.test/api/web/abcdef12", "", 200);
+  const scripts = inj.match(/<script>/g) ?? [];
+  assert.equal(scripts.length, 2, "the shim, then the operator");
+  assert.ok(inj.indexOf("__aios_operator") > inj.indexOf("aios-web"), "the operator comes after the shim");
+  assert.match(inj, /e\.source!==parent/, "a message from anything but the parent window is dropped");
+  assert.match(inj, /no such operation/, "only the named operations are answered");
+  assert.doesNotMatch(inj, /<\/script>[^<]*<\/script>/, "the operator text cannot end its element early");
+  const hostile = headInjection("https://a.test/</script><script>alert(1)</script>", "http://os.test/api/web/abcdef12", "", 200);
+  assert.equal((hostile.match(/<script>/g) ?? []).length, 2, "a hostile address adds no script element");
 });

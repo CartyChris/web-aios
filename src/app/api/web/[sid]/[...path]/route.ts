@@ -47,13 +47,15 @@ function baseHeaders(req: NextRequest): Headers {
   return h;
 }
 
-function fail(req: NextRequest, status: number, message: string): Response {
+function fail(req: NextRequest, status: number, message: string, target = ""): Response {
   const h = baseHeaders(req);
   h.set("content-type", "text/html; charset=utf-8");
   h.set("cache-control", "no-store");
   const safe = message.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  // The error page reports itself to the Browser like any proxied page, so the person gets the panel with their options.
+  const report = target ? `<script>try{parent.postMessage({type:"aios-web",url:${JSON.stringify(target).replace(/</g, "\\u003c")},title:"Proxy error",m:{t:0,i:0,l:0,f:0,s:${JSON.stringify(message.slice(0, 160)).replace(/</g, "\\u003c")}},st:${status}},"*")}catch(e){}</script>` : "";
   return new Response(
-    `<!doctype html><meta charset="utf-8"><title>Proxy error</title><body style="font:14px system-ui;padding:24px;color:#333"><h3>Web mode could not load this page</h3><p>${safe}</p><p>Try Cloud or Reader mode from the Browser toolbar.</p></body>`,
+    `<!doctype html><meta charset="utf-8"><title>Proxy error</title><body style="font:14px system-ui;padding:24px;color:#333"><h3>Web mode could not load this page</h3><p>${safe}</p><p>Try Cloud or Reader mode from the Browser toolbar.</p>${report}</body>`,
     { status, headers: h },
   );
 }
@@ -88,7 +90,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
   let url: URL;
   try { url = await assertPublic(target); } catch (e) {
-    return fail(req, 400, e instanceof Error ? e.message : "Blocked.");
+    return fail(req, 400, e instanceof Error ? e.message : "Blocked.", target);
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
@@ -121,7 +123,7 @@ async function handle(req: NextRequest): Promise<Response> {
       signal: AbortSignal.timeout(25000),
     });
   } catch (e) {
-    return fail(req, 502, `Upstream request failed: ${e instanceof Error ? e.message : "unknown error"}`);
+    return fail(req, 502, `Upstream request failed: ${e instanceof Error ? e.message : "unknown error"}`, target);
   }
 
   // Cookie jar: fold in whatever upstream set, on redirects too.
@@ -166,7 +168,7 @@ async function handle(req: NextRequest): Promise<Response> {
     if (isHtml) {
       const docCookies = cookieHeaderFor(jar, url.hostname, nowSec, true);
       out.set("content-type", "text/html; charset=utf-8");
-      return new Response(rewriteHtml(text, url.href, prefix, headInjection(url.href, prefix, docCookies)), { status: res.status, headers: out });
+      return new Response(rewriteHtml(text, url.href, prefix, headInjection(url.href, prefix, docCookies, res.status)), { status: res.status, headers: out });
     }
     out.set("content-type", "text/css; charset=utf-8");
     return new Response(rewriteCss(text, url.href, prefix), { status: res.status, headers: out });

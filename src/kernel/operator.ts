@@ -181,9 +181,14 @@ async function withFrames(lines: string[]): Promise<string[]> {
     const el = getCore().element(m[1]);
     if (!(el instanceof HTMLIFrameElement)) continue;
     try {
-      const inner = await askFrame<string[]>(el, "snapshot", [{}], 500);
+      // A proxied page answers for itself, and a big page takes a moment to describe.
+      const inner = await askFrame<string[]>(el, "snapshot", [{}], el.getAttribute("data-browser-frame") === "web" ? 4000 : 500);
       out.push(...inner.map((x) => "  " + x.replace(/^\[(e\d+)\]/, `[${m[1]}.$1]`)));
-    } catch { out.push("  (this frame cannot be read or operated: it belongs to another site or was not made here)"); }
+    } catch {
+      out.push(el.getAttribute("data-browser-frame") === "frame"
+        ? '  (a site shown as a frame can only be used by the person; to operate it, open it again with web_open and mode "web")'
+        : "  (this frame cannot be read or operated: it belongs to another site or was not made here)");
+    }
   }
   return out;
 }
@@ -362,12 +367,19 @@ async function operate(name: string, args: Record<string, unknown>, caller: Oper
 
     // The question a person would want asked, before the thing happens.
     const enters = name === "ui_key" && /\b(enter|return|space)\b/i.test(s(args.keys));
-    const pressing = name === "ui_click" ? label : enters ? (label || getCore().focusedLabel()) : "";
+    const submits = name === "ui_type" && (args.submit === true || args.submit === "true");
+    const pressing = name === "ui_click" ? label : enters ? (label || getCore().focusedLabel()) : submits ? label : "";
     const outside = win && name !== "ui_window" && name !== "ui_scroll" && ASK_EVERY_TIME.has(win.appId);
-    if (!g.all && (outside || isRiskyLabel(pressing))) {
+    // A control on a web page belongs to a stranger's page, not to the person's own apps: "Allow all this
+    // session" covers the desktop, but buying, sending, posting, deleting and signing in on a page still ask.
+    const pageFrame = ref ? locate(ref)?.frame ?? null : null;
+    const inPage = pageFrame?.getAttribute("data-browser-frame") === "web";
+    if ((!g.all || inPage) && (outside || isRiskyLabel(pressing))) {
       const what = outside
         ? `${describeOperatorCall(name, args, label)} in ${win.title}, which reaches your real computer${name === "ui_type" ? `: ${s(args.text).slice(0, 200)}` : ""}`
-        : `Press "${pressing.slice(0, 80)}"${win ? ` in ${win.title}` : ""}`;
+        : inPage
+          ? `${submits ? "Type and submit in" : "Press"} "${pressing.slice(0, 80)}" on the web page "${(pageFrame?.title ?? "").slice(0, 60)}"`
+          : `Press "${pressing.slice(0, 80)}"${win ? ` in ${win.title}` : ""}`;
       const a = await allowed(caller, what);
       if (!a.ok) return a.text;
       if (stopped.has(caller.id)) throw new OperatorStopped();
