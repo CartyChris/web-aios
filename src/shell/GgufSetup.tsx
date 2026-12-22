@@ -175,6 +175,7 @@ function ModelPanel({ entry, phone }: { entry: GgufEntry; phone: boolean }) {
 
       {advanced && (
         <div id={`${key}-advanced`} data-gguf-advanced>
+          <div className={`mt-2 ${MUTED}`} data-gguf-experimental-note>Experimental means not yet tried against a real model: change one setting at a time, then load the model and use Test run to check.</div>
           <div className="mt-2 text-[11px] font-semibold">Replies</div>
           <div className={MUTED}>These apply to the next reply; leave one empty to use the engine&apos;s own value.</div>
           {inGroup("sampling").map((f) => <Field key={f.key} f={f} st={st} set={set} info={info} device={device} />)}
