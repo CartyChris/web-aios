@@ -157,6 +157,8 @@
     "src/lib/beats.ts",
     "src/lib/framed.ts",
     "src/lib/gguf.ts",
+    "src/lib/gguf-settings.ts",
+    "src/lib/gguf-run.ts",
     "src/lib/webread.ts",
     "src/lib/webtool-spec.ts",
     "src/lib/dsh/webtools.ts",

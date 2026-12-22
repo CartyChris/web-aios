@@ -16,6 +16,20 @@ export interface GgufInfo {
   contextLength?: number;
   /** Quantisation, for example "Q4_K_M". */
   quant?: string;
+  /* The numbers that size the attention cache (the memory estimate in gguf-settings.ts
+     needs them). Named after the GGUF keys; each is present only when the header had it. */
+  /** Number of layers (`{arch}.block_count`). */
+  blockCount?: number;
+  /** Width of the model (`{arch}.embedding_length`). */
+  embeddingLength?: number;
+  /** Attention heads (`{arch}.attention.head_count`). */
+  headCount?: number;
+  /** Heads the cache keeps (`{arch}.attention.head_count_kv`): one number, or one per layer. */
+  headCountKv?: number | number[];
+  /** Size of one key head (`{arch}.attention.key_length`), when it is not width / heads. */
+  keyLength?: number;
+  /** Size of one value head (`{arch}.attention.value_length`). */
+  valueLength?: number;
 }
 export type GgufResult = { ok: true; info: GgufInfo } | { ok: false; reason: string };
 
@@ -30,6 +44,9 @@ const FILE_TYPES: Record<number, string> = {
 const WIDTH: Record<number, number> = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8 };
 const MAX_KEY = 256;
 const MAX_STRING = 1 << 16;
+/** Keys (by ending, because the architecture name comes first in them) read as whole numbers. */
+const INT_KEYS = [".context_length", ".block_count", ".embedding_length", ".attention.head_count", ".attention.head_count_kv", ".attention.key_length", ".attention.value_length"];
+const MAX_PER_LAYER = 1024;
 
 class Short extends Error {}
 
@@ -71,15 +88,26 @@ export function readGgufHeader(bytes: Uint8Array): GgufResult {
     need(w);
     pos += w;
   };
-  const wanted: Record<string, number | string> = {};
+  const wanted: Record<string, number | string | number[]> = {};
   try {
     for (let i = 0; i < Math.min(kvCount, 4096); i++) {
       const key = str(MAX_KEY);
       const type = u32();
-      const keep = key === "general.architecture" || key === "general.name" || key === "general.file_type" || key.endsWith(".context_length");
+      const keep = key === "general.architecture" || key === "general.name" || key === "general.file_type" || INT_KEYS.some((k) => key.endsWith(k));
       if (keep && type === 8) wanted[key] = str(MAX_STRING);
       else if (keep && (type === 4 || type === 5)) wanted[key] = u32();
-      else skip(type);
+      else if (type === 9 && key.endsWith(".attention.head_count_kv")) {
+        // A few models give the cache heads per layer. Read a short list of 32-bit numbers, skip anything else.
+        const at = pos;
+        const inner = u32();
+        const count = u64();
+        if ((inner === 4 || inner === 5) && count > 0 && count <= MAX_PER_LAYER) {
+          need(count * 4);
+          const list: number[] = [];
+          for (let j = 0; j < count; j++) { list.push(dv.getUint32(pos, true)); pos += 4; }
+          wanted[key] = list;
+        } else { pos = at; skip(9); }
+      } else skip(type);
     }
   } catch (e) {
     if (!(e instanceof Short)) throw e;
@@ -89,7 +117,7 @@ export function readGgufHeader(bytes: Uint8Array): GgufResult {
   return { ok: true, info };
 }
 
-function gather(info: GgufInfo, w: Record<string, number | string>): void {
+function gather(info: GgufInfo, w: Record<string, number | string | number[]>): void {
   const arch = w["general.architecture"];
   if (typeof arch === "string") info.architecture = arch;
   const name = w["general.name"];
@@ -98,6 +126,19 @@ function gather(info: GgufInfo, w: Record<string, number | string>): void {
   if (typeof ft === "number") info.quant = FILE_TYPES[ft] ?? `type ${ft}`;
   const ctx = info.architecture ? w[`${info.architecture}.context_length`] : undefined;
   if (typeof ctx === "number") info.contextLength = ctx;
+  if (!info.architecture) return;
+  const whole = (key: string): number | undefined => {
+    const v = w[`${info.architecture}.${key}`];
+    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+  };
+  const blocks = whole("block_count"); if (blocks) info.blockCount = blocks;
+  const width = whole("embedding_length"); if (width) info.embeddingLength = width;
+  const heads = whole("attention.head_count"); if (heads) info.headCount = heads;
+  const keyLen = whole("attention.key_length"); if (keyLen) info.keyLength = keyLen;
+  const valLen = whole("attention.value_length"); if (valLen) info.valueLength = valLen;
+  const kv = w[`${info.architecture}.attention.head_count_kv`];
+  if (typeof kv === "number" && Number.isFinite(kv) && kv > 0) info.headCountKv = kv;
+  else if (Array.isArray(kv) && kv.length > 0 && kv.every((n) => Number.isFinite(n) && n >= 0)) info.headCountKv = kv;
 }
 
 /** A file name safe to show and to use as a storage key: no path, no control characters. */
