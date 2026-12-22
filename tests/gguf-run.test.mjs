@@ -197,3 +197,23 @@ test("startup loads only the small GGUF door; the engine, settings model, saved 
   assert.ok(door.length < 1500, `the door stays small (${door.length} bytes)`);
   assert.match(door, /await import\("\.\/gguf-core"\)/);
 });
+
+test("the screen keeps its promises in source: no file filter, 40 px targets everywhere, and a model loads only from a button", () => {
+  const src = readFileSync(new URL("../src/shell/GgufSetup.tsx", import.meta.url), "utf8");
+  assert.equal(/\baccept\s*=/.test(src), false, "no accept filter: iOS greys out files whose type it does not know, and .gguf is one");
+  assert.ok(src.includes('const BTN = "os-btn !min-h-[40px] !min-w-[40px]'));
+  assert.ok(src.includes('const FIELD = "os-input !min-h-[40px]'));
+  const count = (re) => (src.match(re) ?? []).length;
+  assert.equal(count(/<button\b/g), count(/\{BTN\}/g), "every button carries the 40 px rule");
+  assert.equal(count(/className=\{FIELD\}/g), count(/<select\b/g) + count(/<input\b/g) - 1, "every select and input but the hidden file input carries it");
+  assert.equal(count(/aria-expanded=/g) >= 2, true, "the two disclosure buttons say whether they are open");
+  assert.equal(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/u.test(src), false, "no emoji");
+  // Loading, reloading and the Test run are only ever started by the two button handlers.
+  const handlers = src.slice(src.indexOf("const run = async"), src.indexOf("const preset = "));
+  const outside = src.replace(handlers, "");
+  assert.ok(handlers.length > 100 && /\bloadGguf\(/.test(handlers) && /\breloadGguf\(/.test(handlers) && /\btestRunGguf\(/.test(handlers));
+  assert.equal(/\b(loadGguf|reloadGguf|testRunGguf)\(/.test(outside), false, "nothing outside the two handlers starts a load or a run");
+  for (const body of src.split("useEffect(").slice(1).map((seg) => seg.slice(0, seg.indexOf("}, [")))) {
+    assert.equal(/loadGguf|reloadGguf|testRunGguf|importGguf/.test(body), false, "no effect loads or runs anything");
+  }
+});
