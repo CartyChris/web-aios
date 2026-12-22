@@ -145,8 +145,8 @@ test("a failed or stopped Test run is reported, not thrown", async () => {
   assert.equal(nonError.error, "plain text");
 });
 
-test("the engine file goes through engineArgs and the driver, and wllama stays out of the startup graph", () => {
-  const src = readFileSync(new URL("../src/kernel/gguf-engine.ts", import.meta.url), "utf8");
+test("the engine core goes through engineArgs and the driver, and imports wllama only on demand", () => {
+  const src = readFileSync(new URL("../src/kernel/gguf-core.ts", import.meta.url), "utf8");
   assert.equal((src.match(/engineArgs\(/g) ?? []).length >= 2, true, "load and reply both use engineArgs");
   assert.equal(/\.loadModel\(|\.createChatCompletion\(/.test(src), false, "no raw engine call is left in the engine file");
   for (const fn of ["loadWith(", "chatWith(", "testRunWith("]) assert.ok(src.includes(fn), fn);
@@ -156,4 +156,44 @@ test("the engine file goes through engineArgs and the driver, and wllama stays o
   assert.equal(/\.subscribe\(/.test(src), false, "the engine never watches the settings");
   // A reload waits for a reply in progress.
   assert.equal((src.match(/A reply is being written/g) ?? []).length >= 3, true);
+});
+
+/* ---- the startup graph: the same walk as tests/shell-graph.test.mjs, from shell/Desktop.tsx ---- */
+import { existsSync, statSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
+function resolveSpec(from, spec) {
+  let base;
+  if (spec.startsWith("@/")) base = join(root, "src", spec.slice(2));
+  else if (spec.startsWith(".")) base = normalize(join(dirname(from), spec));
+  else return null;
+  for (const ext of ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]) { const p = base + ext; if (existsSync(p) && statSync(p).isFile()) return p; }
+  return null;
+}
+const STATIC_IMPORT = /^\s*(import|export)\s+(?!type\b)(?:[^;]*?\s+from\s+)?["']([^"']+)["']/gm;
+function startupFiles() {
+  const entry = join(root, "src/shell/Desktop.tsx");
+  const seen = new Set([entry]);
+  const queue = [entry];
+  while (queue.length) {
+    const f = queue.shift();
+    for (const m of readFileSync(f, "utf8").matchAll(STATIC_IMPORT)) {
+      const r = resolveSpec(f, m[2]);
+      if (r && !seen.has(r)) { seen.add(r); queue.push(r); }
+    }
+  }
+  return [...seen].map((p) => p.slice(root.length));
+}
+
+test("startup loads only the small GGUF door; the engine, settings model, saved settings and driver wait for first use", () => {
+  const files = startupFiles();
+  assert.ok(files.includes("src/lib/useAI.ts"), "sanity: the walk reaches useAI");
+  assert.ok(files.includes("src/kernel/gguf-engine.ts"), "the door itself is at startup");
+  for (const f of ["src/kernel/gguf-core.ts", "src/kernel/gguf-state.ts", "src/lib/gguf-settings.ts", "src/lib/gguf-run.ts", "src/lib/gguf.ts", "src/shell/GgufSetup.tsx"]) {
+    assert.equal(files.includes(f), false, `${f} must not be in the startup graph`);
+  }
+  const door = readFileSync(new URL("../src/kernel/gguf-engine.ts", import.meta.url), "utf8");
+  assert.ok(door.length < 1500, `the door stays small (${door.length} bytes)`);
+  assert.match(door, /await import\("\.\/gguf-core"\)/);
 });

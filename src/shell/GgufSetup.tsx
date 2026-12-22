@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useSettings } from "@/kernel/settings";
 import {
   deviceFacts, ggufSupported, importGguf, isPhone, listGguf, loadGguf, reloadGguf, removeGguf, testRunGguf, unloadGguf, type GgufEntry,
-} from "@/kernel/gguf-engine";
+} from "@/kernel/gguf-core";
 import { useGgufLive, useGgufSettings } from "@/kernel/gguf-state";
 import { registerAiosModule } from "@/lib/aios-api";
 import { contextFor, memoryAdvice, type GgufInfo } from "@/lib/gguf";
