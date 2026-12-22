@@ -2,6 +2,10 @@
 //
 //   node scripts/cdp.mjs <script.js | -e "expr"> [--url=http://localhost:3190/] [--w=1280 --h=800]
 //        [--mobile] [--shot=out.png] [--timeout=100] [--settle=2000] [--profile=dir]
+//        [--phone | --cpu=4 --net=1638,150]
+//
+// --phone is the profile the speed numbers in docs use: 375x812 touch, CPU 4x slower, 1.6 Mbit/s,
+// 150 ms round trip. --cpu=N slows the page N times; --net=kbit,ms limits the link (down; up is 40%).
 //
 // The script runs in the page (top-level await works). Lines of the form
 //   //#key Enter   //#type text   //#click x y   //#drag x1 y1 x2 y2 [hold]   //#release x y
@@ -18,7 +22,8 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const x = args.find((s) => s.startsWith(`--${k}=`)); return x ? x.slice(k.length + 3) : d; };
 const has = (k) => args.includes(`--${k}`);
 const code = args[0] === "-e" ? args[1] : fs.readFileSync(args[0], "utf8");
-const W = +opt("w", 1280), H = +opt("h", 800);
+const phone = has("phone"), mobile = has("mobile") || phone;
+const W = +opt("w", phone ? 375 : 1280), H = +opt("h", phone ? 812 : 800);
 const dir = opt("profile") ?? fs.mkdtempSync(path.join(os.tmpdir(), "cdp-"));
 const chrome = spawn(process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--mute-audio", `--window-size=${W},${H}`, "about:blank"],
@@ -58,8 +63,15 @@ try {
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const shoot = async (file) => fs.writeFileSync(file, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await send("Page.enable"); await send("Runtime.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: has("mobile") });
-  if (has("mobile")) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile });
+  if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  const cpu = +opt("cpu", phone ? 4 : 1), net = opt("net", phone ? "1638,150" : "");
+  if (cpu > 1) await send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  if (net) {
+    const [kbit, rtt] = net.split(",").map(Number);
+    await send("Network.enable");
+    await send("Network.emulateNetworkConditions", { offline: false, latency: rtt, downloadThroughput: (kbit * 1024) / 8, uploadThroughput: (kbit * 1024 * 0.4) / 8 });
+  }
   const ready = new Promise((r) => { loaded = r; });
   await send("Page.navigate", { url: opt("url", "http://localhost:3190/") });
   await ready; await pause(+opt("settle", 2000));
