@@ -15,6 +15,7 @@
   },
   "include": [
     "src/lib/ai-transport.ts",
+    "src/lib/wallpaper-pace.ts",
     "src/lib/ssrf.ts",
     "src/lib/webproxy.ts",
     "src/lib/zip.ts",

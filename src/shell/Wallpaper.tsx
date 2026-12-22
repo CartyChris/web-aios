@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { useSettings } from "@/kernel/settings";
 import { isShaderWallpaper } from "@/lib/wallpaper-shaders";
+import { pace, renderScale } from "@/lib/wallpaper-pace";
 import { ShaderWallpaper } from "./ShaderWallpaper";
 
 // Loaded only when chosen: ThreeUI brings three.js and its own stylesheet.
@@ -42,7 +43,9 @@ export function Wallpaper() {
 
     let w = 0;
     let h = 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = renderScale(kind, window.devicePixelRatio);
+    const looping = animate && motion && kind !== "solid" && kind !== "flat" && kind !== "noise";
+    let drawnAt = -1;
 
     const resize = () => {
       w = canvas.clientWidth;
@@ -64,6 +67,10 @@ export function Wallpaper() {
     }));
 
     const draw = (t: number) => {
+      // About 20 frames a second is plenty for motion this slow (lib/wallpaper-pace.ts).
+      const p = looping ? pace(drawnAt, t) : { draw: true, steps: 1 };
+      if (!p.draw) { rafRef.current = requestAnimationFrame(draw); return; }
+      drawnAt = t;
       const time = animate && motion ? t / 1000 : 0;
       ctx.clearRect(0, 0, w, h);
 
@@ -176,8 +183,8 @@ export function Wallpaper() {
         case "particles": {
           for (const d of dots) {
             if (animate && motion) {
-              d.x = (d.x + d.vx + 1) % 1;
-              d.y = (d.y + d.vy + 1) % 1;
+              d.x = (d.x + d.vx * p.steps + 1) % 1;
+              d.y = (d.y + d.vy * p.steps + 1) % 1;
             }
             ctx.fillStyle = hexA(a1, 0.5);
             ctx.beginPath();
@@ -221,7 +228,7 @@ export function Wallpaper() {
           break; // "flat" is the base gradient already painted.
       }
 
-      if (animate && motion && kind !== "solid" && kind !== "flat" && kind !== "noise") {
+      if (looping) {
         rafRef.current = requestAnimationFrame(draw);
       }
     };
@@ -229,6 +236,7 @@ export function Wallpaper() {
     rafRef.current = requestAnimationFrame(draw);
     const ro = new ResizeObserver(() => {
       resize();
+      drawnAt = -1; // a resized canvas is blank: draw the next frame at once
       cancelAnimationFrame(rafRef.current);
       rafRef.current = requestAnimationFrame(draw);
     });
