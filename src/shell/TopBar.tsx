@@ -75,7 +75,7 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
       {has("spotlight") && (
         <button onClick={onPalette} className="os-btn !py-1 text-[var(--muted)]" title="Command palette (⌘K)">
           <Icon name="search" size={13} /> <span className="ml-1 hidden md:inline">Search</span>
-          <kbd className="ml-2 hidden rounded bg-white/10 px-1 text-[10px] md:inline">⌘K</kbd>
+          <kbd className="os-kbd ml-2 hidden md:inline-flex">⌘K</kbd>
         </button>
       )}
 
@@ -97,7 +97,7 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
                     className={cn("os-btn !px-2 !py-3 text-center", wm.activeWorkspace === n && "!border-[var(--accent)]")}
                   >
                     <div className="text-base">{n}</div>
-                    <div className="text-[10px] text-[var(--muted)]">
+                    <div className="text-[11px] text-[var(--muted)]">
                       {wm.windows.filter((w) => w.workspace === n).length} win
                     </div>
                   </button>
@@ -156,7 +156,7 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
           <button onClick={() => { setOpenMenu(openMenu === "notifications" ? null : "notifications"); wm.markAllRead(); }} className="os-btn relative !py-1" title="Notifications">
             {activeJobs > 0 ? <Spinner size={13} /> : <Icon name="bell" size={13} />}
             {unread + blocked > 0 && (
-              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[9px] font-bold text-black">
+              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[11px] font-bold text-black">
                 {unread + blocked}
               </span>
             )}
@@ -165,14 +165,14 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
             <Menu onClose={() => setOpenMenu(null)} wide>
               <div className="mb-2 flex items-center justify-between">
                 <div className="os-label">Notifications</div>
-                <button className="os-btn !px-2 !py-0.5 text-[10px]" onClick={() => wm.clearNotifications()}>Clear all</button>
+                <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => wm.clearNotifications()}>Clear all</button>
               </div>
               <div className="max-h-80 space-y-1.5 overflow-y-auto">
                 {jobs.length > 0 && (
                   <>
                     <div className="flex items-center justify-between pt-0.5">
                       <div className="os-label">Activity</div>
-                      {jobs.some((j) => !isActive(j)) && <button className="os-btn !px-2 !py-0.5 text-[10px]" onClick={() => clearFinished()}>Clear finished</button>}
+                      {jobs.some((j) => !isActive(j)) && <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => clearFinished()}>Clear finished</button>}
                     </div>
                     {jobs.map((j) => <JobRow key={j.id} job={j} onNavigate={() => setOpenMenu(null)} />)}
                     <div className="os-label pt-1">Recent</div>
@@ -256,7 +256,7 @@ function LayoutMenu({ open, onOpen, onClose }: { open: boolean; onOpen: () => vo
           </div>
           <HandoffRow />
           {scenes.length === 0
-            ? <p className="text-[10.5px] text-[var(--muted)]">Save what is open now, on every desktop, and come back to it later.</p>
+            ? <p className="text-[11px] text-[var(--muted)]">Save what is open now, on every desktop, and come back to it later.</p>
             : scenes.slice(0, 8).map((sc) => (
               <div key={sc.id} className="mb-1 flex items-center gap-1">
                 <button
@@ -265,7 +265,7 @@ function LayoutMenu({ open, onOpen, onClose }: { open: boolean; onOpen: () => vo
                   onClick={() => { useScenes.getState().restore(sc.id, { replace: true }); onClose(); }}
                 >
                   <span className="block truncate">{sc.name}</span>
-                  <span className="block truncate text-[9.5px] text-[var(--muted)]">{describeScene(sc)}</span>
+                  <span className="block truncate text-[11px] text-[var(--muted)]">{describeScene(sc)}</span>
                 </button>
                 <button className="os-btn !px-1.5 !py-1" title={`Delete "${sc.name}"`} aria-label={`Delete ${sc.name}`}
                   onClick={() => useScenes.getState().remove(sc.id)}>
@@ -304,9 +304,9 @@ function HandoffRow() {
         <Icon name="link" size={11} className="mr-1" />Hand off this desktop
       </button>
       {link && (
-        <div className="mt-1.5 text-[10.5px] text-[var(--muted)]">
+        <div className="mt-1.5 text-[11px] text-[var(--muted)]">
           {copied ? "Link copied. " : ""}Open it on the other device: {link.windows} window{link.windows === 1 ? "" : "s"}{link.dropped ? ` (${link.dropped} left out to keep the link short)` : ""}. It asks before opening anything.
-          <input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} className="os-input mt-1 !py-0.5 font-mono text-[10px]" aria-label="Handoff link" />
+          <input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} className="os-input mt-1 !py-0.5 font-mono text-[11px]" aria-label="Handoff link" />
         </div>
       )}
     </div>

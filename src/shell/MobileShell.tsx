@@ -166,7 +166,7 @@ export function MobileShell() {
               own, inside the bottom inset; elsewhere it is the drawn one below
               (5px up, 4px tall), which needs 14px. Both at once used to leave
               48px of nothing under every app on an iPhone. */}
-          <div style={{ height: vp.safeBottom > 0 ? "var(--sa-b)" : 14 }} data-home-spacer />
+          <div style={{ height: vp.safeBottom > 0 ? "var(--sa-b)" : 40 }} data-home-spacer />
         </div>
       )}
 
@@ -222,7 +222,7 @@ export function MobileShell() {
                   >
                     <Icon name={app.icon} size={28} />
                   </span>
-                  <span className="w-full truncate text-center text-[10.5px] leading-tight">{app.name}</span>
+                  <span className="w-full truncate text-center text-[11px] leading-tight">{app.name}</span>
                 </button>
               ))}
             </div>
@@ -232,15 +232,20 @@ export function MobileShell() {
           </div>
 
           {pages.length > 1 && (
-            <div className="flex shrink-0 justify-center gap-1.5 py-2">
+            <div className="flex shrink-0 justify-center">
               {pages.map((_, i) => (
                 <button
                   key={i}
                   onClick={() => setPage(i)}
                   aria-label={`Page ${i + 1}`}
-                  className="h-1.5 rounded-full transition-all"
-                  style={{ width: i === page ? 18 : 6, background: i === page ? "var(--accent)" : "color-mix(in srgb, var(--muted) 45%, transparent)" }}
-                />
+                  aria-current={i === page ? "page" : undefined}
+                  className="grid h-[40px] w-[40px] place-items-center"
+                >
+                  <span
+                    className="block h-1.5 rounded-full"
+                    style={{ width: i === page ? 18 : 6, background: i === page ? "var(--accent)" : "color-mix(in srgb, var(--muted) 45%, transparent)" }}
+                  />
+                </button>
               ))}
             </div>
           )}
@@ -311,6 +316,7 @@ export function MobileShell() {
                   <div key={w.id} className="glass overflow-hidden" style={{ borderRadius: 16 }}>
                     <button
                       onClick={() => { wm.restore(w.id); setView("app"); }}
+                      aria-label={`Open ${w.title}`}
                       className="grid w-full place-items-center py-7"
                       style={{ background: `color-mix(in srgb, ${app?.accent ?? "var(--accent)"} 16%, transparent)`, color: app?.accent ?? "var(--accent)" }}
                     >
@@ -318,7 +324,7 @@ export function MobileShell() {
                     </button>
                     <div className="flex items-center gap-1 p-2">
                       <span className="min-w-0 flex-1 truncate text-[11.5px]">{w.title}</span>
-                      <button className="os-btn !px-2 !py-0.5 text-[10px]" onClick={() => wm.close(w.id)} aria-label={`Close ${w.title}`}><Icon name="close" size={11} /></button>
+                      <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => wm.close(w.id)} aria-label={`Close ${w.title}`}><Icon name="close" size={11} /></button>
                     </div>
                   </div>
                 );
@@ -378,9 +384,11 @@ export function MobileShell() {
         <button
           onClick={() => setView("home")}
           aria-label="Home"
-          className="absolute left-1/2 z-[9999] h-1 w-32 -translate-x-1/2 rounded-full"
-          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 5px)", background: "color-mix(in srgb, var(--text) 45%, transparent)" }}
-        />
+          className="absolute left-1/2 z-[9999] flex h-[40px] w-[160px] -translate-x-1/2 items-end justify-center pb-[5px]"
+          style={{ bottom: "env(safe-area-inset-bottom, 0px)" }}
+        >
+          <span className="block h-1 w-32 rounded-full" style={{ background: "color-mix(in srgb, var(--text) 45%, transparent)" }} />
+        </button>
       )}
     </div>
   );
@@ -423,7 +431,7 @@ function MobileStatusBar() {
     >
       <span>{now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
       <span className="flex items-center gap-1.5">
-        {unread > 0 && <span className="rounded-full bg-[var(--danger)] px-1.5 text-[10px] text-black">{unread}</span>}
+        {unread > 0 && <span className="rounded-full bg-[var(--danger)] px-1.5 text-[11px] text-black">{unread}</span>}
         <Icon name="network" size={12} style={{ opacity: online ? 1 : 0.4 }} />
       </span>
     </div>

@@ -522,10 +522,10 @@ export function AiosChat() {
           <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
             <Icon name="agents" size={13} />
             <span className="font-semibold">AIOS Chat</span>
-            <span className="truncate text-[10px] text-[var(--muted)]">{model}</span>
+            <span className="truncate text-[11px] text-[var(--muted)]">{model}</span>
             <div className="flex-1" />
             {msgs.length > 0 && !busy && (
-              <button className="os-btn !px-1.5 !py-0.5 text-[10px]" onClick={() => useAiosChat.getState().set({ msgs: [], jobId: null })}>Clear</button>
+              <button className="os-btn !px-1.5 !py-0.5 text-[11px]" onClick={() => useAiosChat.getState().set({ msgs: [], jobId: null })}>Clear</button>
             )}
             <button className="text-[var(--muted)] hover:text-[var(--text)]" onClick={() => useAiosChat.getState().set({ open: false })} aria-label="Close AIOS Chat">
               <Icon name="close" size={12} />
@@ -546,7 +546,7 @@ export function AiosChat() {
                   "whitespace-pre-wrap break-words rounded-md px-2 py-1.5 text-[12px]",
                   m.role === "user" && "self-end bg-[var(--accent)]/20",
                   m.role === "assistant" && "bg-white/5",
-                  m.role === "tool" && "font-mono text-[10.5px] text-[var(--muted)]",
+                  m.role === "tool" && "font-mono text-[11px] text-[var(--muted)]",
                   m.role === "error" && "text-[var(--danger)]",
                 )}
               >
@@ -587,7 +587,7 @@ export function AiosChat() {
               </div>
             )}
             {busy && job?.status === "running" && (
-              <div className="text-[10px] text-[var(--muted)]">{job.detail ?? "Working"}</div>
+              <div className="text-[11px] text-[var(--muted)]">{job.detail ?? "Working"}</div>
             )}
           </div>
 
@@ -626,7 +626,7 @@ function PinToDesk({ panel, caption }: { panel: Panel; caption: string }) {
   const pinned = useDeskPins((s) => s.pins.some((p) => JSON.stringify(p.panel) === JSON.stringify(panel)));
   return (
     <button
-      className="os-btn mt-1 flex items-center gap-1 !py-0.5 text-[10.5px]"
+      className="os-btn mt-1 flex items-center gap-1 !py-0.5 text-[11px]"
       disabled={pinned}
       aria-pressed={pinned}
       onClick={() => { useDeskPins.getState().pin(panel, caption); bus.emit("notify", { title: "Pinned to the Desk", kind: "success" }); }}

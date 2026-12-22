@@ -69,7 +69,7 @@ export function ModelPicker({ onClose }: { onClose: () => void }) {
               key={p.id}
               onClick={() => setProviderId(p.id)}
               className={cn(
-                "shrink-0 rounded-full px-2.5 py-1 text-[11.5px] transition",
+                "shrink-0 rounded-full px-2.5 py-1 text-[11.5px]",
                 providerId === p.id ? "bg-[var(--accent)]/20 text-[var(--text)] ring-1 ring-[var(--accent)]" : "text-[var(--muted)] hover:bg-white/6",
               )}
             >
@@ -193,7 +193,7 @@ function ModelResults({ providerId, query, setQuery, onClose }: {
               onMouseEnter={() => setActive(i)}
               onClick={() => choose(m)}
               className={cn(
-                "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition",
+                "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left",
                 i === active && "bg-[var(--accent)]/14",
                 current && "ring-1 ring-[var(--accent)]",
               )}
@@ -201,18 +201,18 @@ function ModelResults({ providerId, query, setQuery, onClose }: {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-[13px]">{m.name}</span>
-                  {current && <span className="os-chip !px-1.5 !py-0 !text-[9px]">current</span>}
-                  {m.unlisted && <span className="os-chip !px-1.5 !py-0 !text-[9px] opacity-70" title="In the built-in list, but the provider's live listing did not include it (retired, renamed, or not enabled for your key)">not listed</span>}
+                  {current && <span className="os-chip !px-1.5 !py-0 !text-[11px]">current</span>}
+                  {m.unlisted && <span className="os-chip !px-1.5 !py-0 !text-[11px] opacity-70" title="In the built-in list, but the provider's live listing did not include it (retired, renamed, or not enabled for your key)">not listed</span>}
                 </div>
-                <div className="truncate font-[family-name:var(--font-mono)] text-[10px] text-[var(--muted)]">{m.id}</div>
+                <div className="truncate font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)]">{m.id}</div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                {m.vision && <span className="os-chip !px-1.5 !py-0 !text-[9px]" title="Can see images"><Icon name="eye" size={9} /></span>}
-                {m.image && <span className="os-chip !px-1.5 !py-0 !text-[9px]" title="Can generate images"><Icon name="image" size={9} /></span>}
-                {m.tools && <span className="os-chip !px-1.5 !py-0 !text-[9px]" title="Supports tool calling"><Icon name="tune" size={9} /></span>}
-                {m.context ? <span className="os-chip !px-1.5 !py-0 !text-[9px] tabular-nums" title="Context window">{fmtContext(m.context)}</span> : null}
+                {m.vision && <span className="os-chip !px-1.5 !py-0 !text-[11px]" title="Can see images"><Icon name="eye" size={9} /></span>}
+                {m.image && <span className="os-chip !px-1.5 !py-0 !text-[11px]" title="Can generate images"><Icon name="image" size={9} /></span>}
+                {m.tools && <span className="os-chip !px-1.5 !py-0 !text-[11px]" title="Supports tool calling"><Icon name="tune" size={9} /></span>}
+                {m.context ? <span className="os-chip !px-1.5 !py-0 !text-[11px] tabular-nums" title="Context window">{fmtContext(m.context)}</span> : null}
                 {m.inUsd !== undefined && (
-                  <span className="os-chip !px-1.5 !py-0 !text-[9px] tabular-nums" title="USD per million tokens, in / out">
+                  <span className="os-chip !px-1.5 !py-0 !text-[11px] tabular-nums" title="USD per million tokens, in / out">
                     {m.free ? "free" : `${fmtPrice(m.inUsd)}/${fmtPrice(m.outUsd)}`}
                   </span>
                 )}
@@ -222,7 +222,7 @@ function ModelResults({ providerId, query, setQuery, onClose }: {
         })}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-1.5 text-[10.5px] text-[var(--muted)]">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
         <span>{filtered.length} of {models.length}</span>
         <span className="opacity-50">·</span>
         <ModelRefreshStatus providerId={providerId} className="min-w-0 truncate" />

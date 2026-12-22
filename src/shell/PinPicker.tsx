@@ -104,9 +104,9 @@ export function PinPicker() {
               <Icon name={r.icon} size={16} style={{ color: r.accent ?? "var(--accent)" }} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[12.5px]">{r.label}</span>
-                <span className="block truncate text-[10.5px] text-[var(--muted)]">{r.sub}</span>
+                <span className="block truncate text-[11px] text-[var(--muted)]">{r.sub}</span>
               </span>
-              <span className="os-chip !px-1.5 !py-0 !text-[9.5px]">pin</span>
+              <span className="os-chip !px-1.5 !py-0 !text-[11px]">pin</span>
             </button>
           ))}
           {rows.length === 0 && (

@@ -53,6 +53,73 @@
   --font-mono: var(--font-mono);
 }
 
+/* ────────────────────────────────────────────────────────────────────────────
+   Design tokens, layer 2 (the rules for using them are in docs/DESIGN.md).
+
+   Everything the shell repeats lives here once. Every name starts with --os-
+   on purpose: Tailwind's own theme owns --radius-sm, --text-xs, --ease-out and
+   --shadow-md, and an unlayered :root rule that redefined them would change
+   `rounded-sm` and `text-xs` in all 63 apps. Radius still follows the user's
+   --radius and durations still follow --motion, so Personalize keeps working.
+   ──────────────────────────────────────────────────────────────────────────── */
+:root {
+  /* Spacing, 4px base. */
+  --os-space-1: 4px;
+  --os-space-2: 8px;
+  --os-space-3: 12px;
+  --os-space-4: 16px;
+  --os-space-5: 24px;
+  --os-space-6: 32px;
+  /* Radius: follows the user's --radius (14px by default). */
+  --os-radius-xs: calc(var(--radius) * 0.3);
+  --os-radius-sm: calc(var(--radius) * 0.6);
+  --os-radius-md: var(--radius);
+  --os-radius-lg: calc(var(--radius) * 1.4);
+  --os-radius-pill: 999px;
+  /* Elevation: one shadow per layer of the stack. */
+  --os-elev-1: 0 1px 2px rgb(0 0 0 / 0.22);
+  --os-elev-2: 0 8px 24px -12px rgb(0 0 0 / 0.55);
+  --os-elev-3: 0 18px 50px -12px rgb(0 0 0 / 0.7);
+  --os-elev-4: 0 24px 70px -12px rgb(0 0 0 / 0.75);
+  /* Type scale. Nothing in the shell is set smaller than --os-text-2xs. */
+  --os-text-2xs: 11px;
+  --os-text-xs: 12px;
+  --os-text-sm: 13px;
+  --os-text-md: 14px;
+  --os-text-lg: 16px;
+  --os-text-xl: 20px;
+  /* Motion. Durations multiply --motion, which is 0 under prefers-reduced-motion,
+     and the blocks below also pin them to 0. Animate transform and opacity only. */
+  --os-dur-1: calc(90ms * var(--motion, 1));
+  --os-dur-2: calc(130ms * var(--motion, 1));
+  --os-dur-3: calc(180ms * var(--motion, 1));
+  --os-ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --os-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Focus and touch. 40px is the smallest finger target anywhere in the shell. */
+  --os-focus-ring: 2px solid var(--accent);
+  --os-focus-offset: 2px;
+  --os-touch: 40px;
+  /* Washes: a hover, pressed or selected tint that follows the theme. A white
+     overlay vanishes on a light theme; the text colour never does. */
+  --os-wash-1: color-mix(in srgb, var(--text) 6%, transparent);
+  --os-wash-2: color-mix(in srgb, var(--text) 10%, transparent);
+  --os-wash-3: color-mix(in srgb, var(--text) 16%, transparent);
+  /* Muted text that clears 4.5:1 on bg, bg2 and panel-solid of every built-in
+     theme (the raw --muted missed it on 4 light themes). tests/design-tokens pins it. */
+  --os-muted: color-mix(in srgb, var(--muted) 80%, var(--text));
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --os-dur-1: 0ms; --os-dur-2: 0ms; --os-dur-3: 0ms; }
+}
+.motion-off, :root[data-motion="0"] {
+  --os-dur-1: 0ms;
+  --os-dur-2: 0ms;
+  --os-dur-3: 0ms;
+}
+@media (prefers-contrast: more) {
+  :root { --os-muted: var(--text); --os-focus-ring: 3px solid var(--accent); }
+}
+
 * { box-sizing: border-box; min-width: 0; }
 
 /* The OS root: fixed to the viewport, exactly as tall as the page is told it
@@ -170,7 +237,8 @@ html, body {
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); background-clip: padding-box; }
 
 input, textarea, select, button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: var(--os-focus-ring); outline-offset: var(--os-focus-offset); }
+::placeholder { color: var(--os-muted); opacity: 1; }
 
 /* Utility primitives used across every app so ported code stays terse. */
 .os-input {
@@ -193,11 +261,11 @@ input, textarea, select, button { font: inherit; color: inherit; }
   border-radius: calc(var(--radius) * 0.6);
   padding: calc(6px * var(--density)) calc(11px * var(--density));
   cursor: pointer;
-  transition: background 140ms ease, transform 140ms ease, border-color 140ms ease;
+  transition: transform var(--os-dur-1) var(--os-ease-out);
   white-space: nowrap;
 }
 .os-btn:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel-solid)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.os-btn:active { transform: translateY(1px); }
+.os-btn:active { transform: translateY(1px) scale(0.985); background: color-mix(in srgb, var(--accent) 26%, var(--panel-solid)); }
 /* Solid, not a gradient, so the text colour can be proven correct.
  *
  * A gradient has two ends and CSS cannot pick a label colour that suits both;
@@ -206,12 +274,12 @@ input, textarea, select, button { font: inherit; color: inherit; }
  * custom one. */
 .os-btn[data-variant="primary"] { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; }
 .os-btn[data-variant="primary"]:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
-.os-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.os-btn[disabled], .os-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; transform: none; }
 .os-chip {
   display: inline-flex; align-items: center; gap: 5px; line-height: 1.2;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 99px; padding: 2px 9px; font-size: 0.78em;
+  border-radius: 99px; padding: 2px 9px; font-size: max(var(--os-text-2xs), 0.78em);
 }
 .os-card {
   background: color-mix(in srgb, var(--panel-solid) 70%, transparent);
@@ -219,7 +287,7 @@ input, textarea, select, button { font: inherit; color: inherit; }
   border-radius: calc(var(--radius) * 0.75);
   padding: calc(12px * var(--density));
 }
-.os-label { font-size: 0.78em; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.os-label { font-size: max(var(--os-text-2xs), 0.8em); color: var(--os-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 
 @keyframes os-fade-up { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
 @keyframes os-spin { to { transform: rotate(360deg); } }
@@ -299,8 +367,8 @@ input, textarea, select, button { font: inherit; color: inherit; }
 
 /* Touch surfaces get finger-sized hit targets without changing the visual scale. */
 @media (pointer: coarse) {
-  .os-btn { min-height: 34px; }
-  .os-input { min-height: 34px; }
+  .os-btn { min-height: var(--os-touch); min-width: var(--os-touch); }
+  .os-input { min-height: var(--os-touch); }
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -384,11 +452,18 @@ input, textarea, select, button { font: inherit; color: inherit; }
    controls are drawn small, so the hit area grows instead (44pt is Apple's
    minimum; 34px keeps the controls on one row of a 420px phone). */
 @media (pointer: coarse) {
+  /* 40px controls in a 40px bar: drop the frame so they read as a row of
+     hit areas rather than a stack of boxes touching the screen edge. */
   [data-topbar] :is(.os-btn, .os-chip, button) {
-    min-height: 34px;
-    min-width: 34px;
+    min-height: var(--os-touch);
+    min-width: var(--os-touch);
     justify-content: center;
   }
+  [data-topbar] .os-btn { border-color: transparent; background: transparent; }
+  [data-topbar] .os-btn:active { background: var(--os-wash-3); }
+}
+@media (pointer: fine) {
+  [data-topbar] :is(.os-btn, .os-chip, button) { min-height: 28px; }
 }
 
 /* The desktop's top bar on a phone-width screen. Its controls must not shrink
@@ -438,3 +513,119 @@ input, textarea, select, button { font: inherit; color: inherit; }
 .weather-in { animation: calendar-editor 220ms ease-out; }
 .beats-step { transition: transform 90ms, filter 90ms; }
 .beats-step[data-now] { filter: brightness(1.55); transform: scale(1.08); }
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Shared control states and shell primitives (docs/DESIGN.md).
+
+   One hover, pressed, disabled and focus treatment for every control, drawn
+   from the --os- tokens at the top of this file. Hover tints sit behind
+   (hover: hover) so a tap on a phone does not leave a control looking stuck.
+   ──────────────────────────────────────────────────────────────────────────── */
+.os-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: var(--os-radius-xs);
+  color: var(--os-muted);
+  cursor: pointer;
+  transition: transform var(--os-dur-1) var(--os-ease-out);
+}
+.os-icon-btn:active { transform: scale(0.94); background: var(--os-wash-3); }
+.os-icon-btn[disabled] { opacity: 0.45; cursor: not-allowed; transform: none; }
+@media (hover: hover) {
+  .os-icon-btn:hover { color: var(--text); background: var(--os-wash-2); }
+}
+
+.os-menu-item { min-height: 28px; }
+
+/* Window chrome: the dot is 12px to look at and 28px to hit. */
+.os-dot { display: grid; place-items: center; min-width: 28px; min-height: 28px; border-radius: 50%; cursor: pointer; }
+.os-dot > span { display: grid; place-items: center; width: 12px; height: 12px; border-radius: 50%; }
+.os-win-btn { display: grid; place-items: center; width: 34px; height: 28px; border-radius: var(--os-radius-xs); cursor: pointer; transition: transform var(--os-dur-1) var(--os-ease-out); }
+.os-win-btn:active { transform: scale(0.94); }
+@media (hover: hover) {
+  .os-win-btn:hover { background: var(--os-wash-2); }
+  .os-win-btn[data-danger]:hover { background: var(--danger); color: #000; }
+}
+
+/* The dimmed layer behind the launcher, the command palette and dialogs. One
+   blur, and none where it costs the most: a phone repaints every layer of
+   blur on each frame, and the launcher used to stack a 24px full-screen blur
+   on top of the glass bars. */
+.os-scrim {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(10px);
+}
+:root[data-lite] .os-scrim { backdrop-filter: none; background: color-mix(in srgb, var(--bg) 92%, transparent); }
+@media (prefers-reduced-transparency: reduce) {
+  .os-scrim { backdrop-filter: none; background: color-mix(in srgb, var(--bg) 94%, transparent); }
+}
+
+.os-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--os-radius-xs);
+  background: var(--os-wash-1);
+  color: var(--text);
+  font: 500 var(--os-text-2xs) / 1.6 var(--font-mono);
+}
+
+/* Empty, loading and error states: a title, one line of help, and a way out. */
+.os-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--os-space-2);
+  padding: var(--os-space-6) var(--os-space-4);
+  text-align: center;
+  color: var(--os-muted);
+  font-size: var(--os-text-xs);
+}
+.os-empty-title { color: var(--text); font-size: var(--os-text-sm); font-weight: 600; }
+.os-empty[data-tone="error"] .os-empty-title { color: var(--danger); }
+
+/* A text link or small control that must be a finger target on a touch screen. */
+.os-tap { display: inline-flex; align-items: center; }
+
+@media (pointer: coarse) {
+  button.os-chip, a.os-chip, .os-chip[role="button"] { min-height: var(--os-touch); padding-inline: 12px; }
+  .os-icon-btn, .os-win-btn, .os-dot { min-width: var(--os-touch); min-height: var(--os-touch); }
+  .os-menu-item { min-height: var(--os-touch); }
+  .os-tap { min-height: var(--os-touch); }
+  /* Full-screen dimmed layers lose their blur; glass bars keep a lighter one. */
+  .os-scrim { backdrop-filter: none; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+  .glass { backdrop-filter: blur(min(var(--glass), 8px)) saturate(130%); }
+}
+
+/* Tailwind's white-alpha utilities, remapped. `bg-white/10` and its siblings
+   are used 80+ times across the shell and the apps to say "a little lighter
+   than the surface", which is invisible on all 16 light themes. They keep
+   their names and now draw the theme's own text colour at the same strength.
+   Inside the utilities layer so a variant such as hover: still outranks them. */
+@layer utilities {
+  .text-\[var\(--muted\)\] { color: var(--os-muted); }
+  .bg-white\/5, .bg-white\/6 { background-color: var(--os-wash-1); }
+  .bg-white\/8, .bg-white\/10 { background-color: var(--os-wash-2); }
+  .border-white\/5, .border-white\/10, .border-white\/15 { border-color: var(--border); }
+  @media (hover: hover) {
+    .hover\:bg-white\/5:hover, .hover\:bg-white\/6:hover { background-color: var(--os-wash-1); }
+    .hover\:bg-white\/8:hover, .hover\:bg-white\/10:hover { background-color: var(--os-wash-2); }
+  }
+}
+
+/* Smallest pointer target with a mouse: compact buttons and inputs (the `!py-0.5`
+   toolbars) were 21 to 25px tall. Window title bars grow to a finger on touch. */
+@media (pointer: fine) {
+  .os-btn, .os-input { min-height: 28px; }
+  .os-btn { min-width: 28px; }
+}
+@media (pointer: coarse) {
+  .os-titlebar { min-height: var(--os-touch); }
+}
+
+/* Notifications and jobs say what happened with more than an icon colour. */
+.os-card[data-kind="error"], .os-card[data-status="error"] { border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); }
+.os-card[data-kind="warn"], .os-card[data-status="blocked"], .os-card[data-status="timeout"] { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }

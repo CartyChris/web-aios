@@ -71,11 +71,11 @@ export function PanelView({ panel }: { panel: Panel }) {
           return (
             <li key={i} className="relative flex items-baseline gap-2 py-0.5" data-timeline-item={i}>
               <span className="absolute -left-[11.5px] top-[7px] h-[5px] w-[5px] rounded-full bg-[var(--accent)]" aria-hidden />
-              <span className="w-20 shrink-0 text-[10.5px] text-[var(--muted)]">{it.when}</span>
+              <span className="w-20 shrink-0 text-[11px] text-[var(--muted)]">{it.when}</span>
               <span className="min-w-0 flex-1 break-words">{it.text}</span>
               {app && (
                 <button
-                  className="os-btn shrink-0 !px-1.5 !py-0 text-[10px]"
+                  className="os-btn shrink-0 !px-1.5 !py-0 text-[11px]"
                   onClick={() => bus.emit("app:open", { appId: app.id, args: it.path ? { path: it.path } : undefined })}
                   aria-label={`Open ${it.text} in ${app.name}`}
                 >
@@ -90,7 +90,7 @@ export function PanelView({ panel }: { panel: Panel }) {
   }
   return (
     <div className="mt-1.5" data-aios-panel="diff">
-      {panel.title && <div className="mb-0.5 text-[10.5px] text-[var(--muted)]">{panel.title}</div>}
+      {panel.title && <div className="mb-0.5 text-[11px] text-[var(--muted)]">{panel.title}</div>}
       <DiffTable before={panel.before} after={panel.after} leftLabel="Before" rightLabel="After" />
     </div>
   );
@@ -133,7 +133,7 @@ function ChartPanel({ panel }: { panel: Extract<Panel, { type: "chart" }> }) {
         ))}
       </svg>
       {panel.series.length > 1 && (
-        <div className="mt-0.5 flex flex-wrap gap-2 text-[10.5px] text-[var(--muted)]">
+        <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] text-[var(--muted)]">
           {panel.series.map((s, i) => (
             <span key={i} className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm" style={{ background: SERIES_COLOR[i] }} />{s.name || `Series ${i + 1}`}</span>
           ))}

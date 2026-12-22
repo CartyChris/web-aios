@@ -36,16 +36,16 @@ export function DiffTable({ before, after, leftLabel, rightLabel, identical = "T
   );
   return (
     <div className={cn("overflow-hidden rounded border border-[var(--border)]", className)} {...data}>
-      <div className="grid grid-cols-2 border-b border-[var(--border)] text-[10.5px] text-[var(--muted)]">
+      <div className="grid grid-cols-2 border-b border-[var(--border)] text-[11px] text-[var(--muted)]">
         <div className="px-2 py-1">{leftLabel}</div>
         <div className="border-l border-[var(--border)] px-2 py-1">{rightLabel}</div>
       </div>
-      {result.truncated && <p className="px-2 py-1 text-[10.5px] text-[var(--warn)]">These versions are too different to line up, so every line is shown as changed.</p>}
+      {result.truncated && <p className="px-2 py-1 text-[11px] text-[var(--warn)]">These versions are too different to line up, so every line is shown as changed.</p>}
       {result.added + result.removed === 0 ? (
         <p className="px-2 py-1.5 text-[11px] text-[var(--muted)]">{identical}</p>
       ) : items.map((it, i) =>
         it.kind === "skip" ? (
-          <div key={`s${i}`} className="bg-[var(--bg2)] px-2 py-0.5 text-center text-[10px] text-[var(--muted)]">{it.count} unchanged line{it.count === 1 ? "" : "s"}</div>
+          <div key={`s${i}`} className="bg-[var(--bg2)] px-2 py-0.5 text-center text-[11px] text-[var(--muted)]">{it.count} unchanged line{it.count === 1 ? "" : "s"}</div>
         ) : (
           <div key={i} className="grid grid-cols-2">
             {cell(it.row.left, "left")}
