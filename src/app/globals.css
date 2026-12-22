@@ -461,6 +461,14 @@ input, textarea, select, button { font: inherit; color: inherit; }
   }
   [data-topbar] .os-btn { border-color: transparent; background: transparent; }
   [data-topbar] .os-btn:active { background: var(--os-wash-3); }
+  /* Chips keep their tint at 28px and gain a 40px hit box: the frame becomes
+     transparent padding, so a pill does not run edge to edge in a 40px bar. */
+  [data-topbar] .os-chip {
+    border: 6px solid transparent;
+    border-inline-width: 1px;
+    padding-block: 5px;
+    background-clip: padding-box;
+  }
 }
 @media (pointer: fine) {
   [data-topbar] :is(.os-btn, .os-chip, button) { min-height: 28px; }
@@ -595,9 +603,9 @@ input, textarea, select, button { font: inherit; color: inherit; }
   .os-icon-btn, .os-win-btn, .os-dot { min-width: var(--os-touch); min-height: var(--os-touch); }
   .os-menu-item { min-height: var(--os-touch); }
   .os-tap { min-height: var(--os-touch); }
-  /* Full-screen dimmed layers lose their blur; glass bars keep a lighter one. */
+  /* A full-screen dimmed layer loses its blur on a touch screen. Glass bars keep
+     the blur the person chose: they are small, and the saving is in the scrim. */
   .os-scrim { backdrop-filter: none; background: color-mix(in srgb, var(--bg) 88%, transparent); }
-  .glass { backdrop-filter: blur(min(var(--glass), 8px)) saturate(130%); }
 }
 
 /* Tailwind's white-alpha utilities, remapped. `bg-white/10` and its siblings

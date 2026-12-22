@@ -40,7 +40,7 @@ must be a finger target), `os-scrim` (the dimmed layer behind the launcher and p
 5. Text: secondary text is `--os-muted` (`text-[var(--muted)]` is remapped to it). Never lower
    its opacity to make it quieter.
 6. Blur: write `backdrop-filter` unprefixed only. One blur per stack. A full-screen layer is
-   `os-scrim`, which has no blur on a phone or under reduced transparency; glass bars cap at 8px there.
+   `os-scrim`, which has no blur on a touch screen or under reduced transparency. Glass bars keep the blur the person chose.
 7. Elevation comes from `--os-elev-*`, not `shadow-[...]`.
 8. Overlays are named dialogs (`role="dialog"`, `aria-modal`, `aria-label`) and every empty
    state has a title, one line of help and a way out (`os-empty`).

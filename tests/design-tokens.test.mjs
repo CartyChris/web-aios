@@ -95,6 +95,7 @@ test("touch: 40px is the token, and every control family follows it on a coarse 
     assert.ok(found.length > 0, `${sel} has no min-height: var(--os-touch) on a coarse pointer`);
   }
   assert.ok(rules(coarse).some((r) => r.sel.startsWith("[data-topbar] :is(.os-btn") && /min-height:\s*var\(--os-touch\)/.test(r.decl)), "top bar controls");
+  assert.ok(rules(coarse).some((r) => r.sel === "[data-topbar] .os-chip" && /background-clip:\s*padding-box/.test(r.decl)), "top bar chips keep a 28px tint inside the 40px box");
   assert.doesNotMatch(coarse, /min-height:\s*3\d(px)?\b/, "an old 3Xpx touch height is still in a coarse rule");
 });
 
@@ -149,7 +150,7 @@ test("blur: unprefixed only, none behind full-screen layers on a phone or withou
   assert.doesNotMatch(css, /-webkit-backdrop-filter/);
   const coarse = blocks("@media (pointer: coarse)").join("\n");
   assert.ok(ruleFor(coarse, ".os-scrim").some((r) => /backdrop-filter:\s*none/.test(r.decl)), "a phone must not blur the whole screen behind the launcher");
-  assert.match(coarse, /\.glass\s*\{[^}]*blur\(min\(var\(--glass\),\s*8px\)\)/, "glass bars keep a lighter blur on a phone");
+  assert.doesNotMatch(coarse, /\.glass\s*\{/, "the blur a person chose for glass bars is theirs: only the full-screen scrim is dropped on touch");
   assert.ok(ruleFor(blocks("@media (prefers-reduced-transparency: reduce)").join("\n"), ".os-scrim").some((r) => /backdrop-filter:\s*none/.test(r.decl)));
   for (const f of ["Launcher", "CommandPalette"]) {
     const src = read(`src/shell/${f}.tsx`);
