@@ -410,12 +410,17 @@ export function cacheBytes(info: GgufInfo | undefined, sizeBytes: number, nCtx: 
 }
 
 /** How much memory this device can safely spare for a model. */
-export function memoryBudget(device: DeviceFacts): { bytes: number; basis: "reported" | "assumed" } {
+export function memoryBudget(device: DeviceFacts): { bytes: number; basis: MemoryBasis } {
   const cap = device.phone ? BUDGET_CAP.phone : BUDGET_CAP.computer;
   const gb = positive(device.memoryGb);
   if (gb === undefined) return { bytes: cap, basis: "assumed" };
-  return { bytes: Math.min(cap, (device.phone ? BUDGET_SHARE.phone : BUDGET_SHARE.computer) * gb * GIB), basis: "reported" };
+  const share = (device.phone ? BUDGET_SHARE.phone : BUDGET_SHARE.computer) * gb * GIB;
+  return share < cap ? { bytes: share, basis: "reported" } : { bytes: cap, basis: "capped" };
 }
+
+/** Where the budget came from: a share of the memory the browser reports ("reported"), the fixed ceiling because that
+ *  share is larger than the ceiling ("capped"), or the ceiling alone because the browser does not say ("assumed"). */
+export type MemoryBasis = "reported" | "capped" | "assumed";
 
 export interface MemoryEstimate {
   weights: number;
@@ -425,7 +430,7 @@ export interface MemoryEstimate {
   /** False when the cache size is a rough guess because the header lacked the numbers. */
   exact: boolean;
   budget: number;
-  basis: "reported" | "assumed";
+  basis: MemoryBasis;
   level: "ok" | "tight" | "over";
   /** Ready to show, in plain words. */
   text: string;
@@ -442,9 +447,11 @@ export function estimateMemory(info: GgufInfo | undefined, sizeBytes: number, lo
   const b = memoryBudget(device);
   const level = total <= b.bytes * OK_SHARE ? "ok" : total <= b.bytes ? "tight" : "over";
   const parts = `model file ${gb(weights)}, context cache ${gb(c.bytes)} for ${nCtx} tokens${c.exact ? "" : " (a rough guess: the stored details for this file do not include its cache size)"}, working space ${gb(OVERHEAD_BYTES)} (assumed)`;
-  const basis = b.basis === "reported"
-    ? `${Math.round((device.phone ? BUDGET_SHARE.phone : BUDGET_SHARE.computer) * 100)}% of the ${device.memoryGb} GB this browser reports`
-    : `this browser does not report its memory, so ${device.phone ? "a phone" : "a computer"} is assumed`;
+  const kind = device.phone ? "a phone" : "a computer";
+  const pct = Math.round((device.phone ? BUDGET_SHARE.phone : BUDGET_SHARE.computer) * 100);
+  const basis = b.basis === "reported" ? `${pct}% of the ${device.memoryGb} GB this browser reports`
+    : b.basis === "capped" ? `the fixed safety limit for ${kind}, which is below ${pct}% of the ${device.memoryGb} GB this browser reports`
+    : `this browser does not report its memory, so the safety limit for ${kind} is assumed`;
   const head = `About ${gb(total)} in all: ${parts}.`;
   const text =
     level === "ok" ? `${head} That fits within the ${gb(b.bytes)} this device can safely spare (${basis}).`

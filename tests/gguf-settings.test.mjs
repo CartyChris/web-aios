@@ -304,9 +304,11 @@ test("the budget is a share of reported device memory, or a stated assumption", 
   assert.deepEqual(memoryBudget({ phone: true, isolated: false }), { bytes: 1.8 * GIB, basis: "assumed" });
   assert.deepEqual(memoryBudget({ phone: false, isolated: false }), { bytes: 3.8 * GIB, basis: "assumed" });
   assert.deepEqual(memoryBudget({ phone: true, isolated: false, memoryGb: 4 }), { bytes: 1.6 * GIB, basis: "reported" });
-  assert.deepEqual(memoryBudget({ phone: true, isolated: false, memoryGb: 8 }), { bytes: 1.8 * GIB, basis: "reported" });
+  assert.deepEqual(memoryBudget({ phone: true, isolated: false, memoryGb: 8 }), { bytes: 1.8 * GIB, basis: "capped" });
+  assert.deepEqual(memoryBudget({ phone: true, isolated: false, memoryGb: 4.5 }), { bytes: 1.8 * GIB, basis: "capped" }, "exactly the ceiling is capped");
+  assert.deepEqual(memoryBudget({ phone: true, isolated: false, memoryGb: 4.4 }), { bytes: 0.4 * 4.4 * GIB, basis: "reported" });
   assert.deepEqual(memoryBudget({ phone: false, isolated: false, memoryGb: 2 }), { bytes: 1 * GIB, basis: "reported" });
-  assert.deepEqual(memoryBudget({ phone: false, isolated: false, memoryGb: 8 }), { bytes: 3.8 * GIB, basis: "reported" });
+  assert.deepEqual(memoryBudget({ phone: false, isolated: false, memoryGb: 8 }), { bytes: 3.8 * GIB, basis: "capped" });
   assert.deepEqual(memoryBudget({ phone: false, isolated: false, memoryGb: 0 }), { bytes: 3.8 * GIB, basis: "assumed" });
   assert.deepEqual(BUDGET_CAP, { phone: 1.8 * GIB, computer: 3.8 * GIB });
 });
@@ -317,7 +319,7 @@ test("the estimate adds the file, the cache and an assumed working space, and wa
   assert.equal(ok.total, 5e8 + 25165824 + 300 * MIB);
   assert.equal(OVERHEAD_BYTES, 300 * MIB);
   assert.equal(ok.level, "ok");
-  assert.equal(ok.text, "About 0.78 GB in all: model file 0.47 GB, context cache 0.02 GB for 2048 tokens, working space 0.29 GB (assumed). That fits within the 1.80 GB this device can safely spare (this browser does not report its memory, so a phone is assumed).");
+  assert.equal(ok.text, "About 0.78 GB in all: model file 0.47 GB, context cache 0.02 GB for 2048 tokens, working space 0.29 GB (assumed). That fits within the 1.80 GB this device can safely spare (this browser does not report its memory, so the safety limit for a phone is assumed).");
   const tight = estimateMemory(qwen, 1.2e9, load, phone);
   assert.equal(tight.level, "tight");
   assert.match(tight.text, /close to the 1\.80 GB/);
@@ -325,6 +327,11 @@ test("the estimate adds the file, the cache and an assumed working space, and wa
   assert.equal(over.level, "over");
   assert.match(over.text, /more than the 1\.60 GB this device can safely spare \(40% of the 4 GB this browser reports\)/);
   assert.match(over.text, /You can still try\./);
+  const capped = estimateMemory(qwen, 5e8, load, { phone: true, isolated: false, memoryGb: 16 });
+  assert.equal(capped.level, "ok");
+  assert.match(capped.text, /fits within the 1\.80 GB this device can safely spare \(the fixed safety limit for a phone, which is below 40% of the 16 GB this browser reports\)\./);
+  assert.equal(capped.text.includes("(40% of the 16 GB"), false, "never claims 40% of 16 GB is 1.80 GB");
+  assert.match(estimateMemory(qwen, 5e8, load, { phone: false, isolated: false, memoryGb: 32 }).text, /3\.80 GB this device can safely spare \(the fixed safety limit for a computer, which is below 50% of the 32 GB/);
   assert.match(estimateMemory(undefined, 1e9, load, computer).text, /context cache 0\.06 GB for 2048 tokens \(a rough guess: the stored details for this file do not include its cache size\)/);
   assert.equal(estimateMemory(qwen, 5e8, load, computer).text.includes("rough guess"), false, "an exact figure is never called a guess");
   // A smaller cache precision lowers the estimate by exactly the cache saving.
