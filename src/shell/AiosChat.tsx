@@ -16,7 +16,7 @@ import { ask } from "@/lib/useAI";
 import type { ChatMessage } from "@/lib/ai-transport";
 import { isOperatorTool, MAX_OPERATOR_STEPS } from "@/lib/operator";
 import {
-  MAX_AGENT_STEPS, trimScreens, agentSystemPrompt, parseAgentReply, needsApproval, describeCall,
+  MAX_AGENT_STEPS, trimScreens, agentSystemPrompt, parseAgentReply, needsApproval, describeCall, resultLimit, usedScreen,
   buildIcs, eventsFromArgs, mailtoLink, slug, clip, parsePanel, type Panel,
 } from "@/lib/aios-agent";
 import { cn } from "@/lib/cn";
@@ -337,7 +337,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
     },
   };
   const offStop = bus.on("operator:stopped", () => { if (onScreen) stopAgent(); });
-  let onScreen = !!resume && resume.step > MAX_AGENT_STEPS;
+  let onScreen = !!resume && usedScreen(resume.convo);
   const say = useAiosChat.getState().push;
   let firstStep = 1;
   try {
@@ -356,7 +356,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
           result = d === "approve" ? await execTool(resume.tool, resume.args, caller) : { text: "The user denied this action." };
         } else result = await execTool(resume.tool, resume.args, caller);
         say({ role: "tool", text: clip(result.text, 600), link: result.link, download: result.download });
-        convo.push({ role: "user", content: `Result of ${resume.tool}:\n${clip(result.text)}` });
+        convo.push({ role: "user", content: `Result of ${resume.tool}:\n${clip(result.text, resultLimit(resume.tool))}` });
         firstStep = resume.step + 1;
       }
     }
@@ -406,7 +406,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
         if (ctrl.signal.aborted) throw new DOMException("Stopped", "AbortError");
       }
       say({ role: "tool", text: clip(result.text, 600), link: result.link, download: result.download });
-      convo.push({ role: "user", content: `Result of ${parsed.tool}:\n${clip(result.text, isOperatorTool(parsed.tool) ? 10_000 : 4000)}` });
+      convo.push({ role: "user", content: `Result of ${parsed.tool}:\n${clip(result.text, resultLimit(parsed.tool))}` });
     }
     say({ role: "assistant", text: `Stopped after ${limit()} steps.` });
     useJobs.getState().finish(jobId, "done", "Step limit reached");

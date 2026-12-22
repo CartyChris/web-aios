@@ -22,6 +22,7 @@ import { useSettings } from "@/kernel/settings";
 import { execTool } from "@/shell/AiosChat";
 import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
 import { DshContext, type DshPlugin } from "./context";
+import { dshWebTools } from "./webtools";
 import { DshLog, deriveMessages, forkSeed, repairTail, toJsonl, fromJsonl, turnBounds, type DshSessionMeta } from "./session";
 import { runTurn, jsonProtocolSystem, flattenForJsonProtocol, parseJsonProtocolReply, type DshTool, type ModelFn, type TurnResult } from "./loop";
 import { approvalPlugin, validationPlugin, compactionPlugin, skillsPlugin, runGoal, runRalph, parseVerdict, roundEvidence, type PermissionPreset, type GoalVerdict } from "./policy";
@@ -132,7 +133,7 @@ class DshRuntime {
   allPlugins(): DshPlugin[] {
     return [
       { name: "session-log", description: "Append-only session event log, persisted as JSONL in /dsh/sessions.", required: true, apply: (c) => { c.provide("sessions", this); } },
-      { name: "tool-registry", description: "Scoped tool registry: files, grep, run_js, web_fetch, OS actions, subagent, todo, ask_user.", required: true, apply: (c) => { c.provide("tools", () => this.tools()); } },
+      { name: "tool-registry", description: "Scoped tool registry: files, grep, run_js, web_search / web_read / web_open, OS actions, subagent, todo, ask_user.", required: true, apply: (c) => { c.provide("tools", () => this.tools()); } },
       validationPlugin(validate),
       approvalPlugin({ preset: () => useDsh.getState().preset, approve: (p) => this.requestApproval(p) }),
       compactionPlugin({
@@ -376,14 +377,11 @@ class DshRuntime {
         } },
       { name: "run_js", risk: "write", description: "Run JavaScript in a sandboxed Web Worker (no DOM, no network, 5s timeout). The value of the last `return` is the result; console.log output is captured.", parameters: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
         run: async (a) => runInWorker(str(a.code)) },
-      // "write", not "read": the model picks the URL, so a fetch can carry
-      // data out (…?d=<file contents>) after a prompt-injected page says so.
-      { name: "web_fetch", risk: "write", description: "Read a web page as text: title, summary, headings, text and links. A YouTube video returns its description and transcript.", parameters: { type: "object", properties: { url: { type: "string" }, maxChars: { type: "number" } }, required: ["url"] },
-        run: async (a) => (await import("@/kernel/webtools")).webRead(str(a.url), { maxChars: Number(a.maxChars) || undefined }) },
-      { name: "web_search", risk: "write", description: "Search the web: titles, links and snippets. site: \"youtube\" searches videos.", parameters: { type: "object", properties: { query: { type: "string" }, site: { type: "string" } }, required: ["query"] },
-        run: async (a) => (await import("@/kernel/webtools")).webSearch(str(a.query), str(a.site) || undefined) },
-      { name: "web_open", risk: "read", description: "Show a web page to the user in the Browser app.", parameters: { type: "object", properties: { url: { type: "string" } }, required: ["url"] },
-        run: async (a) => (await import("@/kernel/webtools")).webOpen(str(a.url)) },
+      ...dshWebTools({
+        search: async (a) => (await import("@/kernel/webtools")).webSearch(str(a.query), str(a.site) || undefined),
+        read: async (a) => (await import("@/kernel/webtools")).webRead(str(a.url), { maxChars: Number(a.maxChars) || undefined, links: !(a.links === false || a.links === "false") }),
+        open: async (a) => (await import("@/kernel/webtools")).webOpen(str(a.url)),
+      }),
       { name: "read_os", risk: "read", description: "Summary of the desktop: open windows, apps, files.", parameters: { type: "object", properties: {} }, run: os("read_os") },
       { name: "list_apps", risk: "read", description: "Every app id you can open.", parameters: { type: "object", properties: {} }, run: os("list_apps") },
       { name: "timeline", risk: "read", description: "What happened on this device, by time: 'yesterday', '3 days ago', 'since monday', 'in march', optionally with search words. Dated entries, each with its source.", parameters: { type: "object", properties: { query: { type: "string" } } }, run: os("timeline") },

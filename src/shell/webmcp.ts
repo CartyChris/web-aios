@@ -9,7 +9,9 @@
    nothing and says so on window.__aios.webmcp.
 
    The aios_ tools are read-only plus opening apps. The ui_ tools use the screen through
-   the Operator, which asks the person first (kernel/operator.ts). */
+   the Operator, which asks the person first (kernel/operator.ts). web_search, web_read and
+   web_open are the same web tools every other agent has (lib/webtool-spec.ts), and go through
+   the same runToolFor path as the ui_ tools. */
 
 import { APPS, getApp } from "@/kernel/registry";
 import { useVFS } from "@/kernel/vfs";
@@ -18,6 +20,7 @@ import { registerAiosModule } from "@/lib/aios-api";
 import { briefText } from "@/lib/desk";
 import { queryTimeline } from "@/lib/timeline";
 import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
+import { webMcpTools } from "@/lib/webtool-spec";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 interface ModelContext {
@@ -83,6 +86,9 @@ const SCREEN_TOOLS = OPERATOR_TOOLS.map((t) => ({
   execute: async (a: Record<string, unknown>) => reply((await (await import("@/kernel/operator-run")).runToolFor(t.name, a, { id: "webmcp", name: "Your browser's agent" })).text),
 }));
 
+const WEB_TOOLS = webMcpTools(async (name, args) =>
+  (await (await import("@/kernel/operator-run")).runToolFor(name, args, { id: "webmcp", name: "Your browser's agent" })).text);
+
 let installed: AbortController | null = null;
 
 export function installWebMcp(): () => void {
@@ -95,7 +101,7 @@ export function installWebMcp(): () => void {
   const ctrl = new AbortController();
   installed = ctrl;
   const ok: string[] = [];
-  for (const t of [...WEBMCP_TOOLS, ...SCREEN_TOOLS]) {
+  for (const t of [...WEBMCP_TOOLS, ...WEB_TOOLS, ...SCREEN_TOOLS]) {
     try { void mc.registerTool(t, { signal: ctrl.signal }); ok.push(t.name); } catch { /* one refusal must not stop the rest */ }
   }
   registerAiosModule("webmcp", { available: true, tools: ok });

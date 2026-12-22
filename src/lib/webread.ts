@@ -4,7 +4,8 @@
    the title. So a page is read for its meta tags, headings and links as well as its text, search
    results are parsed out of three engines (any one of which may refuse a data-centre address),
    and a YouTube page is read from the player data it embeds: title, channel, description and,
-   when the video has captions, the transcript.
+   when the video has captions, the transcript. Sites that refuse a server but publish an official
+   API (Stack Exchange, npm) are read through it (adapterPlan), with the licence line it asks for.
 
    PURE: strings in, strings out. No DOM, no clock, no `@/`. The route (/api/proxy) fetches. */
 
@@ -138,16 +139,122 @@ export function parseDdgLite(html: string): SearchHit[] {
     const href = a && /href=['"]([^'"]+)['"]/i.exec(a[1]);
     if (!a || !href) continue;
     const snip = /class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/i.exec(block);
-    out.push({ title: stripTags(a[2]).slice(0, 200), url: unwrapDdg(decodeEntities(href[1])), snippet: snip ? stripTags(snip[1]).slice(0, 300) : "" });
+    const url = unwrapDdg(decodeEntities(href[1]));
+    if (/^https?:\/\/(?:www\.)?duckduckgo\.com\/y\.js/i.test(url)) continue; // an ad, not a result
+    out.push({ title: stripTags(a[2]).slice(0, 200), url, snippet: snip ? stripTags(snip[1]).slice(0, 300) : "" });
   }
   return out;
 }
 
-/** The engines in the order they are tried. The first that answers with results wins. */
-export const SEARCH_ENGINES: Array<{ id: string; url: (q: string) => string; parse: (html: string) => SearchHit[] }> = [
-  { id: "bing", url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en`, parse: parseBing },
+/** Wikipedia's search API (a documented public API, no key). Snippets carry <span class="searchmatch">. */
+export function parseWikipediaSearch(body: string): SearchHit[] {
+  try {
+    const items = arr(rec(rec(JSON.parse(body)).query).search).map(rec);
+    return items.filter((i) => typeof i.title === "string").map((i) => ({
+      title: String(i.title),
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(i.title).replace(/ /g, "_")).replace(/%28/g, "(").replace(/%29/g, ")").replace(/%3A/gi, ":")}`,
+      snippet: stripTags(String(i.snippet ?? "")).slice(0, 300),
+    }));
+  } catch { return []; }
+}
+
+export interface SearchEngine { id: string; url: (q: string) => string; parse: (body: string) => SearchHit[] }
+
+/** The engines in the order they are tried. DuckDuckGo's lite page comes first: from a server it
+ *  answered "best small local llm 2026" with on-topic pages where Bing answered with shop pages.
+ *  A challenge page (HTTP 202) parses to no hits, and a list that does not match the words asked
+ *  for is skipped (runSearch), so the order only decides who gets asked first. */
+export const SEARCH_ENGINES: SearchEngine[] = [
   { id: "duckduckgo", url: (q) => `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, parse: parseDdgLite },
+  { id: "bing", url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=en`, parse: parseBing },
+  { id: "wikipedia", url: (q) => `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&srlimit=10&utf8=1`, parse: parseWikipediaSearch },
 ];
+
+/* ── Is this list about the question? ──────────────────────────────────── */
+
+const STOP = new Set("a an the and or of in on at to for from with by is are was were be been how what why when where which who whom do does did can could should would will i my me you your it its this that these those as about into than then so not no".split(" "));
+/** Words that fit any page about anything ("best", "top", "free"): they say nothing about the topic. */
+const FILLER = new Set("best top good great new newest latest free cheap online official guide review reviews tutorial list vs versus near get find".split(" "));
+
+/** Scripts written without spaces between words: a query in them is one long "word", so it cannot
+ *  be matched word by word and a list would always look off-topic. Such words are not judged. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+const normalize = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+
+/** The words of a query that carry its meaning: no stop words, no "best"/"top"/"free", no repeats, none in a script without spaces. */
+export function queryTerms(query: string): string[] {
+  const seen = new Set<string>();
+  for (const w of normalize(query).trim().split(" ")) if (w && !STOP.has(w) && !FILLER.has(w) && !UNSPACED.test(w)) seen.add(w);
+  return [...seen];
+}
+
+/** A word matches as a whole word, with or without a plural s ("LLMs" answers "llm"). */
+const termPattern = (t: string): RegExp => {
+  const base = t.length > 3 && t.endsWith("s") ? t.slice(0, -1) : t;
+  return new RegExp(`(?: )${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:s|es)?(?= )`);
+};
+
+export interface HitsJudgement { ok: boolean; /** mean share of the query's words found in a hit, 0 to 1 */ score: number; /** words no hit contains */ missing: string[]; terms: string[] }
+
+/** The lowest mean coverage that still counts as "about the question". Measured: DuckDuckGo's
+ *  answer for the shop-page query scores 0.5 or more and Bing's shop pages score under 0.3
+ *  (tests/webread.test.mjs pins both numbers). */
+export const MIN_RELEVANCE = 0.3;
+
+/** Does a list of hits talk about the query? Each hit (title, snippet and address) is scored by
+ *  the share of the query's meaningful words it contains; the list by the mean of those. */
+export function judgeHits(query: string, hits: SearchHit[]): HitsJudgement {
+  const terms = queryTerms(query);
+  if (!terms.length || !hits.length) return { ok: hits.length > 0, score: hits.length ? 1 : 0, missing: [], terms };
+  const pats = terms.map(termPattern);
+  const found = new Set<number>();
+  let sum = 0;
+  for (const h of hits) {
+    const hay = normalize(`${h.title} ${h.snippet} ${h.url}`);
+    let n = 0;
+    pats.forEach((p, i) => { if (p.test(hay)) { n++; found.add(i); } });
+    sum += n / terms.length;
+  }
+  const score = sum / hits.length;
+  return { ok: score >= MIN_RELEVANCE, score, missing: terms.filter((_t, i) => !found.has(i)), terms };
+}
+
+export interface SearchRun {
+  engine: string;
+  hits: SearchHit[];
+  /** True when no engine gave an on-topic list and this is the closest of them. */
+  weak: boolean;
+  /** Why earlier engines were passed over, for the person reading the answer. */
+  notes: string[];
+  score: number;
+  missing: string[];
+}
+
+/** Ask the engines in order and keep the first list that matches the words asked for. A list
+ *  that does not (the shop-page case) is set aside and the next engine is asked; if none match,
+ *  the closest is returned and marked weak. `fetchOne` is the only thing that touches the network. */
+export async function runSearch(
+  query: string,
+  engines: readonly SearchEngine[],
+  fetchOne: (e: SearchEngine) => Promise<{ status: number; body: string }>,
+): Promise<{ run: SearchRun | null; tried: string[] }> {
+  const tried: string[] = [];
+  const weak: Array<{ e: SearchEngine; hits: SearchHit[]; j: HitsJudgement }> = [];
+  for (const e of engines) {
+    let r: { status: number; body: string };
+    try { r = await fetchOne(e); } catch (err) { tried.push(`${e.id}: ${err instanceof Error ? err.message : "failed"}`); continue; }
+    const hits = r.status === 200 ? e.parse(r.body).slice(0, 10) : [];
+    if (!hits.length) { tried.push(`${e.id}: no results (status ${r.status})`); continue; }
+    const j = judgeHits(query, hits);
+    if (j.ok) return { run: { engine: e.id, hits, weak: false, notes: [...tried], score: j.score, missing: j.missing }, tried };
+    tried.push(`${e.id}: results did not mention ${j.missing.map((m) => `"${m}"`).join(", ")}`);
+    weak.push({ e, hits, j });
+  }
+  if (!weak.length) return { run: null, tried };
+  const best = weak.reduce((a, b) => (b.j.score > a.j.score ? b : a));
+  return { run: { engine: best.e.id, hits: best.hits, weak: true, notes: tried, score: best.j.score, missing: best.j.missing }, tried };
+}
 
 /* ── YouTube ───────────────────────────────────────────────────────────── */
 
@@ -275,9 +382,21 @@ export function formatPage(url: string, f: PageFacts, maxChars: number, withLink
   return [...head, ...outline, "", "Text:", body, ...links].join("\n");
 }
 
-export function formatHits(query: string, engine: string, hits: SearchHit[]): string {
+export function formatHits(query: string, engine: string, hits: SearchHit[], notes: string[] = []): string {
   if (!hits.length) return `No results for "${query}".`;
-  return [`Results for "${query}" (${engine}). Read one with web_read.`, ...hits.map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}${h.snippet ? `\n   ${h.snippet}` : ""}`)].join("\n");
+  return [
+    `Results for "${query}" (${engine}). Read one with web_read.`,
+    ...(notes.length ? [`Note: ${notes.join("; ")}.`] : []),
+    ...hits.map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}${h.snippet ? `\n   ${h.snippet}` : ""}`),
+  ].join("\n");
+}
+
+/** What the agent is told about a finished search: the engine that answered, why others were
+ *  passed over, and a plain warning when nothing matched the words asked for. */
+export function formatSearchRun(query: string, run: SearchRun, via = ""): string {
+  const notes = [...run.notes];
+  if (run.weak) notes.push(`none of the engines gave results that match ${run.missing.map((m) => `"${m}"`).join(" or ")}; these are the closest, so check them before relying on them or try different words`);
+  return formatHits(query, `${run.engine}${via}`, run.hits, notes);
 }
 
 export function formatVideo(v: YouTubeVideo, transcript: string, why: string): string {
@@ -302,4 +421,180 @@ export function urlGuard(urlOrQuery: string): string | null {
   try { const u = new URL(urlOrQuery); tail = u.pathname + u.search; } catch { /* a search query, not a URL */ }
   if (tail.length > 600) return "That address is very long (over 600 characters in its path and query), which is how data is smuggled out. Use a shorter address.";
   return null;
+}
+
+/* ── Official public APIs for sites that refuse a server ───────────────── */
+
+/** Page HTML as readable text with the parts that matter to a developer kept: code blocks become
+ *  ``` fences, inline code backticks, links "text (url)", list items "- ", images "[image: alt]". */
+export function richHtmlToText(html: string, max = 100_000): string {
+  const stash: string[] = [];
+  const keep = (t: string) => `\u0000${stash.push(t) - 1}\u0000`;
+  const plain = (h: string) => decodeEntities(h.replace(/<[^>]+>/g, ""));
+  const out = html.replace(/\u0000/g, "")
+    .replace(/<pre\b[^>]*>\s*(?:<code\b[^>]*>)?([\s\S]*?)(?:<\/code>)?\s*<\/pre>/gi, (_m, c: string) => keep(`\n\`\`\`\n${plain(c).replace(/\n+$/, "")}\n\`\`\`\n`))
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, c: string) => keep(`\`${plain(c)}\``))
+    .replace(/<a\b[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi, (_m, d: string | undefined, sq: string | undefined, t: string) => {
+      const href = decodeEntities(d ?? sq ?? "").trim();
+      const text = plain(t).replace(/\s+/g, " ").trim();
+      return !/^https?:\/\//i.test(href) || !text || text === href ? text : keep(`${text} (${href})`);
+    })
+    .replace(/<img\b[^>]*?alt\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi, (_m, d: string | undefined, sq: string | undefined) => (d ?? sq ? ` [image: ${decodeEntities(d ?? sq ?? "")}] ` : ""))
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<blockquote\b[^>]*>/gi, "\n> ")
+    .replace(/<hr\s*\/?>/gi, "\n---\n")
+    .replace(/<\/(p|div|h[1-6]|ul|ol|blockquote|table|tr)>|<br\s*\/?>/gi, "\n\n")
+    .replace(/<[^>]+>/g, " ");
+  return decodeEntities(out)
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => stash[Number(i)] ?? "")
+    .trim()
+    .slice(0, max);
+}
+
+export type Adapter =
+  | { id: "stackexchange"; site: string; host: string; questionId: number }
+  | { id: "npm"; name: string; version: string };
+
+export interface AdapterRequest { key: string; url: string; optional?: boolean }
+export interface AdapterPlan {
+  id: Adapter["id"];
+  /** Fetched in parallel. A missing optional one is left out; a missing required one ends the adapter. */
+  requests: AdapterRequest[];
+  /** The text for the agent from the fetched bodies, or null when they do not hold an answer. */
+  finish(bodies: Record<string, string | undefined>, maxChars: number): { text: string; title: string } | null;
+}
+
+/** The sites that answer a server with a bot check but publish an official API. */
+export function routeAdapter(rawUrl: string): Adapter | null {
+  let u: URL;
+  try { u = new URL(rawUrl); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, "");
+  if (/^(?:stackoverflow|serverfault|superuser|askubuntu|stackapps)\.com$|^(?:meta\.)?stackoverflow\.com$|^mathoverflow\.net$|^[a-z0-9-]+(?:\.meta)?\.stackexchange\.com$/.test(host)) {
+    const q = /^\/(?:questions|q)\/(\d{1,12})(?:[/?#]|$)/.exec(u.pathname);
+    return q ? { id: "stackexchange", host, site: host === "stackoverflow.com" ? "stackoverflow" : host, questionId: Number(q[1]) } : null;
+  }
+  if (host === "npmjs.com") {
+    const m = /^\/package\/((?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*)(?:\/v\/([0-9][0-9A-Za-z.+-]{0,60}))?\/?$/i.exec(u.pathname);
+    return m ? { id: "npm", name: m[1].toLowerCase(), version: m[2] ?? "latest" } : null;
+  }
+  return null;
+}
+
+const SE_API = "https://api.stackexchange.com/2.3";
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const day = (epochSeconds: unknown): string => (num(epochSeconds) ? new Date(num(epochSeconds) * 1000).toISOString().slice(0, 10) : "");
+const jsonOf = (body: string | undefined): Record<string, unknown> | null => {
+  if (!body) return null;
+  try { const v: unknown = JSON.parse(body); return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null; } catch { return null; }
+};
+
+/** A question and its best answers (accepted first, then by votes) from the Stack Exchange API. */
+export function formatStackExchange(question: unknown, answers: unknown, maxChars: number): { text: string; title: string } | null {
+  const q = rec(arr(rec(question).items)[0]);
+  if (typeof q.question_id !== "number") return null;
+  const title = decodeEntities(str(q.title));
+  const site = /^https?:\/\/([^/]+)/.exec(str(q.link))?.[1]?.replace(/^www\./, "") ?? "stackoverflow.com";
+  const licence = str(q.content_license) || "CC BY-SA";
+  const owner = decodeEntities(str(rec(q.owner).display_name));
+  const list = arr(rec(answers).items).map(rec).filter((a) => typeof a.answer_id === "number")
+    .sort((a, b) => Number(b.is_accepted === true) - Number(a.is_accepted === true) || num(b.score) - num(a.score)).slice(0, 5);
+  const tags = arr(q.tags).map(String).slice(0, 8).join(", ");
+  const head = [
+    `Stack Exchange question ${q.question_id} on ${site}: ${title}`,
+    `URL: ${str(q.link)}`,
+    ...(tags ? [`Tags: ${tags}`] : []),
+    `Asked${owner ? ` by ${owner}` : ""}${day(q.creation_date) ? ` on ${day(q.creation_date)}` : ""}. Score ${num(q.score)}, ${num(q.answer_count)} answer${num(q.answer_count) === 1 ? "" : "s"}${q.is_answered === true ? ", answered" : ""}${num(q.view_count) ? `, ${num(q.view_count).toLocaleString("en-US")} views` : ""}.`,
+    `Source: the Stack Exchange API. User contributions are licensed ${licence}; credit the authors and link the question.`,
+  ];
+  // The question may take up to 40% of the budget, then every answer shares what is left.
+  const qBudget = Math.max(800, Math.floor(maxChars * 0.4));
+  const questionText = richHtmlToText(str(q.body), qBudget);
+  const used = head.join("\n").length + questionText.length + 40;
+  const each = list.length ? Math.max(600, Math.floor((maxChars - used) / list.length)) : 0;
+  const parts = [...head, "", "Question:", questionText];
+  list.forEach((a, i) => {
+    const by = decodeEntities(str(rec(a.owner).display_name));
+    const text = richHtmlToText(str(a.body), 60_000);
+    parts.push("", `Answer ${i + 1} (${a.is_accepted === true ? "accepted, " : ""}score ${num(a.score)}${by ? `, by ${by}` : ""}${day(a.creation_date) ? `, ${day(a.creation_date)}` : ""}):`, text.length > each ? `${text.slice(0, each)}\n[... answer cut at ${each} characters; the full answer is at ${str(q.link)}]` : text);
+  });
+  if (!list.length) parts.push("", num(q.answer_count) ? "Answers: the API returned none for this question." : "Answers: none yet.");
+  return { text: parts.join("\n"), title };
+}
+
+const gitUrl = (v: unknown): string => {
+  const raw = typeof v === "string" ? v : str(rec(v).url);
+  return raw.replace(/^git\+/, "").replace(/^git:\/\//, "https://").replace(/^ssh:\/\/git@/, "https://").replace(/\.git$/, "");
+};
+const bytes = (n: number): string => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} kB` : `${n} B`);
+
+/** A package page from the npm registry's version document (+ weekly downloads and the README when they came). */
+export function formatNpm(meta: unknown, readme: string | undefined, downloads: unknown, maxChars: number): { text: string; title: string } | null {
+  const m = rec(meta);
+  const name = str(m.name), version = str(m.version);
+  if (!name || !version) return null;
+  const deps = Object.entries(rec(m.dependencies)).map(([k, v]) => `${k}@${String(v)}`);
+  const lic = typeof m.license === "string" ? m.license : str(rec(m.license).type);
+  const maint = arr(m.maintainers).map((x) => str(rec(x).name)).filter(Boolean);
+  const weekly = num(rec(downloads).downloads);
+  const dep = str(m.deprecated);
+  const lines = [
+    `npm package ${name}`,
+    `Version: ${version}`,
+    ...(dep ? [`Deprecated: ${dep}`] : []),
+    ...(str(m.description) ? [`Description: ${decodeEntities(str(m.description))}`] : []),
+    ...(lic ? [`License: ${lic}`] : []),
+    ...(str(m.homepage) ? [`Homepage: ${str(m.homepage)}`] : []),
+    ...(gitUrl(m.repository) ? [`Repository: ${gitUrl(m.repository)}`] : []),
+    ...(str(rec(m.bugs).url) ? [`Issues: ${str(rec(m.bugs).url)}`] : []),
+    ...(arr(m.keywords).length ? [`Keywords: ${arr(m.keywords).map(String).slice(0, 12).join(", ")}`] : []),
+    ...(maint.length ? [`Maintainers: ${maint.slice(0, 8).join(", ")}${maint.length > 8 ? `, and ${maint.length - 8} more` : ""}`] : []),
+    `Dependencies: ${deps.length ? deps.slice(0, 20).join(", ") + (deps.length > 20 ? `, and ${deps.length - 20} more` : "") : "none"}`,
+    ...(str(rec(m.engines).node) ? [`Node: ${str(rec(m.engines).node)}`] : []),
+    ...(num(rec(m.dist).unpackedSize) ? [`Unpacked size: ${bytes(num(rec(m.dist).unpackedSize))}`] : []),
+    ...(weekly ? [`Weekly downloads: ${weekly.toLocaleString("en-US")}`] : []),
+    `Pages: https://www.npmjs.com/package/${name}  https://registry.npmjs.org/${name.replace("/", "%2f")}`,
+  ];
+  const head = lines.join("\n");
+  const room = Math.max(500, maxChars - head.length - 60);
+  const body = readme ? `\n\nREADME (version ${version}):\n${readme.slice(0, room)}${readme.length > room ? `\n[... README cut; ${readme.length - room} more characters]` : ""}` : "\n\nREADME: not available from the registry's file service for this version.";
+  return { text: head + body, title: `${name} ${version}` };
+}
+
+const npmPath = (name: string): string => name.replace("/", "%2f");
+
+/** What to fetch for a route and how to turn it into text. Everything is a public, documented,
+ *  key-free endpoint (api.stackexchange.com, registry.npmjs.org, api.npmjs.org, cdn.jsdelivr.net). */
+export function adapterPlan(a: Adapter): AdapterPlan {
+  if (a.id === "stackexchange") {
+    const site = encodeURIComponent(a.site);
+    return {
+      id: a.id,
+      requests: [
+        { key: "question", url: `${SE_API}/questions/${a.questionId}?site=${site}&filter=withbody` },
+        { key: "answers", url: `${SE_API}/questions/${a.questionId}/answers?site=${site}&filter=withbody&order=desc&sort=votes&pagesize=5`, optional: true },
+      ],
+      finish: (b, maxChars) => {
+        const q = jsonOf(b.question);
+        return q ? formatStackExchange(q, jsonOf(b.answers) ?? {}, maxChars) : null;
+      },
+    };
+  }
+  const at = `${a.name}@${a.version}`;
+  return {
+    id: a.id,
+    requests: [
+      { key: "meta", url: `https://registry.npmjs.org/${npmPath(a.name)}/${encodeURIComponent(a.version)}` },
+      { key: "downloads", url: `https://api.npmjs.org/downloads/point/last-week/${npmPath(a.name)}`, optional: true },
+      { key: "readme", url: `https://cdn.jsdelivr.net/npm/${at}/README.md`, optional: true },
+    ],
+    finish: (b, maxChars) => {
+      const meta = jsonOf(b.meta);
+      return meta ? formatNpm(meta, b.readme, jsonOf(b.downloads), maxChars) : null;
+    },
+  };
 }

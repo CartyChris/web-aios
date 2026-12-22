@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
+import { followPublic } from "@/lib/ssrf";
 import {
-  SEARCH_ENGINES, formatHits, formatPage, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
-  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, videoFromPlayer,
+  SEARCH_ENGINES, adapterPlan, formatPage, formatSearchRun, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
+  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, routeAdapter, runSearch, videoFromPlayer,
 } from "@/lib/webread";
 import { mediaEmbedFor } from "@/lib/media-embed";
 
@@ -20,22 +21,19 @@ const UA = "Mozilla/5.0 (compatible; Web-AIOS/1.0)";
 /** A consent cookie so a European data centre is not answered with a cookie wall. Says nothing about the user. */
 const HEADERS = { "user-agent": UA, accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", "accept-language": "en-US,en;q=0.9", cookie: "CONSENT=YES+1; SOCS=CAI" };
 
-async function get(target: string): Promise<{ finalUrl: string; status: number; type: string; body: string }> {
-  let current = target;
-  for (let hop = 0; hop <= 4; hop++) {
-    const url = await assertPublic(current);
-    const res = await fetch(url, { redirect: "manual", headers: HEADERS, signal: AbortSignal.timeout(15000) });
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("location");
-      if (!loc) throw new Error("Redirect without a location.");
-      current = new URL(loc, url).toString();
-      continue;
-    }
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength > MAX_BYTES) throw new Error("That page is larger than 4 MB.");
-    return { finalUrl: current, status: res.status, type: res.headers.get("content-type") ?? "", body: new TextDecoder().decode(buf) };
-  }
-  throw new Error("Too many redirects.");
+/** The documented public APIs (Stack Exchange, npm) are asked as what we are, with no cookie. */
+const API_HEADERS = { "user-agent": "Web-AIOS/1.0 (agent web tools; +https://web-aios.vercel.app)", accept: "application/json, text/markdown;q=0.9, */*;q=0.5" };
+
+/** A page, with the SSRF gate on every hop (ssrf.ts followPublic). `headers` defaults to a browser-like
+ *  request; the official APIs below get an honest one. */
+async function get(target: string, headers: Record<string, string> = HEADERS): Promise<{ finalUrl: string; status: number; type: string; body: string }> {
+  const { res, finalUrl } = await followPublic(target, {
+    assert: assertPublic,
+    fetchOne: (url) => fetch(url, { redirect: "manual", headers, signal: AbortSignal.timeout(15000) }),
+  });
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength > MAX_BYTES) throw new Error("That page is larger than 4 MB.");
+  return { finalUrl, status: res.status, type: res.headers.get("content-type") ?? "", body: new TextDecoder().decode(buf) };
 }
 
 const json = (o: Record<string, unknown>, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
@@ -61,6 +59,19 @@ async function video(id: string, maxChars: number) {
   return { text: formatVideo(v, transcript, why), title: v.title, thin: false };
 }
 
+/** Sites that answer a server with a bot check but publish an official API: Stack Exchange and npm.
+ *  Null when the URL is not one of them or the API did not answer, so the page is read the usual way. */
+async function viaAdapter(target: string, maxChars: number) {
+  const ad = routeAdapter(target);
+  if (!ad) return null;
+  const plan = adapterPlan(ad);
+  const got = await Promise.all(plan.requests.map(async (r) => {
+    try { const x = await get(r.url, API_HEADERS); return [r.key, x.status === 200 ? x.body : undefined] as const; } catch { return [r.key, undefined] as const; }
+  }));
+  const out = plan.finish(Object.fromEntries(got), maxChars);
+  return out ? { text: out.text, title: out.title, thin: false, source: plan.id } : null;
+}
+
 export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
   const kind = p.get("kind") ?? "page";
@@ -73,15 +84,8 @@ export async function GET(req: NextRequest) {
         const r = await get(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
         return json({ text: formatVideoHits(q, parseYoutubeResults(r.body)), engine: "youtube" });
       }
-      const tried: string[] = [];
-      for (const e of SEARCH_ENGINES) {
-        try {
-          const r = await get(e.url(q));
-          const hits = r.status === 200 ? e.parse(r.body) : [];
-          if (hits.length) return json({ text: formatHits(q, e.id, hits.slice(0, 10)), engine: e.id, count: hits.length });
-          tried.push(`${e.id}: no results (status ${r.status})`);
-        } catch (err) { tried.push(`${e.id}: ${err instanceof Error ? err.message : "failed"}`); }
-      }
+      const { run, tried } = await runSearch(q, SEARCH_ENGINES, async (e) => { const r = await get(e.url(q)); return { status: r.status, body: r.body }; });
+      if (run) return json({ text: formatSearchRun(q, run), engine: run.engine, count: run.hits.length, ...(run.weak ? { weak: true } : {}) });
       return json({ text: "", error: `Every search engine refused this server. ${tried.join("; ")}. Connect your computer in Bridge and search there.`, thin: true });
     }
 
@@ -95,6 +99,8 @@ export async function GET(req: NextRequest) {
         if (v) return json(v);
       }
     }
+    const viaApi = await viaAdapter(target, maxChars);
+    if (viaApi) return json(viaApi);
     const r = await get(target);
     if (!/html|xml|text/i.test(r.type) && r.type) return json({ text: `URL: ${r.finalUrl}\nType: ${r.type}\n(Not a text page; ${r.body.length} bytes.)`, title: "", thin: false });
     const f = pageFacts(r.body, r.finalUrl);
