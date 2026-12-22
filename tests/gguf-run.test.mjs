@@ -153,6 +153,9 @@ test("the engine core goes through engineArgs and the driver, and imports wllama
   assert.equal(/^import (?!type)[^\n]*@wllama\/wllama/m.test(src), false, "wllama is imported only on demand");
   // A model already loaded stays as it is until the person reloads it: ensure() is keyed by the name alone.
   assert.ok(src.includes("if (live?.name === name) return live.w;"));
+  // The engine itself is built exactly as before settings existed.
+  assert.ok(src.includes('new Wllama({ default: "/wllama/main/wllama.wasm" }, { suppressNativeLog: true, logger: LoggerWithoutDebug })'));
+  assert.ok(src.includes('w.setCompat({ wasm: "/wllama/compat/wllama.wasm" })'));
   assert.equal(/\.subscribe\(/.test(src), false, "the engine never watches the settings");
   // A reload waits for a reply in progress.
   assert.equal((src.match(/A reply is being written/g) ?? []).length >= 3, true);
