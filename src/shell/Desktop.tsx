@@ -13,8 +13,6 @@ import { LAYOUTS } from "@/lib/zones";
 import { WindowFrame } from "./Window";
 import { Dock, NARROW_DOCK } from "./Dock";
 import { TopBar } from "./TopBar";
-import { Launcher } from "./Launcher";
-import { CommandPalette } from "./CommandPalette";
 import { WidgetLayer } from "./Widgets";
 import { Wallpaper } from "./Wallpaper";
 import { MobileShell } from "./MobileShell";
@@ -22,7 +20,6 @@ import { useViewport } from "@/lib/useViewport";
 import { chooseShell, offerPhoneView } from "@/lib/shell-mode";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
-import { PetLayer } from "./pets";
 import { CustomizeLayer } from "./CustomizeLayer";
 import { DesktopIcons } from "./DesktopIcons";
 import { PinPicker } from "./PinPicker";
@@ -38,9 +35,10 @@ import { chordMatches } from "@/lib/keyhelp";
 import { installViewportFit } from "@/kernel/viewport";
 import { installBridgePairing } from "@/kernel/bridge";
 import { installOperatorLink } from "@/kernel/operator-link";
-import { ShortcutSheet } from "./ShortcutSheet";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 import { MotionLayer } from "./MotionLayer";
+// Parts the first screen does not need load apart from it (see lazy-parts.tsx).
+import { Launcher, CommandPalette, ShortcutSheet, PetLayer, preloadShellParts } from "./lazy-parts";
 
 export function Desktop() {
   const hydrated = useHydrated();
@@ -89,7 +87,8 @@ export function Desktop() {
     // them on the bus.
     instrumentVfs();
     const stopTriggers = startTriggerRuntime();
-    return () => { stopSpans(); stopActivity(); stopTriggers(); stopWebMcp(); };
+    const stopPreload = preloadShellParts();
+    return () => { stopSpans(); stopActivity(); stopTriggers(); stopWebMcp(); stopPreload(); };
   }, []);
 
   // ── Handoff ───────────────────────────────────────────────────────────────

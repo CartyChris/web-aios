@@ -8,7 +8,7 @@ import { useSettings } from "@/kernel/settings";
 import { APPS, getApp } from "@/kernel/registry";
 import type { AppManifest } from "@/kernel/types";
 import { Wallpaper } from "./Wallpaper";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette } from "./lazy-parts";
 import { cn } from "@/lib/cn";
 import { useViewport } from "@/lib/useViewport";
 import { Icon } from "./icons";
