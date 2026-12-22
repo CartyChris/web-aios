@@ -2,7 +2,11 @@
    script) on a PRODUCTION build. Same steps every time, so
    two builds can be compared. Reports:
    - drag: main-thread ms per pointer move with six apps open, and localStorage writes
-   - open: ms from app:open until the app has drawn, first time and second time */
+   - open: ms from app:open until the app has drawn, first time and second time
+   On the phone shell (--phone in scripts/cdp.mjs) there are no windows to open or drag, so it
+   returns { shell: "phone" } at once. Idle cost is not measured here: a loop in the page that
+   pings itself to see how busy the page is starves rendering and shows stalls a quiet page does
+   not have. Use scripts/cdp.mjs --idle=5, which reads the browser's own counters. */
 await (async () => {
   const A = window.__aios, wm = () => A.stores.wm.getState();
   const task = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
@@ -13,6 +17,7 @@ await (async () => {
     while (!drawn(id) && performance.now() - t < 8000) await task();
     return { id, ms: +(performance.now() - t).toFixed(1) };
   };
+  if (!document.querySelector("[data-dock]")) return { shell: "phone" };
   wm().closeAll(); await sleep(400);
   const first = {}, second = {};
   for (const a of ["notes", "files", "tasks", "sheets", "settings", "calc"]) { first[a] = (await open(a)).ms; await sleep(250); }
