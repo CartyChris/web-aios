@@ -10,6 +10,7 @@ import { WALLPAPERS } from "@/kernel/themes";
 import { useCustomThemes, allThemes } from "@/kernel/customthemes";
 import { useScenes } from "@/kernel/scenes";
 import { LAYOUTS } from "@/lib/zones";
+import { SNAP_ZONES } from "@/lib/shellnav";
 import { describeScene } from "@/lib/scenes";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
@@ -93,7 +94,21 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       })),
     );
 
+    // Snap the window that has focus: the zones that drag-to-snap and the
+    // window.snapLeft and window.snapRight keys already use, for anyone who
+    // has no keyboard shortcut handy (a tablet) or has not learned them.
+    const target = wm.focused;
     out.push(
+      ...(target
+        ? SNAP_ZONES.map(({ zone, label }) => ({
+            id: `snap:${zone}`,
+            label: `Snap window: ${label}`,
+            hint: "the focused window",
+            group: "Window",
+            icon: "layout",
+            run: () => wm.snap(target, zone),
+          }))
+        : []),
       ...LAYOUTS.map((l) => ({
         id: `layout:${l.id}`,
         label: `Layout: ${l.name}`,

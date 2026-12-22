@@ -7,6 +7,7 @@ import { useSettings } from "@/kernel/settings";
 import { bus } from "@/kernel/bus";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
 import { cn } from "@/lib/cn";
+import { isGridKey, moveGridIndex, rankApps } from "@/lib/shellnav";
 import { Icon } from "@/shell/icons";
 
 /** Mounted only while open (see Desktop), so its state is fresh on every
@@ -26,12 +27,28 @@ export function Launcher({ onClose }: { onClose: () => void }) {
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const results = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return APPS.filter((a) => cat === "all" || a.category === cat).filter(
-      (a) => !needle || a.name.toLowerCase().includes(needle) || a.description.toLowerCase().includes(needle) || a.id.includes(needle),
-    );
-  }, [q, cat]);
+  // Best match first (name prefix, then word prefix, then contains), so the
+  // Enter below opens what the person meant rather than the first in the list.
+  const results = useMemo(
+    () => rankApps(APPS.filter((a) => cat === "all" || a.category === cat), q),
+    [q, cat],
+  );
+
+  /** Arrow keys move focus over the grid; the number of columns is whatever
+   *  the browser laid out, read from the cards that share the first row. */
+  const onGridKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if (!isGridKey(e.key)) return;
+    const cards = Array.from(gridRef.current?.querySelectorAll<HTMLElement>("button[data-app-id]") ?? []);
+    const at = cards.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    e.preventDefault();
+    const wrap = cards.findIndex((c) => c.offsetTop !== cards[0].offsetTop);
+    const next = moveGridIndex(at, e.key, wrap === -1 ? cards.length : wrap, cards.length);
+    if (next < 0) { inputRef.current?.focus(); return; }
+    cards[next].focus();
+    cards[next].scrollIntoView({ block: "nearest" });
+  };
 
   /** Drop it in the first free grid slot rather than on top of something. */
   const pin = useCallback((id: string, name: string) => {
@@ -98,6 +115,10 @@ export function Launcher({ onClose }: { onClose: () => void }) {
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
           if (e.key === "Enter" && results[0]) launch(results[0].id);
+          if (e.key === "ArrowDown") {
+            const first = gridRef.current?.querySelector<HTMLElement>("button[data-app-id]");
+            if (first) { e.preventDefault(); first.focus(); }
+          }
         }}
         placeholder="Search apps…"
         className="os-input mb-3 max-w-lg text-center text-base"
@@ -117,7 +138,7 @@ export function Launcher({ onClose }: { onClose: () => void }) {
         ))}
       </div>
 
-      <div ref={gridRef} className="grid w-full max-w-5xl gap-3 overflow-y-auto pb-16" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
+      <div ref={gridRef} onKeyDown={onGridKey} className="grid w-full max-w-5xl gap-3 overflow-y-auto pb-16" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
         {results.map((app, i) => (
           <button
             key={app.id}
