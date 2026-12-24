@@ -77,6 +77,7 @@ export function pinnedFetch(input: string | URL, init: RequestInit = {}, refuses
   const attempt = (retry: boolean): Promise<Response> => new Promise((resolve, reject) => {
     // Sockets are pooled only among requests made here, so every reused one passed the lookup
     // below. A request that must not be sent twice gets a fresh connection.
+    let answered = false;
     const req = send(u, {
       method,
       headers,
@@ -91,6 +92,7 @@ export function pinnedFetch(input: string | URL, init: RequestInit = {}, refuses
         });
       },
     }, (res) => {
+      answered = true;
       // A throw here would be uncaught (status 999, a header with a bad byte), so it rejects instead.
       try {
         resolve(toResponse(res, method));
@@ -104,7 +106,7 @@ export function pinnedFetch(input: string | URL, init: RequestInit = {}, refuses
     req.on("upgrade", (_res, socket) => { socket.destroy(); reject(new Error("The server asked to switch protocols.")); });
     req.on("error", (e: NodeJS.ErrnoException) => {
       // The server may close an idle pooled connection just as it is reused.
-      if (retry && repeatable && req.reusedSocket && e.code === "ECONNRESET") resolve(attempt(false));
+      if (retry && !answered && repeatable && req.reusedSocket && e.code === "ECONNRESET") resolve(attempt(false));
       else reject(e);
     });
     if (body) req.write(body);
@@ -142,16 +144,16 @@ function toResponse(res: IncomingMessage, method: string): Response {
     if (Array.isArray(v)) for (const one of v) h.append(k, one);
     else if (v !== undefined) h.set(k, v);
   }
-  if (method === "HEAD" || status === 204 || status === 205 || status === 304) {
-    const empty = new Response(null, { status, statusText: res.statusMessage, headers: h });
-    res.resume();
-    return empty;
-  }
   const encodings = (h.get("content-encoding") ?? "").toLowerCase().split(",").map((e) => e.trim()).filter((e) => e && e !== "identity");
   // Unknown or stacked past reason: handed on as it came, header and all.
   const decoders = encodings.length <= 3 && status !== 206 ? encodings.reverse().map(decoderFor) : [];
   const decode = decoders.length > 0 && decoders.every(Boolean);
   if (decode) { h.delete("content-encoding"); h.delete("content-length"); }
+  if (method === "HEAD" || status === 204 || status === 205 || status === 304) {
+    const empty = new Response(null, { status, statusText: res.statusMessage, headers: h });
+    res.resume();
+    return empty;
+  }
   const stream = decode ? (decoders as Transform[]).reduce<Readable>((from, to) => pipeline(from, to, () => {}), res) : res;
   return new Response(Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>, { status, statusText: res.statusMessage, headers: h });
 }

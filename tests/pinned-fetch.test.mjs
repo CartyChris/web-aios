@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { brotliCompressSync, gzipSync } from "node:zlib";
+import { brotliCompressSync, createGzip, gzipSync } from "node:zlib";
 import { pinnedFetch } from "../.test-build/server-guard.js";
 import { isPrivateAddress } from "../.test-build/ssrf.js";
 
@@ -89,5 +89,37 @@ test("an abort or timeout ends the request with the signal's own reason", async 
   try {
     await assert.rejects(pinnedFetch(s.url, { signal: AbortSignal.timeout(200) }, any), { name: "TimeoutError" });
     await assert.rejects(pinnedFetch(s.url, { signal: AbortSignal.abort() }, any), { name: "AbortError" });
+  } finally { s.close(); }
+});
+
+test("a compressed event stream arrives piece by piece, and a HEAD claims no encoding", async () => {
+  let finish;
+  const s = await serve((q, r) => {
+    r.writeHead(200, { "content-type": "text/event-stream", "content-encoding": "gzip" });
+    if (q.method === "HEAD") return r.end();
+    const gz = createGzip();
+    gz.pipe(r);
+    gz.write("data: first\n\n");
+    gz.flush();
+    finish = () => gz.end("data: last\n\n");
+  });
+  try {
+    const res = await pinnedFetch(s.url, { signal: AbortSignal.timeout(20000) }, any);
+    const reader = res.body.getReader();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "data: first\n\n", "before the server has finished");
+    finish();
+    assert.equal(new TextDecoder().decode((await reader.read()).value), "data: last\n\n");
+    assert.equal((await pinnedFetch(s.url, { method: "HEAD" }, any)).headers.get("content-encoding"), null);
+  } finally { s.close(); }
+});
+
+test("an old request's timeout does not cut a later one on the same pooled connection", async () => {
+  const ports = [];
+  const s = await serve((q, r) => { ports.push(q.socket.remotePort); setTimeout(() => r.end("ok"), q.url === "/slow" ? 600 : 0); });
+  try {
+    assert.equal(await (await pinnedFetch(`${s.url}/fast`, { signal: AbortSignal.timeout(250) }, any)).text(), "ok");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await (await pinnedFetch(`${s.url}/slow`, {}, any)).text(), "ok");
+    assert.equal(ports[1], ports[0], "control: the connection was reused");
   } finally { s.close(); }
 });
