@@ -10,6 +10,7 @@
    PURE: strings in, strings out. No DOM, no clock, no `@/`. The route (/api/proxy) fetches. */
 
 import { scrubSecrets } from "./operator";
+import { dropTags, pageTitle, replaceSpans, spans } from "./html-scan";
 
 export interface PageLink { text: string; href: string }
 export interface PageFacts {
@@ -34,12 +35,12 @@ export function decodeEntities(s: string): string {
   });
 }
 
-const stripTags = (s: string): string => decodeEntities(s.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const stripTags = (s: string): string => decodeEntities(dropTags(s, " ")).replace(/\s+/g, " ").trim();
 
 /** The content of a <meta> tag by name or property, in either attribute order. */
 export function metaContent(html: string, key: string): string {
   const k = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  const tags = (html.match(/<meta\b[^>]*>?/gi) ?? []).filter((t) => t.endsWith(">"));
   for (const t of tags) {
     if (!new RegExp(`(?:name|property|itemprop)\\s*=\\s*["']${k}["']`, "i").test(t)) continue;
     const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(t);
@@ -50,12 +51,10 @@ export function metaContent(html: string, key: string): string {
 
 /** Plain text of a page: scripts and chrome dropped, block ends kept as line breaks. */
 export function htmlToText(html: string, max = 200_000): string {
+  const bare = replaceSpans(html, /<(script|style|noscript|svg|template|head)\b/gi, (m) => new RegExp(`</${m[1]}>`, "gi"), " ");
+  const uncommented = replaceSpans(bare, /<!--/g, () => /-->/g, " ");
   return decodeEntities(
-    html
-      .replace(/<(script|style|noscript|svg|template|head)\b[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<\/(p|div|h[1-6]|li|tr|section|article|br|header|footer|nav|ul|ol|table|blockquote|pre)>|<br\s*\/?>/gi, "\n")
-      .replace(/<[^>]+>/g, " "),
+    dropTags(uncommented.replace(/<\/(p|div|h[1-6]|li|tr|section|article|br|header|footer|nav|ul|ol|table|blockquote|pre)>|<br\s*\/?>/gi, "\n"), " "),
   )
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
@@ -68,14 +67,17 @@ export function htmlToText(html: string, max = 200_000): string {
 export function extractLinks(html: string, base: string, cap = 60): PageLink[] {
   const out: PageLink[] = [];
   const seen = new Set<string>();
-  const re = /<a\b[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) && out.length < cap) {
+  // The optional middle keeps a ">" inside a quoted href from ending the tag early.
+  const open = /<a\b(?:[^>]*?href\s*=\s*(?:"[^"]*"|'[^']*'))?[^>]*>?/gi;
+  const HREF = /href\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+  for (const a of spans(html, open, (m) => (m[0].endsWith(">") && HREF.test(m[0]) ? /<\/a>/gi : null))) {
+    if (out.length >= cap) break;
+    const m = HREF.exec(a.open[0]) as RegExpExecArray;
     const raw = decodeEntities(m[1] ?? m[2] ?? "").trim();
     if (!raw || /^(#|javascript:|mailto:|tel:|data:)/i.test(raw)) continue;
     let href: string;
     try { const u = new URL(raw, base); if (u.protocol !== "http:" && u.protocol !== "https:") continue; u.hash = ""; href = u.toString(); } catch { continue; }
-    const text = stripTags(m[3]).slice(0, 120);
+    const text = stripTags(a.inner).slice(0, 120);
     if (!text || seen.has(href)) continue;
     seen.add(href);
     out.push({ text, href });
@@ -84,13 +86,15 @@ export function extractLinks(html: string, base: string, cap = 60): PageLink[] {
 }
 
 export function pageFacts(html: string, finalUrl: string): PageFacts {
-  const title = decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").replace(/\s+/g, " ").trim() || metaContent(html, "og:title");
+  const title = decodeEntities(pageTitle(html)).replace(/\s+/g, " ").trim() || metaContent(html, "og:title");
   const description = metaContent(html, "og:description") || metaContent(html, "description") || metaContent(html, "twitter:description");
   const siteName = metaContent(html, "og:site_name");
   const headings: string[] = [];
-  const hre = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
-  let h: RegExpExecArray | null;
-  while ((h = hre.exec(html)) && headings.length < 20) { const t = stripTags(h[2]).slice(0, 140); if (t) headings.push(t); }
+  for (const h of spans(html, /<h([1-3])\b[^>]*>?/gi, (m) => (m[0].endsWith(">") ? new RegExp(`</h${m[1]}>`, "gi") : null))) {
+    if (headings.length >= 20) break;
+    const t = stripTags(h.inner).slice(0, 140);
+    if (t) headings.push(t);
+  }
   return { title: title.slice(0, 300), description: description.slice(0, 600), siteName, headings, links: extractLinks(html, finalUrl), text: htmlToText(html) };
 }
 

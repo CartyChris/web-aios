@@ -101,8 +101,11 @@ export function unproxify(url: string, prefix: string): string | null {
  *  images load through the proxy. */
 export function rewriteCss(css: string, base: string, prefix: string): string {
   return css
-    .replace(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi, (whole, q: string, u: string) => {
+    // An unquoted url cannot hold "(" or quotes, so each "url(" is read once however many there are.
+    .replace(/url\(\s*(?:(?:"([^"]*)"|'([^']*)'|([^"'()\s]+(?:\s+[^"'()\s]+)*))\s*)?\)/gi, (whole, dq?: string, sq?: string, bare?: string) => {
+      const u = dq ?? sq ?? bare ?? "";
       if (!u.trim()) return whole;
+      const q = dq !== undefined ? '"' : sq !== undefined ? "'" : "";
       return `url(${q}${proxify(u, base, prefix)}${q})`;
     })
     .replace(/@import\s+(["'])([^"']+)\1/gi, (_w, q: string, u: string) => `@import ${q}${proxify(u, base, prefix)}${q}`);
@@ -113,7 +116,7 @@ export function rewriteSrcset(value: string, base: string, prefix: string): stri
   return value
     .split(/,(?=\s*\S)/)
     .map((part) => {
-      const m = /^(\s*)(\S+)(.*)$/.exec(part);
+      const m = /^(\s*)(\S+)([\s\S]*)$/.exec(part);
       if (!m) return part;
       return `${m[1]}${proxify(m[2], base, prefix)}${m[3]}`;
     })
@@ -148,7 +151,7 @@ const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;
 
 /** Resolve the effective document base: a page's own <base href> wins. */
 export function effectiveBase(html: string, pageUrl: string): string {
-  const m = /<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
+  const m = /<base\b[^<>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
   const raw = m ? decodeEntities(m[1] ?? m[2] ?? m[3] ?? "") : "";
   if (!raw) return pageUrl;
   try { return new URL(raw, pageUrl).href; } catch { return pageUrl; }
@@ -164,7 +167,8 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
   }
   const wanted = new Set(URL_ATTRS[tag] ?? []);
   const out = attrs.replace(
-    /([^\s=/>"']+)(\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>"']+))/g,
+    // A name starts only after a separator, so a very long run of name characters is read once.
+    /(?<![^\s=/>"'])([^\s=/>"']+)(\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>"']+))/g,
     (whole, rawName: string, _eq: string, _v: string, d?: string, sq?: string, bare?: string) => {
       const attr = rawName.toLowerCase();
       const value = decodeEntities(d ?? sq ?? bare ?? "");
@@ -175,7 +179,7 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
       if (attr === "style") return `${rawName}="${escapeAttr(rewriteCss(value, base, prefix))}"`;
       if (attr === "srcset" || attr === "imagesrcset") return `${rawName}="${escapeAttr(rewriteSrcset(value, base, prefix))}"`;
       if (tag === "meta" && attr === "content" && /http-equiv\s*=\s*["']?refresh/i.test(attrs)) {
-        const r = /^(\s*\d+\s*[;,]\s*url\s*=\s*)(["']?)(.+?)\2\s*$/i.exec(value);
+        const r = /^(\s*\d+\s*[;,]\s*url\s*=\s*)(["']?)(.+?)\2$/i.exec(value.trim());
         return r ? `${rawName}="${escapeAttr(r[1] + proxify(r[3], base, prefix))}"` : whole;
       }
       if (wanted.has(attr)) return `${rawName}="${escapeAttr(proxify(value, base, prefix))}"`;
@@ -190,14 +194,17 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
  *  bodies are not touched except that <style> bodies get CSS rewriting. */
 export function rewriteHtml(html: string, pageUrl: string, prefix: string, headInject: string): string {
   const base = effectiveBase(html, pageUrl);
-  const re = /<!--[\s\S]*?-->|<(script|style|textarea|title|noscript)\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1\s*>|<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  // Linear on hostile input. A comment or raw-text element that is never closed runs to the end,
+  // as it does in a browser, and a tag's unquoted part stops at the next "<name", so the search
+  // does not start over inside what it has already read.
+  const re = /<!--(?:-?>|[\s\S]*?(?:-->|$))|<(script|style|textarea|title|noscript)\b((?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*)>([\s\S]*?)(<\/\1(?=[\s/>])[^<>]*>|$)|<([a-zA-Z][\w:-]*)((?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*)>/gi;
   let injected = false;
-  let body = html.replace(re, (whole, rawTag?: string, rawAttrs?: string, inner?: string, tag?: string, attrs?: string) => {
+  let body = html.replace(re, (whole, rawTag?: string, rawAttrs?: string, inner?: string, closer?: string, tag?: string, attrs?: string) => {
     if (whole.startsWith("<!--")) return whole;
     if (rawTag) {
       const open = rewriteTag(rawTag, rawAttrs ?? "", base, prefix) ?? "";
       const content = rawTag.toLowerCase() === "style" ? rewriteCss(inner ?? "", base, prefix) : inner ?? "";
-      return `${open}${content}</${rawTag}>`;
+      return `${open}${content}${closer ?? ""}`;
     }
     const name = tag ?? "";
     const rewritten = rewriteTag(name, attrs ?? "", base, prefix);
@@ -209,7 +216,7 @@ export function rewriteHtml(html: string, pageUrl: string, prefix: string, headI
     return rewritten;
   });
   if (!injected) {
-    const htmlOpen = /<html\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(body);
+    const htmlOpen = /<html\b(?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*>/i.exec(body);
     body = htmlOpen
       ? body.slice(0, htmlOpen.index + htmlOpen[0].length) + `<head>${headInject}</head>` + body.slice(htmlOpen.index + htmlOpen[0].length)
       : headInject + body;

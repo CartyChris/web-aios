@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
 import { pinnedFetch } from "@/lib/server-guard";
 import { readCapped } from "@/lib/read-capped";
+import { htmlToProse, pageTitle } from "@/lib/html-scan";
 import { frameVerdict } from "@/lib/webproxy";
 import { INERT_CSP, relayedType } from "@/lib/relay-guard";
 
@@ -83,8 +84,8 @@ export async function GET(req: NextRequest) {
         finalUrl: current,
         status: res.status,
         contentType: type,
-        title: extractTitle(text),
-        text: mode === "html" ? text : toPlainText(text),
+        title: pageTitle(text).trim().slice(0, 300),
+        text: mode === "html" ? text : htmlToProse(text),
         html: mode === "html" ? text : undefined,
       });
     }
@@ -92,29 +93,4 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "Proxy request failed." }, { status: 400 });
   }
-}
-
-function extractTitle(html: string): string {
-  return html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim().slice(0, 300) ?? "";
-}
-
-/** Strip a page down to readable prose so an agent's context isn't 90% markup. */
-function toPlainText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<\/(p|div|h[1-6]|li|tr|section|article|br)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, 200_000);
 }
