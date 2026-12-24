@@ -166,6 +166,8 @@
     "src/lib/dsh/webtools.ts",
     "src/lib/harness/pagetools.ts",
     "src/lib/youtube.ts",
-    "src/lib/page-health.ts"
+    "src/lib/page-health.ts",
+    "src/lib/public-url.ts",
+    "src/lib/relay-guard.ts"
   ]
 }

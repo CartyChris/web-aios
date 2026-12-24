@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
 import { frameVerdict } from "@/lib/webproxy";
+import { INERT_CSP, relayedType } from "@/lib/relay-guard";
 
 // Node runtime, not edge: the SSRF guard below needs real DNS resolution, and
 // the edge runtime has no resolver.
@@ -17,6 +18,10 @@ export const maxDuration = 30;
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
+
+/** A raw body is somebody else's bytes on the OS's own origin: opened directly it must download
+ *  or show as text, never run. The app reads it with fetch, which none of this changes. */
+const INERT_HEADERS = { "content-security-policy": INERT_CSP, "x-content-type-options": "nosniff", "content-disposition": "attachment" };
 
 // assertPublic (the SSRF gate) lives in src/lib/public-url.ts, shared with the
 // rewriting proxy at /api/web so the two routes cannot drift apart.
@@ -64,7 +69,7 @@ export async function GET(req: NextRequest) {
       if (mode === "raw") {
         return new Response(buf, {
           status: res.status,
-          headers: { "content-type": type, "cache-control": "public, max-age=300" },
+          headers: { ...INERT_HEADERS, "content-type": relayedType(type), "cache-control": "public, max-age=300" },
         });
       }
 

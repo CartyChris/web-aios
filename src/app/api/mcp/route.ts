@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { lookup } from "node:dns/promises";
 import { isPrivateAddress } from "@/lib/ssrf";
+import { INERT_CSP, refusePost, relayedType } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -25,6 +26,8 @@ const ALLOWED_HEADERS = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
+  const refused = refusePost(req.headers);
+  if (refused) return json({ error: refused.error }, refused.status);
   let body: { url?: string; headers?: Record<string, string>; body?: string };
   try { body = await req.json(); } catch { return json({ error: "Malformed JSON body." }, 400); }
 
@@ -71,7 +74,12 @@ export async function POST(req: NextRequest) {
   }
 
   const text = await upstream.text();
-  const out = new Headers({ "content-type": upstream.headers.get("content-type") ?? "application/json" });
+  // Only the two types an MCP server speaks are passed through, and neither may run anything.
+  const out = new Headers({
+    "content-type": relayedType(upstream.headers.get("content-type") ?? "application/json", ["application/json", "text/event-stream"]),
+    "content-security-policy": INERT_CSP,
+    "x-content-type-options": "nosniff",
+  });
   // The session id is how every later call is routed, so it must survive the hop.
   const session = upstream.headers.get("mcp-session-id");
   if (session) out.set("mcp-session-id", session);
