@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { refusePost } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
 
@@ -12,6 +13,8 @@ const UPSTREAM = "https://api.typesafe.ai/v1/systemone";
 const TIMEOUT_MS = 15_000;
 
 export async function POST(req: NextRequest) {
+  const refused = refusePost(req.headers);
+  if (refused) return json({ error: refused.error }, refused.status);
   const key = req.headers.get("x-api-key")?.trim() || process.env.TYPESAFE_API_KEY?.trim() || "";
   if (!key) {
     return json({ error: "No TypeSafe API key. Add one in the System One app (it is saved under Settings as the typesafe key), or set TYPESAFE_API_KEY on the deployment." }, 400);

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getProvider } from "@/lib/providers";
 import { getMediaModel, type MediaJob, type MediaModel } from "@/lib/media";
+import { refusePost } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -29,7 +30,11 @@ interface Body {
   web?: boolean;
 }
 
+const VEO_OPERATION = /^(models\/[\w.-]+\/)?operations\/[\w-]+$/;
+
 export async function POST(req: NextRequest) {
+  const refused = refusePost(req.headers);
+  if (refused) return json({ error: refused.error }, refused.status);
   let body: Body;
   try { body = await req.json(); } catch { return json({ error: "Malformed JSON body." }, 400); }
 
@@ -49,6 +54,8 @@ export async function POST(req: NextRequest) {
   try {
     if (body.op === "poll") {
       if (!body.handle) return json({ error: "handle is required to poll." }, 400);
+      // A veo handle becomes a path on the provider, fetched with the key: only an operation name.
+      if (model.dialect === "google-veo" && !VEO_OPERATION.test(body.handle)) return json({ error: "That is not a video job handle." }, 400);
       return json(await poll(model, baseUrl, apiKey, body.handle));
     }
     const prompt = body.prompt?.trim();

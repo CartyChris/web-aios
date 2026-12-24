@@ -170,6 +170,9 @@
     "src/lib/public-url.ts",
     "src/lib/relay-guard.ts",
     "src/lib/read-capped.ts",
-    "src/lib/html-scan.ts"
+    "src/lib/html-scan.ts",
+    "src/lib/providers.ts",
+    "src/lib/media.ts",
+    "src/lib/cloudbrowser.ts"
   ]
 }
