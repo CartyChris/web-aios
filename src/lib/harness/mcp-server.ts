@@ -327,6 +327,8 @@ export async function handleMcpMessage(raw: unknown, opts: McpServerOptions): Pr
   }
 }
 
+const MAX_BATCH = 20;
+
 /** A batch is legal JSON-RPC and some clients send one. Notifications inside a
  *  batch produce no entry, and a batch of only notifications produces no reply
  *  at all — which the route must render as 202, not as an empty array. */
@@ -336,6 +338,8 @@ export async function handleMcpPayload(
 ): Promise<RpcResponse | RpcResponse[] | null> {
   if (Array.isArray(raw)) {
     if (raw.length === 0) return err(null, RPC.INVALID_REQUEST, "An empty batch is not a valid request.");
+    // One small request must not buy thousands of tool lists or live fetches.
+    if (raw.length > MAX_BATCH) return err(null, RPC.INVALID_REQUEST, `A batch may hold at most ${MAX_BATCH} messages.`);
     const out: RpcResponse[] = [];
     for (const one of raw) {
       const r = await handleMcpMessage(one, opts);

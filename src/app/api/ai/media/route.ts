@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getProvider } from "@/lib/providers";
 import { getMediaModel, type MediaJob, type MediaModel } from "@/lib/media";
+import { refusePost } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -29,7 +30,16 @@ interface Body {
   web?: boolean;
 }
 
+/* A provider that never answers must not hold the function until the platform kills it. All are
+   inside maxDuration, so the caller gets an error message rather than a dead request. */
+const GENERATE_MS = 240_000, SUBMIT_MS = 60_000, STATUS_MS = 30_000, DOWNLOAD_MS = 200_000;
+const deadline = (ms: number) => AbortSignal.timeout(ms);
+
+const VEO_OPERATION = /^(models\/[\w.-]+\/)?operations\/[\w-]+$/;
+
 export async function POST(req: NextRequest) {
+  const refused = refusePost(req.headers);
+  if (refused) return json({ error: refused.error }, refused.status);
   let body: Body;
   try { body = await req.json(); } catch { return json({ error: "Malformed JSON body." }, 400); }
 
@@ -49,6 +59,8 @@ export async function POST(req: NextRequest) {
   try {
     if (body.op === "poll") {
       if (!body.handle) return json({ error: "handle is required to poll." }, 400);
+      // A veo handle becomes a path on the provider, fetched with the key: only an operation name.
+      if (model.dialect === "google-veo" && !VEO_OPERATION.test(body.handle)) return json({ error: "That is not a video job handle." }, 400);
       return json(await poll(model, baseUrl, apiKey, body.handle));
     }
     const prompt = body.prompt?.trim();
@@ -83,6 +95,7 @@ async function generate(m: MediaModel, baseUrl: string, key: string, prompt: str
           messages: [{ role: "user", content: prompt }],
           ...(web ? { plugins: [{ id: "web", max_results: 3 }] } : {}),
         }),
+        signal: deadline(GENERATE_MS),
       });
       const data = await readJson(res) as {
         choices?: Array<{ message?: { images?: Array<{ image_url?: { url?: string } }>; content?: string } }>;
@@ -111,6 +124,7 @@ async function generate(m: MediaModel, baseUrl: string, key: string, prompt: str
           // and rejects the parameter outright.
           ...(m.model === "dall-e-3" ? { response_format: "b64_json" } : {}),
         }),
+        signal: deadline(GENERATE_MS),
       });
       const data = await readJson(res);
       const first = (data as { data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }> })?.data?.[0];
@@ -129,7 +143,7 @@ async function generate(m: MediaModel, baseUrl: string, key: string, prompt: str
       const payload = imagen
         ? { instances: [{ prompt }], parameters: { sampleCount: 1 } }
         : { contents: [{ role: "user", parts: [{ text: prompt }] }] };
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: deadline(GENERATE_MS) });
       const data = await readJson(res);
 
       if (imagen) {
@@ -156,6 +170,7 @@ async function generate(m: MediaModel, baseUrl: string, key: string, prompt: str
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1 } }),
+        signal: deadline(SUBMIT_MS),
       });
       const data = await readJson(res);
       const name = (data as { name?: string })?.name;
@@ -168,6 +183,7 @@ async function generate(m: MediaModel, baseUrl: string, key: string, prompt: str
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
         body: JSON.stringify({ model: m.model, prompt, ...(size ? { size } : {}) }),
+        signal: deadline(SUBMIT_MS),
       });
       const data = await readJson(res);
       const id = (data as { id?: string })?.id;
@@ -181,7 +197,7 @@ async function generate(m: MediaModel, baseUrl: string, key: string, prompt: str
 
 async function poll(m: MediaModel, baseUrl: string, key: string, handle: string): Promise<MediaJob> {
   if (m.dialect === "google-veo") {
-    const res = await fetch(`${baseUrl}/${handle}?key=${encodeURIComponent(key)}`);
+    const res = await fetch(`${baseUrl}/${handle}?key=${encodeURIComponent(key)}`, { signal: deadline(STATUS_MS) });
     const data = await readJson(res) as {
       done?: boolean;
       error?: { message?: string };
@@ -193,19 +209,19 @@ async function poll(m: MediaModel, baseUrl: string, key: string, handle: string)
     if (!uri) return { status: "error", error: "The job finished but returned no video." };
     // The file endpoint needs the key, and the browser must not hold it — so
     // the bytes come back through here as a data URL.
-    const file = await fetch(`${uri}${uri.includes("?") ? "&" : "?"}key=${encodeURIComponent(key)}`);
+    const file = await fetch(`${uri}${uri.includes("?") ? "&" : "?"}key=${encodeURIComponent(key)}`, { signal: deadline(DOWNLOAD_MS) });
     if (!file.ok) return { status: "error", error: `Could not download the video (${file.status}).` };
     const buf = Buffer.from(await file.arrayBuffer());
     return { status: "done", mime: "video/mp4", dataUrl: `data:video/mp4;base64,${buf.toString("base64")}` };
   }
 
-  const res = await fetch(`${baseUrl}/videos/${encodeURIComponent(handle)}`, { headers: { authorization: `Bearer ${key}` } });
+  const res = await fetch(`${baseUrl}/videos/${encodeURIComponent(handle)}`, { headers: { authorization: `Bearer ${key}` }, signal: deadline(STATUS_MS) });
   const data = await readJson(res) as { status?: string; error?: { message?: string } };
   if (data.error?.message) return { status: "error", error: data.error.message };
   if (data.status === "failed") return { status: "error", error: "The provider reported the job failed." };
   if (data.status !== "completed") return { status: "pending", handle };
 
-  const content = await fetch(`${baseUrl}/videos/${encodeURIComponent(handle)}/content`, { headers: { authorization: `Bearer ${key}` } });
+  const content = await fetch(`${baseUrl}/videos/${encodeURIComponent(handle)}/content`, { headers: { authorization: `Bearer ${key}` }, signal: deadline(DOWNLOAD_MS) });
   if (!content.ok) return { status: "error", error: `Could not download the video (${content.status}).` };
   const buf = Buffer.from(await content.arrayBuffer());
   return { status: "done", mime: "video/mp4", dataUrl: `data:video/mp4;base64,${buf.toString("base64")}` };

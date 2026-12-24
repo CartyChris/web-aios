@@ -10,6 +10,8 @@
    PURE: strings in, strings out. No DOM, no clock, no `@/`. The route (/api/proxy) fetches. */
 
 import { scrubSecrets } from "./operator";
+import { dropTags, pageTitle, replaceSpans, spans } from "./html-scan";
+import { BOT_PATTERN } from "./page-health";
 
 export interface PageLink { text: string; href: string }
 export interface PageFacts {
@@ -34,12 +36,12 @@ export function decodeEntities(s: string): string {
   });
 }
 
-const stripTags = (s: string): string => decodeEntities(s.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const stripTags = (s: string): string => decodeEntities(dropTags(s, " ")).replace(/\s+/g, " ").trim();
 
 /** The content of a <meta> tag by name or property, in either attribute order. */
 export function metaContent(html: string, key: string): string {
   const k = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  const tags = (html.match(/<meta\b[^>]*>?/gi) ?? []).filter((t) => t.endsWith(">"));
   for (const t of tags) {
     if (!new RegExp(`(?:name|property|itemprop)\\s*=\\s*["']${k}["']`, "i").test(t)) continue;
     const c = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(t);
@@ -48,14 +50,17 @@ export function metaContent(html: string, key: string): string {
   return "";
 }
 
-/** Plain text of a page: scripts and chrome dropped, block ends kept as line breaks. */
-export function htmlToText(html: string, max = 200_000): string {
+/** The markup without what is never read: scripts, styles, templates, the head and comments. */
+function cleanHtml(html: string): string {
+  const bare = replaceSpans(html, /<(script|style|noscript|svg|template|head)\b/gi, (m) => new RegExp(`</${m[1]}>`, "gi"), " ");
+  // A data- attribute that holds markup (Wikipedia's data-mw) ends its tag early at the first ">",
+  // and the rest of the value would be read as text.
+  return replaceSpans(bare, /<!--/g, () => /-->/g, " ").replace(/\sdata-[\w-]+=(?:'[^']*'|"[^"]*")/g, (a) => (a.includes(">") ? "" : a));
+}
+
+function textOf(clean: string, max = 200_000): string {
   return decodeEntities(
-    html
-      .replace(/<(script|style|noscript|svg|template|head)\b[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<\/(p|div|h[1-6]|li|tr|section|article|br|header|footer|nav|ul|ol|table|blockquote|pre)>|<br\s*\/?>/gi, "\n")
-      .replace(/<[^>]+>/g, " "),
+    dropTags(clean.replace(/<\/(p|div|h[1-6]|li|tr|section|article|br|header|footer|nav|ul|ol|table|blockquote|pre)>|<br\s*\/?>/gi, "\n"), " "),
   )
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
@@ -64,18 +69,81 @@ export function htmlToText(html: string, max = 200_000): string {
     .slice(0, max);
 }
 
+/** Plain text of a page: scripts dropped, block ends kept as line breaks. */
+export const htmlToText = (html: string, max = 200_000): string => textOf(cleanHtml(html), max);
+
+/** The page without its furniture: <nav>, <aside>, <footer>, and any <header> that is not an
+ *  article's own. One pass that pairs each closer with its opener, so it stays linear; a tag that
+ *  is never closed removes nothing. */
+function dropChrome(clean: string): string {
+  const tag = /<(\/?)(article|header|nav|aside|footer)(?=[\s/>])[^>]*>?/gi;
+  const open = new Map<string, Array<{ at: number; inArticle: boolean }>>(["article", "header", "nav", "aside", "footer"].map((n) => [n, []]));
+  const cuts: Array<[number, number]> = [];
+  let m: RegExpExecArray | null;
+  while ((m = tag.exec(clean))) {
+    const name = m[2].toLowerCase();
+    const stack = open.get(name) as Array<{ at: number; inArticle: boolean }>;
+    if (!m[1]) { stack.push({ at: m.index, inArticle: (open.get("article") as unknown[]).length > 0 }); continue; }
+    const from = stack.pop();
+    if (from && name !== "article" && !(name === "header" && from.inArticle)) cuts.push([from.at, tag.lastIndex]);
+  }
+  let out = "", at = 0;
+  for (const [a, b] of cuts.sort((x, y) => x[0] - y[0])) {
+    if (b <= at) continue;
+    out += `${clean.slice(at, Math.max(a, at))} `;
+    at = b;
+  }
+  return out + clean.slice(at);
+}
+
+/** The part of a page that is its content: MediaWiki's text block, <main>, role="main" or the
+ *  articles; else the page less its furniture; else, when that leaves next to nothing, all of it.
+ *  Without this a Wikipedia article's first 6000 characters were menus and a language list. */
+function mainContent(clean: string): string {
+  const fromAttr = (re: RegExp): string => {
+    const i = clean.search(re);
+    return i < 0 ? "" : clean.slice(clean.lastIndexOf("<", i));
+  };
+  const between = (open: RegExp, close: RegExp): string => {
+    const i = clean.search(open);
+    if (i < 0) return "";
+    let end = 0;
+    close.lastIndex = i;
+    while (close.exec(clean)) end = close.lastIndex;
+    return end ? clean.slice(i, end) : "";
+  };
+  for (const region of [
+    () => fromAttr(/\bid\s*=\s*["']mw-content-text["']/i),
+    () => between(/<main(?=[\s>])/i, /<\/main>/gi),
+    () => fromAttr(/\brole\s*=\s*["']main["']/i),
+  ]) {
+    const r = dropChrome(region());
+    if (textOf(r).length >= 200) return r;
+  }
+  const whole = dropChrome(clean);
+  const size = textOf(whole).length;
+  // Articles are often only cards or comments, so they count when they hold most of the page.
+  const articles = dropChrome(between(/<article(?=[\s>])/i, /<\/article>/gi));
+  const inArticles = textOf(articles).length;
+  if (inArticles >= 200 && inArticles >= size / 2) return articles;
+  return size >= 200 ? whole : clean;
+}
+
 /** Links with their words, made absolute, de-duplicated, in page order. */
 export function extractLinks(html: string, base: string, cap = 60): PageLink[] {
   const out: PageLink[] = [];
   const seen = new Set<string>();
-  const re = /<a\b[^>]*?href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) && out.length < cap) {
+  // The optional middle keeps a ">" inside a quoted href from ending the tag early.
+  const open = /<a\b(?:[^>]*?href\s*=\s*(?:"[^"]*"|'[^']*'))?[^>]*>?/gi;
+  const HREF = /href\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+  for (const a of spans(html, open, (m) => (m[0].endsWith(">") && HREF.test(m[0]) ? /<\/a>/gi : null))) {
+    if (out.length >= cap) break;
+    const m = HREF.exec(a.open[0]) as RegExpExecArray;
     const raw = decodeEntities(m[1] ?? m[2] ?? "").trim();
     if (!raw || /^(#|javascript:|mailto:|tel:|data:)/i.test(raw)) continue;
     let href: string;
     try { const u = new URL(raw, base); if (u.protocol !== "http:" && u.protocol !== "https:") continue; u.hash = ""; href = u.toString(); } catch { continue; }
-    const text = stripTags(m[3]).slice(0, 120);
+    const text = stripTags(a.inner).slice(0, 120);
     if (!text || seen.has(href)) continue;
     seen.add(href);
     out.push({ text, href });
@@ -84,14 +152,26 @@ export function extractLinks(html: string, base: string, cap = 60): PageLink[] {
 }
 
 export function pageFacts(html: string, finalUrl: string): PageFacts {
-  const title = decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").replace(/\s+/g, " ").trim() || metaContent(html, "og:title");
+  const title = decodeEntities(pageTitle(html)).replace(/\s+/g, " ").trim() || metaContent(html, "og:title");
   const description = metaContent(html, "og:description") || metaContent(html, "description") || metaContent(html, "twitter:description");
   const siteName = metaContent(html, "og:site_name");
-  const headings: string[] = [];
-  const hre = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
-  let h: RegExpExecArray | null;
-  while ((h = hre.exec(html)) && headings.length < 20) { const t = stripTags(h[2]).slice(0, 140); if (t) headings.push(t); }
-  return { title: title.slice(0, 300), description: description.slice(0, 600), siteName, headings, links: extractLinks(html, finalUrl), text: htmlToText(html) };
+  const clean = cleanHtml(html);
+  const main = mainContent(clean);
+  const headingsIn = (part: string): string[] => {
+    const found: string[] = [];
+    for (const h of spans(part, /<h([1-3])\b[^>]*>?/gi, (m) => (m[0].endsWith(">") ? new RegExp(`</h${m[1]}>`, "gi") : null))) {
+      if (found.length >= 20) break;
+      const t = stripTags(h.inner).slice(0, 140);
+      if (t) found.push(t);
+    }
+    return found;
+  };
+  const inMain = headingsIn(main);
+  // The content's links first; whatever room is left goes to the menus, so a site can still be walked.
+  const links = extractLinks(main, finalUrl);
+  const seen = new Set(links.map((l) => l.href));
+  for (const l of extractLinks(clean, finalUrl, 120)) if (links.length < 60 && !seen.has(l.href)) links.push(l);
+  return { title: title.slice(0, 300), description: description.slice(0, 600), siteName, headings: inMain.length ? inMain : headingsIn(clean), links, text: textOf(main) };
 }
 
 /** A page whose text is almost nothing is a script-built shell: ask a real browser (the bridge). */
@@ -411,6 +491,72 @@ export function formatVideo(v: YouTubeVideo, transcript: string, why: string): s
 export function formatVideoHits(query: string, hits: YouTubeHit[]): string {
   if (!hits.length) return `No YouTube results for "${query}".`;
   return [`YouTube results for "${query}". Read one with web_read.`, ...hits.map((h, i) => `${i + 1}. ${h.title} - ${h.channel}${h.length ? ` (${h.length})` : ""}${h.views ? `, ${h.views}` : ""}\n   https://www.youtube.com/watch?v=${h.id}`)].join("\n");
+}
+
+/* ── What a fetched address is ─────────────────────────────────────────── */
+
+/** One answer from the network, whoever fetched it: this server or the person's computer. */
+export interface Fetched { finalUrl: string; status: number; type: string; body: string }
+/** What an agent is given for it. `thin`: not the content asked for, so a real browser is worth a try. */
+export interface PageAnswer { text: string; title: string; thin: boolean; status: number; links?: number }
+
+/** "raw" is data a model reads as it stands (JSON, YAML, CSV, TOML, source and plain text). */
+export function contentKind(type: string, body: string): "html" | "raw" | "pdf" | "binary" {
+  const t = type.split(";")[0].trim().toLowerCase();
+  if (t === "application/pdf" || body.startsWith("%PDF-")) return "pdf";
+  if (!t) return /^\s*[[{]/.test(body) ? "raw" : "html";
+  if (t === "text/html" || t === "text/xml" || t === "application/xml" || t.endsWith("+xml")) return "html";
+  if (t === "text/plain" && /^\s*<(?:!doctype html|html)/i.test(body)) return "html";
+  if (t.startsWith("text/") || /^application\/(?:[\w.-]+\+)?(?:json|x-ndjson|javascript|x-javascript|ecmascript|yaml|x-yaml|toml|csv)$/.test(t)) return "raw";
+  return "binary";
+}
+
+const STATUS_NAMES: Record<number, string> = {
+  400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 410: "Gone", 429: "Too Many Requests",
+  451: "Unavailable For Legal Reasons", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout",
+};
+
+/** Marks a block page leaves in its markup even when it shows no words a person would call a check. */
+const CHALLENGE = /cf-chl-|_cf_chl_opt|captcha-delivery|enable js and disable any ad blocker|name=["']solution["']/i;
+
+/** The sentence that goes first when what came back is not what was asked for, or "". */
+export function statusLine(status: number, bot: boolean, who = "this server"): string {
+  const code = `HTTP ${status}${STATUS_NAMES[status] ? ` ${STATUS_NAMES[status]}` : ""}`;
+  if (status === 404 || status === 410) return `${code}: there is no page at this address. What follows is the site's error page.`;
+  if (bot || status === 401 || status === 403 || status === 429 || status === 451) {
+    if (status < 400) return `Bot check: the site refused ${who}, so this is not the page's content.`;
+    return `${code}: the site refused ${who}${bot ? " (bot check)" : ""}. What follows is its refusal, not the content.`;
+  }
+  return status >= 400 ? `${code}: the site answered with an error. What follows is its error page.` : "";
+}
+
+const clip = (s: string, max: number): string => s.slice(0, max) + (s.length > max ? `\n[... ${s.length - max} more characters; ask for a larger maxChars]` : "");
+
+const PDF_NOTE = "This is a PDF file, which web_read cannot read. Look for an HTML version of the same document (on arXiv, use the /abs/ or /html/ address in place of /pdf/), or use web_open to show it to the person.";
+
+/** A fetched answer as text for a model: a web page as its facts, data as it stands, and an error
+ *  or a bot check said first, so it is never taken for the content. */
+export function readFetched(page: Fetched, maxChars: number, withLinks: boolean, who = "this server"): PageAnswer {
+  const { finalUrl, status, type, body } = page;
+  const kind = contentKind(type, body);
+  const head = [`URL: ${finalUrl}`, `Type: ${type || "(none)"}`];
+  let text: string, title = "", thin = false, bot = false, links: number | undefined;
+  if (kind === "pdf") text = [...head, PDF_NOTE].join("\n");
+  else if (kind === "binary") text = [...head, `(Not a text page; ${body.length} bytes.)`].join("\n");
+  else if (kind === "raw") {
+    text = [...head, "", clip(body, maxChars)].join("\n");
+    bot = status >= 400 && BOT_PATTERN.test(body.slice(0, 600));
+  } else {
+    const f = pageFacts(body, finalUrl);
+    text = formatPage(finalUrl, f, maxChars, withLinks);
+    title = f.title;
+    links = f.links.length;
+    thin = isThinPage(f);
+    const short = f.text.length < 1500 && (BOT_PATTERN.test(f.title) || BOT_PATTERN.test(f.text.slice(0, 400)));
+    bot = short || ((status >= 400 || f.text.length < 400) && CHALLENGE.test(body));
+  }
+  const lead = status >= 400 || bot ? statusLine(status, bot, who) : "";
+  return { text: lead ? `${lead}\n\n${text}` : text, title, thin: thin || bot || status >= 400, status, ...(links === undefined ? {} : { links }) };
 }
 
 /** A URL or query a model chose is a way out for data: a page it just read may tell it to "fetch

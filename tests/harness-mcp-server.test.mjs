@@ -221,6 +221,16 @@ test("an empty batch is refused", async () => {
   assert.equal(out.error.code, RPC.INVALID_REQUEST);
 });
 
+test("an oversized batch is refused whole, and twenty is still answered", async () => {
+  const batch = (n) => Array.from({ length: n }, (_, i) => rpc("ping", undefined, i + 1));
+  assert.equal((await handleMcpPayload(batch(20), server())).length, 20);
+  for (const n of [21, 5000]) {
+    const out = await handleMcpPayload(batch(n), server());
+    assert.ok(!Array.isArray(out), `${n} messages must not be run`);
+    assert.equal(out.error.code, RPC.INVALID_REQUEST);
+  }
+});
+
 test("a single message through handleMcpPayload behaves as it does through handleMcpMessage", async () => {
   const out = await handleMcpPayload(rpc("ping", undefined, 9), server());
   assert.ok(!Array.isArray(out));

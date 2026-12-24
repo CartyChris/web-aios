@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
-import { lookup } from "node:dns/promises";
-import { isPrivateAddress } from "@/lib/ssrf";
+import { assertPublic } from "@/lib/public-url";
+import { pinnedFetch } from "@/lib/server-guard";
+import { readCapped } from "@/lib/read-capped";
+import { INERT_CSP, refusePost, relayedType } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -24,7 +26,11 @@ const ALLOWED_HEADERS = new Set([
   "content-type", "accept", "authorization", "mcp-session-id", "mcp-protocol-version", "last-event-id",
 ]);
 
+const MAX_REPLY_BYTES = 4 * 1024 * 1024;
+
 export async function POST(req: NextRequest) {
+  const refused = refusePost(req.headers);
+  if (refused) return json({ error: refused.error }, refused.status);
   let body: { url?: string; headers?: Record<string, string>; body?: string };
   try { body = await req.json(); } catch { return json({ error: "Malformed JSON body." }, 400); }
 
@@ -40,15 +46,13 @@ export async function POST(req: NextRequest) {
   // Judge the resolved address, not the hostname — a name can resolve wherever
   // its owner likes, including 127.0.0.1.
   try {
-    const { address } = await lookup(target.hostname);
-    if (isPrivateAddress(address)) {
-      return json(
-        { error: "That address is private to the server. A localhost MCP server is reached directly from your browser instead — turn the relay off for it." },
-        403,
-      );
-    }
-  } catch {
-    return json({ error: `Could not resolve ${target.hostname}.` }, 400);
+    await assertPublic(target.href);
+  } catch (e) {
+    if (e instanceof Error && /could not resolve/i.test(e.message)) return json({ error: `Could not resolve ${target.hostname}.` }, 400);
+    return json(
+      { error: "That address is private to the server. A localhost MCP server is reached directly from your browser instead — turn the relay off for it." },
+      403,
+    );
   }
 
   const headers = new Headers();
@@ -59,19 +63,34 @@ export async function POST(req: NextRequest) {
 
   let upstream: Response;
   try {
-    upstream = await fetch(target, {
+    upstream = await pinnedFetch(target, {
       method: "POST",
       headers,
       body: body.body ?? "{}",
-      redirect: "error", // a redirect would escape the check above
       signal: AbortSignal.timeout(90_000),
     });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "The MCP server could not be reached." }, 502);
   }
 
-  const text = await upstream.text();
-  const out = new Headers({ "content-type": upstream.headers.get("content-type") ?? "application/json" });
+  // A redirect would escape the check above, so none is followed or passed on.
+  if (upstream.status >= 300 && upstream.status < 400) {
+    await upstream.body?.cancel().catch(() => {});
+    return json({ error: "The MCP server answered with a redirect, which is not followed." }, 502);
+  }
+  // A cut-off JSON or event stream is worse than none, so past the cap the answer is an error.
+  let bytes: Uint8Array<ArrayBuffer> | null;
+  try { bytes = await readCapped(upstream.body, MAX_REPLY_BYTES); } catch (e) {
+    return json({ error: e instanceof Error ? e.message : "The MCP server's reply broke off." }, 502);
+  }
+  if (!bytes) return json({ error: "The MCP server's reply is larger than 4 MB." }, 502);
+  const text = new TextDecoder().decode(bytes);
+  // Only the two types an MCP server speaks are passed through, and neither may run anything.
+  const out = new Headers({
+    "content-type": relayedType(upstream.headers.get("content-type") ?? "application/json", ["application/json", "text/event-stream"]),
+    "content-security-policy": INERT_CSP,
+    "x-content-type-options": "nosniff",
+  });
   // The session id is how every later call is routed, so it must survive the hop.
   const session = upstream.headers.get("mcp-session-id");
   if (session) out.set("mcp-session-id", session);

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { CLOUD_PROVIDERS } from "@/lib/cloudbrowser";
 import { assertPublic } from "@/lib/public-url";
+import { refusePost } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 export async function POST(req: NextRequest) {
+  const refused = refusePost(req.headers);
+  if (refused) return Response.json({ error: refused.error }, { status: refused.status });
   let body: { action?: string; provider?: string; sessionId?: string; url?: string; key?: string };
   try { body = await req.json(); } catch { return Response.json({ error: "Expected a JSON body." }, { status: 400 }); }
 

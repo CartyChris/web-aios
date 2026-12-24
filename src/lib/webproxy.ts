@@ -101,8 +101,11 @@ export function unproxify(url: string, prefix: string): string | null {
  *  images load through the proxy. */
 export function rewriteCss(css: string, base: string, prefix: string): string {
   return css
-    .replace(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi, (whole, q: string, u: string) => {
+    // An unquoted url cannot hold "(" or quotes, so each "url(" is read once however many there are.
+    .replace(/url\(\s*(?:(?:"([^"]*)"|'([^']*)'|([^"'()\s]+(?:\s+[^"'()\s]+)*))\s*)?\)/gi, (whole, dq?: string, sq?: string, bare?: string) => {
+      const u = dq ?? sq ?? bare ?? "";
       if (!u.trim()) return whole;
+      const q = dq !== undefined ? '"' : sq !== undefined ? "'" : "";
       return `url(${q}${proxify(u, base, prefix)}${q})`;
     })
     .replace(/@import\s+(["'])([^"']+)\1/gi, (_w, q: string, u: string) => `@import ${q}${proxify(u, base, prefix)}${q}`);
@@ -113,7 +116,7 @@ export function rewriteSrcset(value: string, base: string, prefix: string): stri
   return value
     .split(/,(?=\s*\S)/)
     .map((part) => {
-      const m = /^(\s*)(\S+)(.*)$/.exec(part);
+      const m = /^(\s*)(\S+)([\s\S]*)$/.exec(part);
       if (!m) return part;
       return `${m[1]}${proxify(m[2], base, prefix)}${m[3]}`;
     })
@@ -148,7 +151,7 @@ const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;
 
 /** Resolve the effective document base: a page's own <base href> wins. */
 export function effectiveBase(html: string, pageUrl: string): string {
-  const m = /<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
+  const m = /<base\b[^<>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
   const raw = m ? decodeEntities(m[1] ?? m[2] ?? m[3] ?? "") : "";
   if (!raw) return pageUrl;
   try { return new URL(raw, pageUrl).href; } catch { return pageUrl; }
@@ -164,7 +167,8 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
   }
   const wanted = new Set(URL_ATTRS[tag] ?? []);
   const out = attrs.replace(
-    /([^\s=/>"']+)(\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>"']+))/g,
+    // A name starts only after a separator, so a very long run of name characters is read once.
+    /(?<![^\s=/>"'])([^\s=/>"']+)(\s*=\s*)("([^"]*)"|'([^']*)'|([^\s>"']+))/g,
     (whole, rawName: string, _eq: string, _v: string, d?: string, sq?: string, bare?: string) => {
       const attr = rawName.toLowerCase();
       const value = decodeEntities(d ?? sq ?? bare ?? "");
@@ -175,7 +179,7 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
       if (attr === "style") return `${rawName}="${escapeAttr(rewriteCss(value, base, prefix))}"`;
       if (attr === "srcset" || attr === "imagesrcset") return `${rawName}="${escapeAttr(rewriteSrcset(value, base, prefix))}"`;
       if (tag === "meta" && attr === "content" && /http-equiv\s*=\s*["']?refresh/i.test(attrs)) {
-        const r = /^(\s*\d+\s*[;,]\s*url\s*=\s*)(["']?)(.+?)\2\s*$/i.exec(value);
+        const r = /^(\s*\d+\s*[;,]\s*url\s*=\s*)(["']?)(.+?)\2$/i.exec(value.trim());
         return r ? `${rawName}="${escapeAttr(r[1] + proxify(r[3], base, prefix))}"` : whole;
       }
       if (wanted.has(attr)) return `${rawName}="${escapeAttr(proxify(value, base, prefix))}"`;
@@ -190,14 +194,17 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
  *  bodies are not touched except that <style> bodies get CSS rewriting. */
 export function rewriteHtml(html: string, pageUrl: string, prefix: string, headInject: string): string {
   const base = effectiveBase(html, pageUrl);
-  const re = /<!--[\s\S]*?-->|<(script|style|textarea|title|noscript)\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/\1\s*>|<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  // Linear on hostile input. A comment or raw-text element that is never closed runs to the end,
+  // as it does in a browser, and a tag's unquoted part stops at the next "<name", so the search
+  // does not start over inside what it has already read.
+  const re = /<!--(?:-?>|[\s\S]*?(?:-->|$))|<(script|style|textarea|title|noscript)\b((?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*)>([\s\S]*?)(<\/\1(?=[\s/>])[^<>]*>|$)|<([a-zA-Z][\w:-]*)((?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*)>/gi;
   let injected = false;
-  let body = html.replace(re, (whole, rawTag?: string, rawAttrs?: string, inner?: string, tag?: string, attrs?: string) => {
+  let body = html.replace(re, (whole, rawTag?: string, rawAttrs?: string, inner?: string, closer?: string, tag?: string, attrs?: string) => {
     if (whole.startsWith("<!--")) return whole;
     if (rawTag) {
       const open = rewriteTag(rawTag, rawAttrs ?? "", base, prefix) ?? "";
       const content = rawTag.toLowerCase() === "style" ? rewriteCss(inner ?? "", base, prefix) : inner ?? "";
-      return `${open}${content}</${rawTag}>`;
+      return `${open}${content}${closer ?? ""}`;
     }
     const name = tag ?? "";
     const rewritten = rewriteTag(name, attrs ?? "", base, prefix);
@@ -209,7 +216,7 @@ export function rewriteHtml(html: string, pageUrl: string, prefix: string, headI
     return rewritten;
   });
   if (!injected) {
-    const htmlOpen = /<html\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(body);
+    const htmlOpen = /<html\b(?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*>/i.exec(body);
     body = htmlOpen
       ? body.slice(0, htmlOpen.index + htmlOpen[0].length) + `<head>${headInject}</head>` + body.slice(htmlOpen.index + htmlOpen[0].length)
       : headInject + body;
@@ -305,13 +312,14 @@ export function filterResponseHeaders(
 
 /** CORS headers for an /api/web response. The sandboxed page has the opaque
  *  origin "null"; its shim sends credentialed requests (so the cookie jar
- *  travels), which requires echoing the origin rather than "*". Any other
- *  caller gets "*" without credentials. */
+ *  travels), which requires echoing the origin rather than "*". No other
+ *  origin is allowed to read a response, so the proxy is not an open CORS
+ *  relay for any website that asks. */
 export function corsHeaders(requestOrigin: string | null): Array<[string, string]> {
   if (requestOrigin === "null") {
     return [["access-control-allow-origin", "null"], ["access-control-allow-credentials", "true"], ["vary", "origin"]];
   }
-  return [["access-control-allow-origin", "*"], ["vary", "origin"]];
+  return [["vary", "origin"]];
 }
 
 /** Can a page with these headers be shown in a cross-origin iframe?
@@ -382,6 +390,18 @@ export function serializeJar(jar: Jar): string {
   return s;
 }
 
+/* Names anyone can register under, so no site may set a cookie for all of them. Not the whole
+   public suffix list: single labels, the country second levels (co.uk, com.au) and the large
+   shared hosts. A wrong match only keeps a cookie on the host that set it. */
+const SHARED_SUFFIX = /^(co|com|net|org|gov|edu|ac|or|ne)\.[a-z]{2}$/;
+const SHARED_HOSTS = new Set([
+  "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com",
+  "appspot.com", "blogspot.com", "herokuapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com",
+  "onrender.com", "fly.dev", "glitch.me", "repl.co",
+]);
+const sharedSuffix = (domain: string): boolean =>
+  !domain.includes(".") || domain.endsWith(".") || SHARED_SUFFIX.test(domain) || SHARED_HOSTS.has(domain);
+
 /** Apply upstream Set-Cookie headers for a response from `host`. `nowSec` is
  *  passed in (this module never reads the clock). Returns a new jar. */
 export function applySetCookies(jar: Jar, host: string, setCookies: string[], nowSec: number): Jar {
@@ -406,7 +426,8 @@ export function applySetCookies(jar: Jar, host: string, setCookies: string[], no
         const d = val.replace(/^\./, "").toLowerCase();
         // A host may only set cookies for itself or a parent domain; anything
         // else is rejected outright, as a browser would.
-        if (h === d || h.endsWith(`.${d}`)) domain = d;
+        // A shared suffix (or a number out of an IP address) is ignored: the cookie stays on its host.
+        if (h === d || h.endsWith(`.${d}`)) { if (!sharedSuffix(d) && !/^[\d.]+$/.test(h)) domain = d; }
         else foreign = true;
       } else if (key === "httponly") httpOnly = true;
       else if (key === "max-age" && /^-?\d+$/.test(val)) expires = nowSec + Number(val);

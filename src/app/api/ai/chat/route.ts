@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { checkBaseUrl, deploymentKeyAllowed, pinnedFetch } from "@/lib/server-guard";
 import { getProvider } from "@/lib/providers";
 import { streamChat, type ChatMessage, type ToolSpec } from "@/lib/ai-transport";
+import { refusePost } from "@/lib/relay-guard";
 
 // Node runtime: Next 16 deprecates the edge runtime, and streaming works
 // identically here.
@@ -28,6 +29,8 @@ export async function POST(req: NextRequest) {
     reasoningEffort?: string;
     tools?: ToolSpec[];
   };
+  const refused = refusePost(req.headers);
+  if (refused) return json({ error: refused.error }, refused.status);
   try {
     body = await req.json();
   } catch {

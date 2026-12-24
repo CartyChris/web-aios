@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
+import { pinnedFetch } from "@/lib/server-guard";
+import { readCapped } from "@/lib/read-capped";
+import { htmlToProse, pageTitle } from "@/lib/html-scan";
 import { frameVerdict } from "@/lib/webproxy";
+import { INERT_CSP, relayedType } from "@/lib/relay-guard";
 
 // Node runtime, not edge: the SSRF guard below needs real DNS resolution, and
 // the edge runtime has no resolver.
@@ -18,6 +22,10 @@ export const maxDuration = 30;
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
 
+/** A raw body is somebody else's bytes on the OS's own origin: opened directly it must download
+ *  or show as text, never run. The app reads it with fetch, which none of this changes. */
+const INERT_HEADERS = { "content-security-policy": INERT_CSP, "x-content-type-options": "nosniff", "content-disposition": "attachment" };
+
 // assertPublic (the SSRF gate) lives in src/lib/public-url.ts, shared with the
 // rewriting proxy at /api/web so the two routes cannot drift apart.
 
@@ -31,8 +39,8 @@ export async function GET(req: NextRequest) {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const url = await assertPublic(current);
 
-      const res = await fetch(url, {
-        redirect: "manual", // each hop is re-validated rather than trusted
+      // pinnedFetch judges the address it connects to, and follows nothing: each hop is re-validated.
+      const res = await pinnedFetch(url, {
         headers: {
           // A plain generic UA: this relay must not impersonate a real browser
           // profile or carry any of the caller's cookies.
@@ -44,6 +52,7 @@ export async function GET(req: NextRequest) {
 
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("location");
+        await res.body?.cancel().catch(() => {});
         if (!loc) break;
         current = new URL(loc, url).toString();
         continue;
@@ -58,13 +67,14 @@ export async function GET(req: NextRequest) {
       }
 
       const type = res.headers.get("content-type") ?? "text/plain";
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength > MAX_BYTES) return Response.json({ error: "Response exceeds the 5 MB proxy limit." }, { status: 413 });
+      // Counted as it inflates, and dropped at the limit: a small gzip reply can be hundreds of MB.
+      const buf = await readCapped(res.body, MAX_BYTES);
+      if (!buf) return Response.json({ error: "Response exceeds the 5 MB proxy limit." }, { status: 413 });
 
       if (mode === "raw") {
         return new Response(buf, {
           status: res.status,
-          headers: { "content-type": type, "cache-control": "public, max-age=300" },
+          headers: { ...INERT_HEADERS, "content-type": relayedType(type), "cache-control": "public, max-age=300" },
         });
       }
 
@@ -74,8 +84,8 @@ export async function GET(req: NextRequest) {
         finalUrl: current,
         status: res.status,
         contentType: type,
-        title: extractTitle(text),
-        text: mode === "html" ? text : toPlainText(text),
+        title: pageTitle(text).trim().slice(0, 300),
+        text: mode === "html" ? text : htmlToProse(text),
         html: mode === "html" ? text : undefined,
       });
     }
@@ -83,29 +93,4 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : "Proxy request failed." }, { status: 400 });
   }
-}
-
-function extractTitle(html: string): string {
-  return html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim().slice(0, 300) ?? "";
-}
-
-/** Strip a page down to readable prose so an agent's context isn't 90% markup. */
-function toPlainText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<\/(p|div|h[1-6]|li|tr|section|article|br)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, 200_000);
 }
