@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { lookup } from "node:dns/promises";
-import { isPrivateAddress } from "@/lib/ssrf";
+import { assertPublic } from "@/lib/public-url";
+import { pinnedFetch } from "@/lib/server-guard";
 import { INERT_CSP, refusePost, relayedType } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
@@ -43,15 +43,13 @@ export async function POST(req: NextRequest) {
   // Judge the resolved address, not the hostname — a name can resolve wherever
   // its owner likes, including 127.0.0.1.
   try {
-    const { address } = await lookup(target.hostname);
-    if (isPrivateAddress(address)) {
-      return json(
-        { error: "That address is private to the server. A localhost MCP server is reached directly from your browser instead — turn the relay off for it." },
-        403,
-      );
-    }
-  } catch {
-    return json({ error: `Could not resolve ${target.hostname}.` }, 400);
+    await assertPublic(target.href);
+  } catch (e) {
+    if (e instanceof Error && /could not resolve/i.test(e.message)) return json({ error: `Could not resolve ${target.hostname}.` }, 400);
+    return json(
+      { error: "That address is private to the server. A localhost MCP server is reached directly from your browser instead — turn the relay off for it." },
+      403,
+    );
   }
 
   const headers = new Headers();
@@ -62,17 +60,21 @@ export async function POST(req: NextRequest) {
 
   let upstream: Response;
   try {
-    upstream = await fetch(target, {
+    upstream = await pinnedFetch(target, {
       method: "POST",
       headers,
       body: body.body ?? "{}",
-      redirect: "error", // a redirect would escape the check above
       signal: AbortSignal.timeout(90_000),
     });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "The MCP server could not be reached." }, 502);
   }
 
+  // A redirect would escape the check above, so none is followed or passed on.
+  if (upstream.status >= 300 && upstream.status < 400) {
+    await upstream.body?.cancel().catch(() => {});
+    return json({ error: "The MCP server answered with a redirect, which is not followed." }, 502);
+  }
   const text = await upstream.text();
   // Only the two types an MCP server speaks are passed through, and neither may run anything.
   const out = new Headers({

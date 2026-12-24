@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
+import { pinnedFetch } from "@/lib/server-guard";
 import { frameVerdict } from "@/lib/webproxy";
 import { INERT_CSP, relayedType } from "@/lib/relay-guard";
 
@@ -36,8 +37,8 @@ export async function GET(req: NextRequest) {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const url = await assertPublic(current);
 
-      const res = await fetch(url, {
-        redirect: "manual", // each hop is re-validated rather than trusted
+      // pinnedFetch judges the address it connects to, and follows nothing: each hop is re-validated.
+      const res = await pinnedFetch(url, {
         headers: {
           // A plain generic UA: this relay must not impersonate a real browser
           // profile or carry any of the caller's cookies.
@@ -49,6 +50,7 @@ export async function GET(req: NextRequest) {
 
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("location");
+        await res.body?.cancel().catch(() => {});
         if (!loc) break;
         current = new URL(loc, url).toString();
         continue;

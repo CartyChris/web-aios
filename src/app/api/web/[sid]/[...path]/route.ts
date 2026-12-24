@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
+import { pinnedFetch } from "@/lib/server-guard";
 import {
   MAX_REWRITE_BYTES, SANDBOX_CSP, applySetCookies, charsetOf, cookieHeaderFor, corsHeaders, decodeTarget,
   encodeTarget, filterResponseHeaders, headInjection, parseJar, rewriteCss, rewriteHtml, serializeJar, validSid,
@@ -115,11 +116,10 @@ async function handle(req: NextRequest): Promise<Response> {
 
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await pinnedFetch(url, {
       method: req.method,
       headers,
       body,
-      redirect: "manual",
       signal: AbortSignal.timeout(25000),
     });
   } catch (e) {
@@ -152,10 +152,10 @@ async function handle(req: NextRequest): Promise<Response> {
   const type = res.headers.get("content-type") ?? "";
   const isHtml = /text\/html|application\/xhtml\+xml/i.test(type);
   const isCss = /text\/css/i.test(type);
-  const decoded = Boolean(res.headers.get("content-encoding")); // undici already inflated it
   const rewrite = (isHtml || isCss) && req.method !== "HEAD" && res.status !== 206 && res.body;
 
-  for (const [k, v] of filterResponseHeaders([...res.headers.entries()], { rewritten: Boolean(rewrite), decoded })) {
+  // `decoded` is false because pinnedFetch removes Content-Encoding and Length itself when it decodes.
+  for (const [k, v] of filterResponseHeaders([...res.headers.entries()], { rewritten: Boolean(rewrite), decoded: false })) {
     if (k.toLowerCase() === "content-security-policy") continue; // already set by baseHeaders
     out.append(k, v);
   }

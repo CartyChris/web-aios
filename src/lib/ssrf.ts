@@ -51,6 +51,8 @@ function privateV6(g: number[]): boolean {
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return v4(g[6], g[7]);  // IPv4-mapped
   if (g.slice(0, 6).every((x) => x === 0)) return v4(g[6], g[7]);                    // IPv4-compatible
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return v4(g[6], g[7]); // NAT64
+  if (g[0] === 0x64 && g[1] === 0xff9b && g[2] === 1) return true;          // NAT64 for local use, 64:ff9b:1::/48
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return true; // IPv4-translated ::ffff:0:0:0/96
   if (g[0] === 0x2002) return v4(g[1], g[2]);                               // 6to4 carries an IPv4 address
   if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) return true;       // Teredo (opaque), documentation
   return false;

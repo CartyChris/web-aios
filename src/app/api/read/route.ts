@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
+import { pinnedFetch } from "@/lib/server-guard";
 import { followPublic } from "@/lib/ssrf";
 import {
   SEARCH_ENGINES, adapterPlan, formatPage, formatSearchRun, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
@@ -29,7 +30,11 @@ const API_HEADERS = { "user-agent": "Web-AIOS/1.0 (agent web tools; +https://web
 async function get(target: string, headers: Record<string, string> = HEADERS): Promise<{ finalUrl: string; status: number; type: string; body: string }> {
   const { res, finalUrl } = await followPublic(target, {
     assert: assertPublic,
-    fetchOne: (url) => fetch(url, { redirect: "manual", headers, signal: AbortSignal.timeout(15000) }),
+    fetchOne: async (url) => {
+      const hop = await pinnedFetch(url, { headers, signal: AbortSignal.timeout(15000) });
+      if (hop.status >= 300 && hop.status < 400) await hop.body?.cancel().catch(() => {});
+      return hop;
+    },
   });
   const buf = await res.arrayBuffer();
   if (buf.byteLength > MAX_BYTES) throw new Error("That page is larger than 4 MB.");
