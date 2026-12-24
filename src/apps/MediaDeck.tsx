@@ -237,7 +237,7 @@ export default function MediaDeck({}: AppProps) {
             </div>
 
             {missing > 0 && (
-              <div className="shrink-0 border-b border-[var(--border)] px-2.5 py-1.5 text-[11px]" style={{ color: "var(--warn)" }}>
+              <div className="shrink-0 border-b border-[var(--border)] px-2.5 py-1.5 text-[11px]" style={{ color: "var(--os-warn)" }}>
                 {missing} track{missing === 1 ? "" : "s"} remembered but not attached. Browsers cannot hold on to files across reloads — attach them again to play.
               </div>
             )}

@@ -1,7 +1,7 @@
 "use client";
 
-import type { ComponentProps } from "react";
-import { lazyPart } from "@/kernel/lazypart";
+import { useEffect, type ComponentProps } from "react";
+import { lazyPart, typeAhead } from "@/kernel/lazypart";
 import { whenIdle } from "@/kernel/idle";
 import { useSettings } from "@/kernel/settings";
 // Types only: a type import is not a load, so these name the props without pulling the files in.
@@ -13,7 +13,29 @@ import type { ShortcutSheet as ShortcutSheetFn } from "./ShortcutSheet";
    Desktop.tsx and MobileShell.tsx, so its bytes were part of what a phone downloads
    before anything can be tapped. tests/perf-startup.test.mjs keeps them out. */
 
-const Palette = lazyPart<ComponentProps<typeof CommandPaletteFn>>(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
+/** The palette's frame with a focused box, shown while its code is still downloading. What is
+ *  typed here is what the palette opens with. */
+function PaletteWaiting({ onClose }: ComponentProps<typeof CommandPaletteFn>) {
+  // Cleared on the way out. The palette reads it while rendering, which is before this runs.
+  useEffect(() => () => { typeAhead.text = ""; }, []);
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Command palette" aria-busy="true" className="os-scrim fixed inset-0 z-[9700] flex justify-center px-4" style={{ paddingTop: "max(12vh, calc(var(--sa-t) + 16px))" }} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="glass h-fit w-full max-w-2xl overflow-hidden" style={{ borderRadius: "var(--radius)", boxShadow: "var(--os-elev-3)" }}>
+        <input
+          autoFocus
+          onChange={(e) => { typeAhead.text = e.target.value; }}
+          onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
+          /* Not the palette's own placeholder: tests/perf-startup finds the palette by it. */
+          placeholder="Type to search…"
+          aria-label="Search commands, apps, themes and files"
+          className="w-full bg-transparent px-4 py-3.5 text-[15px] outline-none"
+        />
+      </div>
+    </div>
+  );
+}
+
+const Palette = lazyPart<ComponentProps<typeof CommandPaletteFn>>(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })), PaletteWaiting);
 const LauncherPart = lazyPart<ComponentProps<typeof LauncherFn>>(() => import("./Launcher").then((m) => ({ default: m.Launcher })));
 const Sheet = lazyPart<ComponentProps<typeof ShortcutSheetFn>>(() => import("./ShortcutSheet").then((m) => ({ default: m.ShortcutSheet })));
 const Pets = lazyPart<object>(() => import("./pets").then((m) => ({ default: m.PetLayer })));

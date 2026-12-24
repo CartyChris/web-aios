@@ -89,7 +89,7 @@ export function ProgressBar({ value }: { value: number }) {
 }
 
 const STATUS_ICON: Record<Job["status"], string> = { running: "refresh", blocked: "warning", done: "check", error: "close", timeout: "clock" };
-const STATUS_COLOR: Record<Job["status"], string> = { running: "var(--accent)", blocked: "var(--warn)", done: "var(--ok)", error: "var(--danger)", timeout: "var(--warn)" };
+const STATUS_COLOR: Record<Job["status"], string> = { running: "var(--accent)", blocked: "var(--os-warn)", done: "var(--os-ok)", error: "var(--os-danger)", timeout: "var(--os-warn)" };
 
 /** One job row, shared by the toast stack and the bell menu. */
 export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void }) {
@@ -103,7 +103,9 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
         </span>
         <button className="min-w-0 flex-1 text-left" onClick={go} disabled={!job.target} aria-label={`${job.title}${job.target ? " — open" : ""}`}>
           <div className="truncate text-[12px] font-medium">{job.title}</div>
-          {job.detail && <div className="truncate text-[11px] text-[var(--muted)]">{job.detail}</div>}
+          {/* A question is shown whole: Approve sits under it, and a web address cut off
+              at the edge would be approved unseen. */}
+          {job.detail && <div className={cn("text-[11px] text-[var(--muted)]", job.status === "blocked" ? "max-h-16 overflow-y-auto [overflow-wrap:anywhere]" : "truncate")}>{job.detail}</div>}
           {job.status === "blocked" && <div className="text-[11px] text-[var(--warn)]">Waiting for you</div>}
           {job.status === "timeout" && <div className="text-[11px] text-[var(--warn)]">Timed out waiting for you</div>}
           {job.status === "running" && job.progress !== undefined && <ProgressBar value={job.progress} />}
@@ -124,7 +126,7 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
 }
 
 const KIND_ICON: Record<Notification["kind"], string> = { error: "close", warn: "warning", success: "check", info: "info" };
-const KIND_COLOR: Record<Notification["kind"], string> = { error: "var(--danger)", warn: "var(--warn)", success: "var(--ok)", info: "var(--muted)" };
+const KIND_COLOR: Record<Notification["kind"], string> = { error: "var(--os-danger)", warn: "var(--os-warn)", success: "var(--os-ok)", info: "var(--muted)" };
 
 /** Where a notification leads: its own target, or the job it is about. */
 export function notificationTarget(n: Notification) {
@@ -143,7 +145,7 @@ export function NotificationRow({ n, onNavigate, onDismiss }: { n: Notification;
         <Icon name={KIND_ICON[n.kind]} size={13} style={{ marginTop: 2, color: KIND_COLOR[n.kind] }} />
         <button className="min-w-0 flex-1 text-left" onClick={() => { goTo(target); onNavigate?.(); }} disabled={!target} aria-label={`${n.title}${target ? " — open" : ""}`}>
           <div className="truncate text-[12px] font-medium">{n.title}</div>
-          {n.body && <div className="text-[11px] text-[var(--muted)]">{n.body}</div>}
+          {n.body && <div className="max-h-16 overflow-y-auto text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">{n.body}</div>}
           <div className="mt-0.5 text-[11px] text-[var(--muted)]">{relTime(n.ts)}</div>
         </button>
         <button className="os-icon-btn" onClick={onDismiss} aria-label="Dismiss"><Icon name="close" size={11} /></button>

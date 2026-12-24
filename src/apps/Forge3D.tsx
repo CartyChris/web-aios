@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAssets, type Asset, type AssetPart } from "./Assets";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
@@ -323,7 +323,7 @@ export default function Forge3D({ args }: AppProps) {
   const frameScene = useCallback(() => viewportRef.current?.frameScene(), []);
   const saveToFiles = useCallback(() => {
     vfs.write(`/scenes/${scene.name.replace(/\s+/g, "_")}.json`, exportScene(), { appId: "forge3d" });
-    bus.emit("notify", { title: "Scene saved to Files", kind: "success" });
+    notifySaved({ title: "Scene saved to Files" });
   }, [vfs, scene.name, exportScene]);
   const exportJson = useCallback(
     () => download(`${scene.name.replace(/\s+/g, "_")}.json`, exportScene(), "application/json"),
@@ -813,7 +813,7 @@ function ScenePanel({ scene, sel, setSel, entity, patch, assets, spawn, ops }: {
                   physics: entity.physics ?? { bodyType: "static", collider: "box", mass: 0, friction: 0.6, restitution: 0.1, solid: true },
                   parts: entity.parts, updatedAt: Date.now(),
                 });
-                bus.emit("notify", { title: `"${entity.name}" saved to Asset Studio`, kind: "success" });
+                notifySaved({ title: `"${entity.name}" saved to Asset Studio` });
               }}
             >
               Save as asset

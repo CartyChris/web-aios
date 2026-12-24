@@ -129,7 +129,7 @@ export function MrtrPanel({ pending, serverName, onDone }: {
               <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="os-chip !text-[10px]">{r.kind === "sampling" ? "model request" : r.kind === "roots" ? "roots" : "question"}</span>
                 <span className="font-mono text-[10px] text-[var(--muted)]">{r.key}</span>
-                {done && <span className="flex items-center gap-0.5 text-[10px]" style={{ color: "var(--ok)" }}><Icon name="check" size={10} /> answered</span>}
+                {done && <span className="flex items-center gap-0.5 text-[10px]" style={{ color: "var(--os-ok)" }}><Icon name="check" size={10} /> answered</span>}
               </div>
               {r.message && <p className="mb-1.5 whitespace-pre-wrap text-[11.5px]">{r.message}</p>}
 

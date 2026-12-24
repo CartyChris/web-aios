@@ -3,7 +3,9 @@
 import { create } from "zustand";
 import { nextProvenance, type Provenance } from "@/lib/provenance";
 import { persist } from "zustand/middleware";
-import { batchedStorage } from "./storage";
+import { applyWithoutSaving, batchedStorage, flushStorage, reconcileSaves } from "./storage";
+import { bus } from "./bus";
+import { createVfsSync } from "@/lib/vfs-merge";
 
 /** A single flat, path-addressed store that every app shares. Notes, the IDE,
  *  snippet vault, exported artifacts and agent transcripts all land here, which
@@ -58,6 +60,18 @@ function guessMime(name: string): string {
   };
   return map[ext] ?? "text/plain";
 }
+
+const KEY = "webaios.vfs.v1";
+type Persisted = Pick<VFSState, "nodes">;
+
+// Other tabs save the same key: every save and every "storage" event merges (lib/vfs-merge.ts).
+const tabs = createVfsSync<VNode>({
+  read: () => { try { return window.localStorage.getItem(KEY); } catch { return null; } },
+  nodes: () => useVFS.getState().nodes,
+  apply: (nodes) => applyWithoutSaving(() => useVFS.setState({ nodes })),
+  now: () => Date.now(),
+});
+const saves = batchedStorage<Persisted>();
 
 export const useVFS = create<VFSState>()(
   persist(
@@ -161,13 +175,45 @@ export const useVFS = create<VFSState>()(
         }
       },
 
-      clear: () => set({ nodes: {} }),
+      clear: () => { tabs.cleared(); set({ nodes: {} }); },
     }),
     // Batched like settings and windows: a plain persist would serialise every file on every write
     // (measured: 50 writes against 2.5 MB of files blocked a phone-sized profile for 0.7 s).
-    { name: "webaios.vfs.v1", storage: batchedStorage() },
+    {
+      name: "webaios.vfs.v1", storage: batchedStorage(),
+      // Tombstones live in the saved value only; the store holds the files.
+      merge: (saved, current) => ({ ...current, nodes: (saved as Persisted | undefined)?.nodes ?? current.nodes }),
+    },
   ),
 );
+
+if (typeof window !== "undefined") {
+  tabs.load();
+  useVFS.subscribe((s, prev) => tabs.changed(s.nodes, prev.nodes));
+  reconcileSaves(KEY, () => {
+    const next = tabs.save();
+    return next && { value: { state: next.state, version: 0 }, done: next.done };
+  });
+  const pull = () => { if (tabs.pull() === "unsaved") void saves.setItem(KEY, { state: { nodes: useVFS.getState().nodes }, version: 0 }); };
+  window.addEventListener("storage", (e) => {
+    if (e.storageArea !== window.localStorage || (e.key !== KEY && e.key !== null)) return;
+    // Removed: a factory reset in another tab, even if something has been saved since.
+    if (e.newValue === null) tabs.erase();
+    pull();
+  });
+  // A page back from the back/forward cache or a freeze may have missed events.
+  window.addEventListener("pageshow", pull);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(); });
+}
+
+/** Did the files reach storage? A write does not throw when storage is full, so anything that
+ *  tells the user (or a model) "saved" must ask. Writes what is pending first. */
+export const vfsSaved = (): boolean => !flushStorage().includes(KEY);
+export const NOT_SAVED = "Storage is full, so this is in memory only and was not saved. Free some space in Settings, Storage, then save again.";
+/** A success notice that turns into an error when the files did not reach storage. */
+export function notifySaved(notice: { title: string; body?: string; target?: { appId: string; args?: Record<string, unknown> } }) {
+  bus.emit("notify", vfsSaved() ? { ...notice, kind: "success" } : { title: "Not saved", body: NOT_SAVED, kind: "error" });
+}
 
 /** The provenance mark for a model's write, naming the model currently selected. */
 export function aiMark(by: string, model?: string): { provenance: Provenance } {

@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useVFS } from "@/kernel/vfs";
-import { bus } from "@/kernel/bus";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download } from "@/lib/format";
@@ -232,7 +231,7 @@ export default function Labs({}: AppProps) {
                     <CopyButton text={output} />
                     <button
                       className="os-btn !py-1 text-[11px]"
-                      onClick={() => { const p = `/labs/${lab.id}-${Date.now()}.md`; vfs.write(p, output, { appId: "labs" }); setSavedPath(p); bus.emit("notify", { title: "Saved to Files", body: p, kind: "success" }); }}
+                      onClick={() => { const p = `/labs/${lab.id}-${Date.now()}.md`; vfs.write(p, output, { appId: "labs" }); setSavedPath(p); notifySaved({ title: "Saved to Files", body: p }); }}
                       disabled={busy}
                     >
                       {savedPath ? "Saved" : "Save"}

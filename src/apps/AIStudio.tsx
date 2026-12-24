@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { hostFrame, operable, type FrameHost } from "@/kernel/frames";
@@ -393,7 +393,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
     if (!files) return;
     const root = `/projects/${name.replace(/\s+/g, "-")}`;
     for (const f of files) vfs.write(`${root}/${f.path}`, f.content, { appId: "studio" });
-    bus.emit("notify", { title: `Saved ${files.length} files to ${root}`, kind: "success" });
+    notifySaved({ title: `Saved ${files.length} files to ${root}` });
   }, [files, name, vfs]);
 
   /** One self-contained document: the linked preview, without the bridge. */
@@ -720,7 +720,7 @@ function ConsoleStrip({ entries, errors, warns, open, setOpen, busy, onFix, onAu
         <div className="max-h-40 overflow-y-auto border-t border-[var(--border)] px-2 py-1 font-[family-name:var(--font-mono)] text-[10.5px]">
           {entries.length === 0 && <div className="py-1 text-[var(--muted)]">Nothing logged by this run.</div>}
           {entries.map((e, i) => (
-            <div key={i} className="flex gap-1.5 border-b border-[var(--border)]/40 py-0.5 last:border-0" style={{ color: e.level === "error" ? "var(--danger)" : e.level === "warn" ? "var(--warning, var(--accent2))" : undefined }}>
+            <div key={i} className="flex gap-1.5 border-b border-[var(--border)]/40 py-0.5 last:border-0" style={{ color: e.level === "error" ? "var(--os-danger)" : e.level === "warn" ? "var(--warning, var(--accent2))" : undefined }}>
               <span className="w-10 shrink-0 opacity-70">{e.level}</span>
               <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{e.text}</span>
               {e.count > 1 && <span className="shrink-0 opacity-70">x{e.count}</span>}
@@ -858,7 +858,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
     const ext = item.kind === "image" ? "png" : "mp4";
     const path = `/media/${item.kind}s/${item.prompt.slice(0, 32).replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-") || item.id}.${ext}`;
     vfs.write(path, item.url, { appId: "studio" });
-    bus.emit("notify", { title: `Saved to ${path}`, kind: "success" });
+    notifySaved({ title: `Saved to ${path}` });
   };
 
   return (
@@ -1423,7 +1423,7 @@ function VersionPanel({ app, onRan }: { app: UserApp; onRan: () => void }) {
                 name={isCurrent ? "check" : v.source === "revert" ? "arrowUp" : "circle"}
                 size={11}
                 className="mt-0.5 shrink-0"
-                style={{ color: isCurrent ? "var(--ok)" : "var(--muted)" }}
+                style={{ color: isCurrent ? "var(--os-ok)" : "var(--muted)" }}
               />
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate", isCurrent && "font-medium")}>{v.label}</span>

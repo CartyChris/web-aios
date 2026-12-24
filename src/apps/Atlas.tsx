@@ -5,8 +5,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useJobs } from "@/kernel/jobs";
 import { parseUrlBatch } from "@/lib/run-resume";
-import { useVFS } from "@/kernel/vfs";
-import { bus } from "@/kernel/bus";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download, relTime } from "@/lib/format";
@@ -328,7 +327,7 @@ Requirements:
           )}
           {(claims.length > 0 || brief) && (
             <>
-              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/research/atlas-${Date.now()}.md`, exportMd(), { appId: "atlas" }); bus.emit("notify", { title: "Mission saved to Files", kind: "success" }); }}>Save</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/research/atlas-${Date.now()}.md`, exportMd(), { appId: "atlas" }); notifySaved({ title: "Mission saved to Files" }); }}>Save</button>
               <button className="os-btn !py-1 text-[11px]" onClick={() => download(`atlas-${Date.now()}.md`, exportMd(), "text/markdown")}>Export</button>
             </>
           )}
@@ -475,10 +474,10 @@ function TrustBadge({ trust }: { trust: Source["trust"] }) {
 
 function ConfidenceBadge({ confidence }: { confidence: Claim["confidence"] }) {
   const map: Record<Claim["confidence"], { glyph: string; color: string; title: string }> = {
-    corroborated: { glyph: "doubleCheck", color: "var(--ok)", title: "Two or more independent sources" },
+    corroborated: { glyph: "doubleCheck", color: "var(--os-ok)", title: "Two or more independent sources" },
     "single-source": { glyph: "half", color: "var(--accent)", title: "Exactly one source" },
     uncorroborated: { glyph: "circle", color: "var(--muted)", title: "No source attributed" },
-    contested: { glyph: "warning", color: "var(--warn)", title: "Another claim contradicts this one" },
+    contested: { glyph: "warning", color: "var(--os-warn)", title: "Another claim contradicts this one" },
   };
   const c = map[confidence];
   return (

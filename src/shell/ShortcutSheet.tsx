@@ -56,7 +56,7 @@ export function ShortcutSheet({ onClose, global = false }: { onClose: () => void
               {shell.map((r) => (
                 <div key={r.id} className="flex items-center gap-2 text-[12px]" data-shortcut={r.id}>
                   <span className="min-w-0 flex-1 truncate">{r.label}</span>
-                  {r.conflict && <span className="text-[11px]" style={{ color: "var(--danger)" }}>conflict</span>}
+                  {r.conflict && <span className="text-[11px]" style={{ color: "var(--os-danger)" }}>conflict</span>}
                   <Keys chord={r.chord} mac={mac} />
                 </div>
               ))}

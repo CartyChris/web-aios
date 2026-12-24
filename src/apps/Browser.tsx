@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { registerContextTarget } from "@/kernel/ctxmenu";
@@ -534,7 +534,7 @@ export default function Browser({ args, win }: AppProps) {
     if (!page) return;
     const path = `/web/${pageFileName(page.title, page.url)}`;
     vfs.write(path, `# ${page.title}\n\n<${page.url}>\n\n${page.text}`, { appId: "browser" });
-    bus.emit("notify", { title: "Saved to Files", body: path, kind: "success" });
+    notifySaved({ title: "Saved to Files", body: path });
   }, [pageText, vfs]);
 
   const askAI = useCallback(async () => {
@@ -671,14 +671,15 @@ export default function Browser({ args, win }: AppProps) {
             onDrop={(e) => { e.preventDefault(); if (dragId) setTabs((s) => moveTab(s, dragId, i)); setDragId(null); }}
             onDragEnd={() => setDragId(null)}
             className={cn(
-              "group flex max-w-44 shrink-0 items-center gap-1 rounded-t-[calc(var(--radius)*0.6)] border border-b-0 px-2 py-1 text-[11px]",
+              "group flex max-w-44 shrink-0 items-center gap-1 rounded-t-[calc(var(--radius)*0.6)] border border-b-0 px-2 py-0.5 text-[11px]",
               t.id === tab.id ? "border-[var(--border)] bg-[var(--accent)]/12" : "border-transparent opacity-75 hover:opacity-100",
             )}
           >
             <button
               role="tab"
               aria-selected={t.id === tab.id}
-              className="min-h-7 min-w-0 flex-1 truncate text-left"
+              /* px, not min-h-7: the root font is 14px here, so 7 units is 24.5px. */
+              className="min-h-[28px] min-w-0 flex-1 self-stretch truncate text-left"
               onClick={() => selectTab(t.id)}
               title={currentEntry(t)?.url ?? "New tab"}
             >

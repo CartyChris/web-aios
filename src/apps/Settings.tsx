@@ -20,7 +20,7 @@ import { findConflicts, actionLabel, searchSettings, type SettingEntry } from "@
 import { ShortcutSheet } from "@/shell/ShortcutSheet";
 import { ScreenFit } from "@/shell/ScreenFit";
 import { readBackup } from "@/lib/backup";
-import { dropPendingSaves } from "@/kernel/storage";
+import { dropPendingSaves, flushStorage } from "@/kernel/storage";
 
 const TAB_LABELS: Record<string, string> = {
   providers: "Providers & Keys", ai: "AI", keys: "Keyboard", screen: "Phone & Screen", privacy: "Privacy", storage: "Storage", about: "About",
@@ -289,7 +289,7 @@ export default function Settings({ args }: AppProps) {
               {Object.entries(s.keybinds).map(([action, binding]) => (
                 <div key={action} className="flex items-center gap-2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] px-2 py-1.5">
                   <span className="flex-1 text-[12px]">{action.replace(/\./g, " › ")}</span>
-                  {conflicted.has(action) && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--danger)", color: "var(--danger)" }} title="Another action uses the same keys, so only one of them can run">conflict</span>}
+                  {conflicted.has(action) && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--danger)", color: "var(--os-danger)" }} title="Another action uses the same keys, so only one of them can run">conflict</span>}
                   <button
                     onClick={() => setCapturing(action)}
                     className={cn("os-btn !py-0.5 font-[family-name:var(--font-mono)] text-[11px]", capturing === action && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
@@ -307,7 +307,7 @@ export default function Settings({ args }: AppProps) {
               <button className="os-btn !py-1 text-[11px]" onClick={() => setSheet(true)}>Show cheat sheet</button>
             </div>
             {conflicts.length > 0 && (
-              <p className="mt-2 text-[11px]" style={{ color: "var(--danger)" }}>
+              <p className="mt-2 text-[11px]" style={{ color: "var(--os-danger)" }}>
                 {conflicts.length} conflict{conflicts.length === 1 ? "" : "s"}: {conflicts.map((c) => `${c.chord} is bound to ${c.actions.map(actionLabel).join(" and ")}`).join("; ")}.
               </p>
             )}
@@ -441,6 +441,11 @@ export default function Settings({ args }: AppProps) {
                     if (!r.ok) { bus.emit("notify", { title: "Not restored", body: r.error, kind: "error" }); return; }
                     const n = r.vfs ? vfs.importAll(r.vfs) : 0;
                     const prof = r.settings ? s.importProfile(r.settings) : { ok: true };
+                    // A reload would throw away whatever did not reach storage.
+                    if (flushStorage().some((k) => k === "webaios.vfs.v1" || k === "webaios.settings.v1")) {
+                      bus.emit("notify", { title: "Backup not saved", body: "Storage is full. The restored data is on screen but not saved, so the page was not reloaded. Free some space, then restore again. Your backup file is unchanged.", kind: "error" });
+                      return;
+                    }
                     bus.emit("notify", {
                       title: "Backup restored",
                       body: `${n} file${n === 1 ? "" : "s"}${r.settings ? (prof.ok ? " and your settings" : "; settings were not readable") : ""}. API keys are never in a backup: add them again in AI. Reloading.`,

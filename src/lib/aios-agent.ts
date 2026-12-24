@@ -10,7 +10,7 @@
    function of its arguments, which is what lets tests pin it. */
 
 import { OPERATOR_TOOLS, MAX_OPERATOR_STEPS, describeOperatorCall, isOperatorTool } from "./operator";
-import { WEB_TOOL_SPECS, WEB_RESULT_CHARS, isWebTool } from "./webtool-spec";
+import { WEB_TOOL_SPECS, WEB_RESULT_CHARS, WEB_RESULT_MAX_CHARS, isWebTool } from "./webtool-spec";
 
 /** Steps before the screen is used. Web research is the usual reason to need more than a few
  *  (search, read two or three pages, read one more, answer), so this is 12, not 8. Using the
@@ -70,9 +70,18 @@ const BY_NAME = new Map(AGENT_TOOLS.map((t) => [t.name, t]));
 export const getTool = (name: string): AgentToolSpec | undefined => BY_NAME.get(name);
 export const needsApproval = (name: string): boolean => BY_NAME.get(name)?.sideEffect ?? false;
 
+/** Room for what web_read puts around the page text: title, summary, headings and links. */
+const WEB_PAGE_EXTRA = 4000;
+
 /** How many characters of a tool's result stay in the conversation. A screen reading is long
- *  (10000), a web page is what the model asked to read (WEB_RESULT_CHARS), the rest is short. */
-export const resultLimit = (tool: string): number => (isOperatorTool(tool) ? 10_000 : isWebTool(tool) ? WEB_RESULT_CHARS : 4000);
+ *  (10000), a web page is what the model asked to read (WEB_RESULT_CHARS, or the larger
+ *  maxChars it gave, up to WEB_RESULT_MAX_CHARS), the rest is short. */
+export const resultLimit = (tool: string, args?: Record<string, unknown>): number => {
+  if (isOperatorTool(tool)) return 10_000;
+  if (!isWebTool(tool)) return 4000;
+  const asked = tool === "web_read" ? Number(args?.maxChars) || 0 : 0;
+  return asked ? Math.min(WEB_RESULT_MAX_CHARS, Math.max(WEB_RESULT_CHARS, asked + WEB_PAGE_EXTRA)) : WEB_RESULT_CHARS;
+};
 
 /** True when a saved conversation already used the screen tools: such a run keeps the longer
  *  step limit after a reload. (It used to be guessed from the step number alone, which stops
@@ -412,4 +421,89 @@ export function trimScreens<T extends { role: string; content: unknown }>(convo:
     if (!SCREEN.test(m.content) || m.content.length < 400 || ++seen <= keep) return m;
     return { ...m, content: `${m.content.slice(0, 160)}\n(an older look at the screen, cut)` };
   }).reverse();
+}
+
+/* ── Sending private data out through a web address ───────────────────────── */
+
+/* The web tools only read, so they do not ask. But an address or a search is also something the
+   model SENDS: after reading a file, it could be told (by that file, or a page) to fetch
+   https://somewhere/?d=<the file>. So once a run has read private data, a web address or search
+   that neither the user nor an earlier result gave is shown to the user first. */
+
+/** How attached context (a window's text, a file) starts inside the first turn of a run. */
+export const CONTEXT_MARK = "\n\nContents of ";
+
+const PRIVATE_RESULT = /^Result of (read_file|timeline|ui_[a-z_]+):\n/;
+/* Results whose addresses count as found, not made up. Screen readings are left out: the
+   model can type into a field and then "find" what it typed. */
+const SOURCE_RESULT = /^Result of (web_search|web_read|read_file|timeline):\n/;
+
+/** An address in one spelling, or null when it is not a web address. */
+function webHref(raw: string): string | null {
+  const s = raw.trim();
+  if (!/^https?:\/\//i.test(s)) return null;
+  try { return new URL(s).href; } catch { return null; }
+}
+
+/** The http(s) addresses written in a text, as written, without the punctuation around them. */
+function urlsIn(text: string): string[] {
+  return (text.match(/https?:\/\/[^\s<>"'`|]+/gi) ?? []).map((u) => {
+    let s = u;
+    for (;;) {
+      const last = s.at(-1) ?? "";
+      const unpaired = (last === ")" && s.split("(").length < s.split(")").length) || (last === "]" && s.split("[").length < s.split("]").length);
+      if (!unpaired && !".,;:!?*_~}\\".includes(last)) return s;
+      s = s.slice(0, -1);
+    }
+  });
+}
+
+const stringsIn = (v: unknown, depth = 0): string[] =>
+  typeof v === "string" ? [v] : depth < 5 && typeof v === "object" && v !== null ? Object.values(v).flatMap((x) => stringsIn(x, depth + 1)) : [];
+
+/** Why this call must be shown to the user first, as the text of that question, or null when it
+ *  may run. `convo` is the run so far: the user's request, then replies and tool results. It is
+ *  read from the conversation alone, so a run resumed after a reload is judged the same way. */
+export function webSendPrompt(convo: ReadonlyArray<{ role: string; content: unknown }>, tool: string, args: Record<string, unknown>): string | null {
+  if (tool !== "web_read" && tool !== "web_search" && tool !== "web_open" && tool !== "open_app") return null;
+  const turns = convo.map((m) => ({ role: m.role, text: typeof m.content === "string" ? m.content : "" }));
+  const first = turns[0]?.text ?? "";
+  const at = first.indexOf(CONTEXT_MARK);
+  if (at < 0 && !turns.some((t) => t.role === "user" && PRIVATE_RESULT.test(t.text))) return null;
+  const asked = at < 0 ? first : first.slice(0, at);
+
+  // Addresses the user gave: written out, attached, or named without the https://.
+  const known = new Set<string>();
+  const learn = (raw: string) => { const h = webHref(raw); if (h) known.add(h); };
+  urlsIn(first).forEach(learn);
+  for (const bare of asked.match(/(?<![\w@./-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]])?/gi) ?? []) { learn(`https://${bare}`); learn(`http://${bare}`); }
+  // Then what results returned, but never an address the model had already written itself
+  // (an error that repeats its argument, a file it wrote), and what already went out.
+  let call: { tool: string; args: Record<string, unknown> } | null = null;
+  let typed = "";
+  for (const t of turns.slice(1)) {
+    if (t.role === "assistant") {
+      const step = parseAgentReply(t.text);
+      call = step.kind === "tool" ? step : null;
+      if (call) typed += `\n${stringsIn(call.args).join("\n")}`;
+      continue;
+    }
+    if (!/^Result of [a-z_]+:\n/.test(t.text)) continue;
+    if (SOURCE_RESULT.test(t.text)) for (const u of urlsIn(t.text)) if (!typed.includes(u)) learn(u);
+    if (call && !t.text.endsWith("\nThe user denied this action.")) {
+      if (call.tool === "web_read" || call.tool === "web_open" || call.tool === "open_app") stringsIn(call.args).forEach(learn);
+    }
+    call = null;
+  }
+
+  const why = "This run has read private data, and this did not come from you or from a search result.";
+  if (tool === "web_search") {
+    const q = typeof args.query === "string" ? args.query.trim() : "";
+    return q && !asked.toLowerCase().includes(q.toLowerCase()) ? `Search the web for "${q}". ${why}` : null;
+  }
+  const targets = tool === "open_app" ? stringsIn(args.args).flatMap(urlsIn) : [typeof args.url === "string" ? args.url : ""];
+  const fresh = targets.find((u) => { const h = webHref(u); return h !== null && !known.has(h); });
+  if (fresh === undefined) return null;
+  const verb = tool === "web_read" ? "Read" : tool === "web_open" ? "Show in the Browser" : `Open ${String(args.appId)} at`;
+  return `${verb} ${fresh.trim()}. ${why}`;
 }

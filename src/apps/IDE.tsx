@@ -11,6 +11,7 @@ import { ErrorNote, Empty, Spinner, CopyButton, Markdown } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { registerContextTarget } from "@/kernel/ctxmenu";
+import { followFile } from "@/lib/vfs-merge";
 import {
   langFor, formatCode, findAll, replaceAll, lineCol, offsetOfLine, workerSource, userLine, MAX_MATCHES,
   type FindOptions, type Match,
@@ -39,6 +40,8 @@ export default function IDE({ args }: AppProps) {
   const [open, setOpen] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // The stored text the editor last knew, to tell an edit from a file that changed underneath.
+  const [seen, setSeen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pane, setPane] = useState<"preview" | "chat" | "console" | "none">("none");
@@ -73,8 +76,9 @@ export default function IDE({ args }: AppProps) {
   /** Write the current buffer now. Switching tabs used to cancel the pending
    *  debounced write, so the last half-second of typing could be lost. */
   const flush = useCallback(() => {
-    if (active && vfs.read(active)?.content !== draft) vfs.write(active, draft, { appId: "ide" });
-  }, [active, draft, vfs]);
+    // An untouched draft is never written: that would bring back a file deleted elsewhere.
+    if (active && draft !== seen && vfs.read(active)?.content !== draft) vfs.write(active, draft, { appId: "ide" });
+  }, [active, draft, seen, vfs]);
 
   const openFile = useCallback((path: string) => {
     flush();
@@ -93,10 +97,14 @@ export default function IDE({ args }: AppProps) {
 
   useEffect(() => {
     if (!active) return;
-    const t = setTimeout(() => vfs.write(active, draft, { appId: "ide" }), 500);
+    const t = setTimeout(() => { if (vfs.read(active)?.content !== draft) vfs.write(active, draft, { appId: "ide" }); }, 500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, active]);
+
+  // Changed under the editor (another tab, an agent): an unedited draft follows the file.
+  const next = followFile(seen, draft, active ? vfs.nodes[active]?.content : undefined);
+  if (next.seen !== seen) { setSeen(next.seen); setDraft(next.draft); }
 
   const snapshot = useCallback((label: string) => {
     if (!active) return;
@@ -541,7 +549,7 @@ export default function IDE({ args }: AppProps) {
                     {!canRun && <div className="text-[var(--muted)]">Run works on .js and .mjs files. The script runs in a Web Worker with a {RUN_TIMEOUT_MS / 1000}s limit: no DOM, but console, timers, fetch and top-level await.</div>}
                     {canRun && !runLog.length && !running && <div className="text-[var(--muted)]">Press Run (Ctrl+Enter). console.log, warn and error land here.</div>}
                     {runLog.map((l, i) => (
-                      <div key={i} className="whitespace-pre-wrap break-words border-b border-[var(--border)]/40 py-0.5" style={{ color: l.level === "error" ? "var(--danger)" : l.level === "warn" ? "var(--warning, var(--accent2))" : undefined }}>
+                      <div key={i} className="whitespace-pre-wrap break-words border-b border-[var(--border)]/40 py-0.5" style={{ color: l.level === "error" ? "var(--os-danger)" : l.level === "warn" ? "var(--warning, var(--accent2))" : undefined }}>
                         {l.text}
                       </div>
                     ))}

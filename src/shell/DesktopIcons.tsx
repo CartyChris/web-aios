@@ -467,7 +467,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
             <Icon
               name={view?.icon ?? "ban"}
               size={26 * settings.iconSize}
-              style={{ color: view ? view.accent ?? "var(--accent)" : "var(--danger)" }}
+              style={{ color: view ? view.accent ?? "var(--accent)" : "var(--os-danger)" }}
             />
             {renaming === item.id ? (
               <input

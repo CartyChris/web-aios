@@ -2,7 +2,7 @@
 
 import { fetchServiceText } from "@/lib/service-fetch";
 import { useCallback, useMemo, useState } from "react";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
 import {
@@ -147,7 +147,7 @@ export default function OpenData({}: AppProps) {
       ...outcome.data.rows.map((r) => `| ${esc(r.title)} | ${esc(r.detail)} | ${esc(r.meta ?? "")} |`),
     ];
     vfs.write(path, lines.join("\n"), { appId: "opendata" });
-    bus.emit("notify", { title: "Saved to Files", body: path, kind: "success" });
+    notifySaved({ title: "Saved to Files", body: path });
   }, [selected, outcome, vfs]);
 
   if (!selected) return <Empty icon="signals" title="No services registered." />;

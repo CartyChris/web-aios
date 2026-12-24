@@ -42,7 +42,7 @@ const NAMES = [
   ...[1, 2, 3].map((n) => `--os-dur-${n}`),
   "--os-ease-out", "--os-ease-in-out", "--os-focus-ring", "--os-focus-offset", "--os-touch",
   ...[1, 2, 3].map((n) => `--os-wash-${n}`),
-  "--os-muted",
+  "--os-muted", "--os-warn", "--os-ok", "--os-danger",
 ];
 const decl = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(tokenBlock)?.[1].trim();
 
@@ -223,4 +223,74 @@ test("overlays: the launcher, the palette and the shortcut sheet are named dialo
     assert.match(src, />(Show all apps|Clear search|Clear filter)<\/button>/, `${f}: an empty state needs a way out`);
   }
   assert.match(read("src/shell/CommandPalette.tsx"), /role="listbox"[\s\S]{0,400}role="option"/);
+});
+
+/* ── Status colours and light themes ───────────────────────────────────────── */
+
+const hexRgb = (h) => { h = h.replace("#", ""); if (h.length === 3) h = [...h].map((c) => c + c).join(""); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const mix = (a, b, share) => a.map((v, i) => (v * share + b[i] * (100 - share)) / 100);
+const ratio = (a, b) => contrastRatio(relativeLuminance(...a), relativeLuminance(...b));
+
+test("contrast: warning, success and error text clears 4.5:1 on every light theme, preset or profile", () => {
+  const themes = [];
+  const src = read("src/kernel/themes.ts");
+  const block = src.slice(src.indexOf("export const THEMES"), src.indexOf("/* Wallpapers"));
+  for (const m of block.matchAll(/^\s*t\(\s*"([a-z0-9]+)",\s*"[^"]*",\s*false,\s*"(#[0-9a-fA-F]+)",\s*"(#[0-9a-fA-F]+)",\s*"[^"]*",\s*"(#[0-9a-fA-F]+)",/gm)) themes.push({ id: m[1], grounds: [m[2], m[3], m[4]] });
+  assert.ok(themes.length >= 19, `parsed ${themes.length} light themes`);
+  const presets = themes.length;
+  for (const m of read("src/kernel/profiles.ts").matchAll(/theme\("([\w-]+)",\s*"[^"]*",\s*false,\s*\{([^}]*)\}/g)) {
+    themes.push({ id: m[1], grounds: [/"--panel-solid":\s*"(#[0-9a-fA-F]+)"/.exec(m[2])?.[1]].filter(Boolean) }); // a profile's --bg is the desktop behind the panels, not a ground for text
+  }
+  assert.ok(themes.length > presets, "no light profile theme was parsed");
+  const root = blocks(":root");
+  const light = blocks(':root[data-scheme="light"]')[0];
+  assert.ok(light, "no light-theme block");
+  const raw = root.find((b) => /--warn:\s*#/.test(b));
+  const bad = [];
+  for (const name of ["warn", "ok", "danger"]) {
+    const fill = hexRgb(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]+)`).exec(raw)[1]);
+    const m = new RegExp(`--os-${name}:\\s*color-mix\\(in srgb, var\\(--${name}\\) (\\d+)%, black\\)`).exec(light);
+    assert.ok(m, `--os-${name} is not darkened on light themes`);
+    const fg = mix(fill, [0, 0, 0], Number(m[1]));
+    for (const t of themes) for (const g of t.grounds) {
+      // the plain surface, and the 15% tinted box the same colour is often written on
+      for (const [what, bgc] of [["", hexRgb(g)], [" tinted", mix(fill, hexRgb(g), 15)]]) {
+        const r = ratio(fg, bgc);
+        if (r < 4.5) bad.push(`${name} on ${t.id} ${g}${what}: ${r.toFixed(2)}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, [], bad.join(", "));
+});
+
+test("status text uses the readable tokens: utilities remapped, no raw fill colour in a color: value", () => {
+  const layer = blocks("@layer utilities").join("\n");
+  for (const n of ["warn", "ok", "danger"]) assert.match(layer, new RegExp(`\\.text-\\\\\\[var\\\\\\(--${n}\\\\\\)\\\\\\][^{]*\\{\\s*color:\\s*var\\(--os-${n}\\)`), `text-[var(--${n})] is not remapped`);
+  const bad = [];
+  for (const dir of ["src/apps", "src/shell"]) {
+    for (const f of readdirSync(new URL(`../${dir}/`, import.meta.url), { recursive: true }).filter((n) => /\.tsx?$/.test(n))) {
+      read(`${dir}/${f}`).split("\n").forEach((line, i) => {
+        // the value of each color: key, up to the next key
+        for (const m of line.matchAll(/(?<![A-Za-z-])color:((?:[^,{}]|\{[^}]*\})*)/g)) if (/var\(--(warn|ok|danger)\)/.test(m[1])) bad.push(`${dir}/${f}:${i + 1}`);
+      });
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("theme: colour scheme comes from the theme's own dark flag, not a list of ids", () => {
+  const src = read("src/shell/Desktop.tsx");
+  assert.match(src, /const scheme = resolveTheme\(settings\)\.dark \? "dark" : "light";\s*root\.style\.colorScheme = scheme;\s*root\.dataset\.scheme = scheme;/);
+  assert.doesNotMatch(src, /\["sakura"/);
+});
+
+test("theme: tokens are written in a layout effect, so the wallpaper reads the new ones", () => {
+  // Wallpaper is a child of the shell and reads --bg and friends in its own effect. React
+  // runs a child's effect before its parent's, and every layout effect before any effect.
+  const src = read("src/shell/Desktop.tsx");
+  const write = src.indexOf("root.style.setProperty(k, v)");
+  assert.ok(write > 0, "the token write has moved");
+  const opener = [...src.slice(0, write).matchAll(/use(Layout)?Effect\(\(\) => \{/g)].at(-1);
+  assert.equal(opener[0].startsWith("useLayoutEffect"), true, "the token write must be a layout effect");
+  assert.match(read("src/shell/Wallpaper.tsx"), /\[kind, animate, motion, themeId, accent, accent2, customVars\]/);
 });

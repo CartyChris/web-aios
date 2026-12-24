@@ -180,7 +180,7 @@ export default function Harness({}: AppProps) {
                     <Icon
                       name={r.pass ? "check" : r.status === "finished" ? "warning" : "close"}
                       size={12}
-                      style={{ color: r.pass ? "var(--ok)" : "var(--warn)" }}
+                      style={{ color: r.pass ? "var(--os-ok)" : "var(--os-warn)" }}
                     />
                     <span className="min-w-0 flex-1 truncate text-[12px]">{r.objective}</span>
                     <span className="os-chip !px-1.5 !py-0 !text-[9px]">{r.status}</span>
@@ -385,7 +385,7 @@ function GoldenPanel() {
       {invalid.length > 0 && (
         <div className="os-card mb-3 !p-2.5" style={{ borderColor: "var(--warn)" }}>
           <div className="mb-1 flex items-center gap-1.5">
-            <Icon name="warning" size={13} style={{ color: "var(--warn)" }} />
+            <Icon name="warning" size={13} style={{ color: "var(--os-warn)" }} />
             <span className="text-[12px] font-medium">{invalid.length} task(s) would be refused before running</span>
           </div>
           <p className="mb-1.5 text-[10.5px] leading-snug text-[var(--muted)]">
@@ -402,12 +402,12 @@ function GoldenPanel() {
       {result && (
         <div className="os-card mb-3 !p-2.5" style={{ borderColor: result.green ? "var(--ok)" : "var(--warn)" }}>
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-            <Icon name={result.green ? "check" : "warning"} size={13} style={{ color: result.green ? "var(--ok)" : "var(--warn)" }} />
+            <Icon name={result.green ? "check" : "warning"} size={13} style={{ color: result.green ? "var(--os-ok)" : "var(--os-warn)" }} />
             <span className="text-[12.5px] font-medium">{result.green ? "Green" : "Not green"}</span>
             <span className="os-chip !px-1.5 !py-0 !text-[9px]">{result.passed} passed</span>
             <span className="os-chip !px-1.5 !py-0 !text-[9px]">{result.failed} failed</span>
             {result.nonDiscriminating > 0 && (
-              <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--warn)" }}>
+              <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--os-warn)" }}>
                 {result.nonDiscriminating} non-discriminating
               </span>
             )}
@@ -442,7 +442,7 @@ function GoldenPanel() {
                   name={r.discriminates && r.pass ? "check" : "close"}
                   size={11}
                   className="mt-0.5 shrink-0"
-                  style={{ color: r.discriminates && r.pass ? "var(--ok)" : "var(--danger)" }}
+                  style={{ color: r.discriminates && r.pass ? "var(--os-ok)" : "var(--os-danger)" }}
                 />
                 <span className="w-40 shrink-0 truncate font-medium">{r.taskId}</span>
                 <span className="min-w-0 flex-1 text-[var(--muted)]">
@@ -458,7 +458,7 @@ function GoldenPanel() {
 
           {gate && (
             <div className="os-card mb-2 !p-2 text-[11px]" style={{ borderColor: gate.accept ? "var(--ok)" : "var(--warn)" }} data-harness-gate={gate.accept ? "accept" : "refuse"}>
-              <div className="font-medium" style={{ color: gate.accept ? "var(--ok)" : "var(--warn)" }}>
+              <div className="font-medium" style={{ color: gate.accept ? "var(--os-ok)" : "var(--os-warn)" }}>
                 Self-improvement gate: {gate.accept ? "this run is a genuine improvement over the baseline" : "this run would not be accepted as an improvement"}
               </div>
               {gate.reasons.map((r) => <div key={r} className="text-[var(--muted)]">- {r}</div>)}
@@ -651,7 +651,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
                 name={a.fired ? "check" : "ban"}
                 size={11}
                 className="mt-0.5 shrink-0"
-                style={{ color: a.fired ? "var(--ok)" : "var(--muted)" }}
+                style={{ color: a.fired ? "var(--os-ok)" : "var(--muted)" }}
               />
               <span className="shrink-0 text-[var(--muted)]">{relTime(a.at)}</span>
               <span className="shrink-0 font-medium">{a.reason}</span>
@@ -674,7 +674,7 @@ function RunReport({ result }: { result: RunResult }) {
   return (
     <div className="os-card" style={{ borderColor: verdict?.pass ? "var(--ok)" : "var(--warn)" }}>
       <div className="mb-1.5 flex items-center gap-1.5">
-        <Icon name={verdict?.pass ? "check" : "warning"} size={13} style={{ color: verdict?.pass ? "var(--ok)" : "var(--warn)" }} />
+        <Icon name={verdict?.pass ? "check" : "warning"} size={13} style={{ color: verdict?.pass ? "var(--os-ok)" : "var(--os-warn)" }} />
         <span className="text-[12.5px] font-medium">
           {verdict?.pass ? "Passed its definition of done" : `Did not pass · ${result.status}`}
         </span>

@@ -19,6 +19,7 @@ The prefix is deliberate: Tailwind owns `--radius-sm`, `--text-xs` and `--ease-o
 | Touch | `--os-touch` | 40px, the smallest finger target in the shell |
 | Washes | `--os-wash-1`, `--os-wash-2`, `--os-wash-3` | hover, selected, pressed tints made from `--text`, so they show on light themes |
 | Muted text | `--os-muted` | secondary text, placeholders, labels; 4.5:1 on every built-in theme |
+| Status text | `--os-warn`, `--os-ok`, `--os-danger` | warning, success and error words and glyphs; darkened on light themes (`data-scheme="light"`) to 4.5:1. `--warn`, `--ok` and `--danger` are for fills and borders |
 
 ## Shared classes
 

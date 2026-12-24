@@ -2,7 +2,7 @@
 
 import { ask, withTraceParent } from "./useAI";
 import { useSettings } from "@/kernel/settings";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useHarness } from "@/kernel/harness";
 import { registerAiosModule } from "./aios-api";
@@ -129,7 +129,7 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
     writeArtifact: async (path, content) => {
       try {
         vfs.write(path, content, { appId: "harness" });
-        return { ok: true, path };
+        return vfsSaved() ? { ok: true, path } : { ok: false, path, error: NOT_SAVED };
       } catch (e) {
         return { ok: false, path, error: e instanceof Error ? e.message : "write failed" };
       }

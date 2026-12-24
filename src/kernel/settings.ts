@@ -465,8 +465,8 @@ export const useSettings = create<SettingsState>()(
   ),
 );
 
-/** Resolve the active theme plus every user override into one flat token map. */
-export function resolveTokens(s: Settings): Record<string, string> {
+/** The theme the settings select, whether built in, generated or a profile's own. */
+export function resolveTheme(s: Settings): Theme {
   // A profile ships its own palette; look there first so "Windows 95" is not
   // silently repainted by whichever preset theme happens to share an id.
   const profileTheme = PROFILES.find((p) => p.id === s.profileId)?.theme;
@@ -477,6 +477,12 @@ export function resolveTokens(s: Settings): Record<string, string> {
     allThemes().find((t) => t.id === s.themeId) ??
     profileTheme ??
     THEMES[0];
+  return theme;
+}
+
+/** Resolve the active theme plus every user override into one flat token map. */
+export function resolveTokens(s: Settings): Record<string, string> {
+  const theme = resolveTheme(s);
   const font = FONT_STACKS.find((f) => f.id === s.fontId) ?? FONT_STACKS[0];
   const mono = FONT_STACKS.find((f) => f.id === s.monoFontId) ?? FONT_STACKS[4];
   return {
