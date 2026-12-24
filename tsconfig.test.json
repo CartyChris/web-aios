@@ -162,6 +162,8 @@
     "src/lib/gguf-settings.ts",
     "src/lib/gguf-run.ts",
     "src/lib/webread.ts",
+    "src/lib/youtube-read.ts",
+    "src/lib/webread-flow.ts",
     "src/lib/webtool-spec.ts",
     "src/lib/dsh/webtools.ts",
     "src/lib/harness/pagetools.ts",

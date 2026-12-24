@@ -4,9 +4,10 @@ import { pinnedFetch } from "@/lib/server-guard";
 import { readCapped } from "@/lib/read-capped";
 import { followPublic } from "@/lib/ssrf";
 import {
-  SEARCH_ENGINES, adapterPlan, formatPage, formatSearchRun, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
-  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, routeAdapter, runSearch, videoFromPlayer,
+  SEARCH_ENGINES, adapterPlan, formatSearchRun, formatVideo, formatVideoHits, parseTimedText,
+  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, readFetched, routeAdapter, runSearch, videoFromPlayer,
 } from "@/lib/webread";
+import { youtubeListPlan, youtubeUnplayable } from "@/lib/youtube-read";
 import { mediaEmbedFor } from "@/lib/media-embed";
 
 // Node runtime: the SSRF gate resolves DNS, and the edge has no resolver.
@@ -52,7 +53,12 @@ async function video(id: string, maxChars: number) {
     const res = await fetch(t.url, { method: "POST", headers: t.headers, body: t.body, signal: AbortSignal.timeout(12000) });
     if (res.ok) v = videoFromPlayer(await res.json());
   } catch { /* fall back to the page */ }
-  if (!v) v = parseYoutubeWatch((await get(`https://www.youtube.com/watch?v=${id}`)).body);
+  if (!v) {
+    const page = (await get(`https://www.youtube.com/watch?v=${id}`)).body;
+    v = parseYoutubeWatch(page);
+    const no = v ? null : youtubeUnplayable(id, page);
+    if (no) return { text: no, title: "", thin: true };
+  }
   if (!v) return null;
   const track = pickCaption(v.captions);
   let transcript = "", why = v.captions.length ? "the caption file could not be read" : "this video has no captions";
@@ -105,12 +111,11 @@ export async function GET(req: NextRequest) {
         if (v) return json(v);
       }
     }
+    const list = youtubeListPlan(target);
+    if (list) return json({ ...list.finish(await get(list.url), maxChars) });
     const viaApi = await viaAdapter(target, maxChars);
     if (viaApi) return json(viaApi);
-    const r = await get(target);
-    if (!/html|xml|text/i.test(r.type) && r.type) return json({ text: `URL: ${r.finalUrl}\nType: ${r.type}\n(Not a text page; ${r.body.length} bytes.)`, title: "", thin: false });
-    const f = pageFacts(r.body, r.finalUrl);
-    return json({ text: formatPage(r.finalUrl, f, maxChars, p.get("links") !== "0"), title: f.title, status: r.status, thin: isThinPage(f) || r.status >= 400, links: f.links.length });
+    return json({ ...readFetched(await get(target), maxChars, p.get("links") !== "0") });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Could not read that page.", thin: true }, 400);
   }

@@ -11,13 +11,11 @@ import { bridgeFetch, useBridge } from "./bridge";
 import { useWM } from "./wm";
 import { bus } from "./bus";
 import {
-  SEARCH_ENGINES, urlGuard, formatPage, formatSearchRun, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
-  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, runSearch, videoFromPlayer,
+  SEARCH_ENGINES, urlGuard, formatSearchRun, formatVideo, formatVideoHits, parseTimedText,
+  parseYoutubeResults, parseYoutubeWatch, pickCaption, innertubePlayer, runSearch, videoFromPlayer, type Fetched,
 } from "@/lib/webread";
-import { mediaEmbedFor } from "@/lib/media-embed";
-
-/** `weak`: the server found results but none matched the words asked for (see runSearch). */
-interface ReadAnswer { text?: string; error?: string; thin?: boolean; weak?: boolean }
+import { readWeb, type ReadAnswer } from "@/lib/webread-flow";
+import { youtubeUnplayable } from "@/lib/youtube-read";
 
 async function server(params: Record<string, string>): Promise<ReadAnswer> {
   try {
@@ -29,10 +27,11 @@ async function server(params: Record<string, string>): Promise<ReadAnswer> {
 const bridgeUp = () => !!useBridge.getState().token;
 
 /** A page as fetched by the person's computer. */
-async function viaBridge(url: string): Promise<{ finalUrl: string; body: string; type: string }> {
+async function viaBridge(url: string): Promise<Fetched> {
   const r = await bridgeFetch("/proxy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
-  if (!r.ok) throw new Error(`Your computer got ${r.status} from that site.`);
-  return { finalUrl: r.headers.get("x-final-url") || url, type: r.headers.get("content-type") || "", body: await r.text() };
+  // Without x-upstream-status the error is the bridge's own, not the site's page.
+  if (!r.ok && !r.headers.get("x-upstream-status")) throw new Error(`Your computer got ${r.status} from that site.`);
+  return { finalUrl: r.headers.get("x-final-url") || url, status: r.status, type: r.headers.get("content-type") || "", body: await r.text() };
 }
 
 async function videoViaBridge(id: string, maxChars: number): Promise<string | null> {
@@ -42,8 +41,11 @@ async function videoViaBridge(id: string, maxChars: number): Promise<string | nu
     const r = await bridgeFetch("/proxy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: t.url, method: "POST", headers: t.headers, body: t.body }) });
     if (r.ok) v = videoFromPlayer(await r.json());
   } catch { /* try the page */ }
-  if (!v) v = parseYoutubeWatch((await viaBridge(`https://www.youtube.com/watch?v=${id}`)).body);
-  if (!v) return null;
+  if (!v) {
+    const page = (await viaBridge(`https://www.youtube.com/watch?v=${id}`)).body;
+    v = parseYoutubeWatch(page);
+    if (!v) return youtubeUnplayable(id, page);
+  }
   const track = pickCaption(v.captions);
   let transcript = "";
   const why = v.captions.length ? "the caption file could not be read" : "this video has no captions";
@@ -57,19 +59,7 @@ export async function webRead(url: string, opts: { maxChars?: number; links?: bo
   const blocked = urlGuard(target);
   if (blocked) return blocked;
   const maxChars = Math.min(60_000, Math.max(500, opts.maxChars ?? 12_000));
-  const a = await server({ kind: "page", url: target, max: String(maxChars), links: opts.links === false ? "0" : "1" });
-  if (a.text && !a.thin) return a.text;
-  if (bridgeUp()) {
-    try {
-      const yt = mediaEmbedFor(target)?.provider === "youtube" ? /(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/.exec(target)?.[1] : undefined;
-      if (yt) { const t = await videoViaBridge(yt, maxChars); if (t) return t; }
-      const w = await viaBridge(target);
-      if (!/html|xml|text/i.test(w.type) && w.type) return `URL: ${w.finalUrl}\nType: ${w.type}\n(Not a text page.)`;
-      const f = pageFacts(w.body, w.finalUrl);
-      if (!isThinPage(f) || !a.text) return formatPage(w.finalUrl, f, maxChars, opts.links !== false);
-    } catch (e) { if (!a.text) return `Could not read ${target}: ${a.error ?? "refused"}; your computer also failed: ${e instanceof Error ? e.message : String(e)}`; }
-  }
-  return a.text ? `${a.text}\n\n(This page builds itself with scripts, so little text was available. Connect your computer in Bridge for a fuller read, or use web_open to look at it.)` : `Could not read ${target}: ${a.error ?? "refused"}.${bridgeUp() ? "" : " Connecting your computer in Bridge often fixes this."}`;
+  return readWeb(target, { maxChars, links: opts.links !== false }, { server, bridgeUp, computer: viaBridge, video: videoViaBridge });
 }
 
 export async function webSearch(query: string, site?: string): Promise<string> {
@@ -82,9 +72,13 @@ export async function webSearch(query: string, site?: string): Promise<string> {
   if (a.text && !a.error && !a.weak) return a.text;
   if (bridgeUp()) {
     try {
-      if (yt) return formatVideoHits(q, parseYoutubeResults((await viaBridge(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`)).body));
+      if (yt) {
+        const r = await viaBridge(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
+        if (r.status >= 400) throw new Error("YouTube refused the search.");
+        return formatVideoHits(q, parseYoutubeResults(r.body));
+      }
       // The same engine order and the same on-topic check as the server, from the person's own address.
-      const { run } = await runSearch(q, SEARCH_ENGINES, async (e) => ({ status: 200, body: (await viaBridge(e.url(q))).body }));
+      const { run } = await runSearch(q, SEARCH_ENGINES, async (e) => viaBridge(e.url(q)));
       if (run && (!run.weak || !a.text)) return formatSearchRun(q, run, ", through your computer");
     } catch { /* fall through */ }
   }
