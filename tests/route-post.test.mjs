@@ -61,3 +61,13 @@ test("a video poll fetches only a job name", { skip }, () => watched(async (call
   }
   assert.equal(calls.length, 2);
 }));
+
+test("every provider call the media route makes carries a deadline", { skip }, () => watched(async (calls) => {
+  const bodies = [
+    { modelId: "or-gpt-image", prompt: "p" }, { modelId: "gemini-image", prompt: "p" }, { modelId: "veo-3", prompt: "p" },
+    { op: "poll", modelId: "veo-3", handle: "operations/abc" },
+  ];
+  for (const body of bodies) await post("ai/media", OWN, body);
+  assert.equal(calls.length, bodies.length);
+  for (const c of calls) assert.ok(c.init.signal instanceof AbortSignal, c.url.split("?")[0]);
+}));
