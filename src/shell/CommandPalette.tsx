@@ -15,6 +15,7 @@ import { describeScene } from "@/lib/scenes";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
 import { turnOnLinux, turnOffLinux } from "@/kernel/linux";
+import { typeAhead } from "@/kernel/lazypart";
 
 interface Command {
   id: string;
@@ -34,7 +35,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const wm = useWM();
   const settings = useSettings();
   const vfs = useVFS();
-  const [q, setQ] = useState("");
+  // Starts with whatever was typed while this file was still downloading.
+  const [q, setQ] = useState(() => typeAhead.text);
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -210,6 +212,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       <div className="glass h-fit w-full max-w-2xl overflow-hidden" style={{ borderRadius: "var(--radius)", boxShadow: "var(--os-elev-3)" }}>
         <input
           ref={inputRef}
+          autoFocus
           value={q}
           // Selection resets with the query here rather than in an effect:
           // the two always change together, so they belong in one handler.

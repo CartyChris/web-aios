@@ -78,9 +78,9 @@ export default function Monitor({}: AppProps) {
               {[...wm.windows].sort((a, b) => b.z - a.z).map((w) => {
                 const app = getApp(w.appId);
                 return (
-                  <div key={w.id} className="flex items-center gap-2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] px-2 py-1.5 text-[11.5px]">
-                    <span>{w.icon}</span>
-                    <span className="w-40 shrink-0 truncate">{w.title}</span>
+                  <div key={w.id} className="flex flex-wrap items-center gap-2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] px-2 py-1.5 text-[11.5px]">
+                    <Icon name={w.icon} size={13} className="shrink-0" />
+                    <span className="w-40 max-w-[60%] shrink-0 truncate">{w.title}</span>
                     <span className="os-chip !px-1.5 !py-0 !text-[9.5px]">{w.state}</span>
                     <span className="text-[var(--muted)]">ws{w.workspace}</span>
                     <span className="text-[var(--muted)]">z{w.z}</span>
