@@ -12,6 +12,7 @@ import { download, relTime } from "@/lib/format";
 import { Markdown, ErrorNote, Empty, Spinner } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { followFile } from "@/lib/vfs-merge";
 
 /** Notes — markdown editor over the OS filesystem, so anything written here is
  *  immediately visible to Files, the Terminal and the command palette. */
@@ -48,16 +49,23 @@ export default function Notes({ args }: AppProps) {
   // when an input changes — cheaper and less error-prone than an effect,
   // which would paint the previous note's text for one frame first.
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string>();
+  const stored = path ? vfs.nodes[path]?.content : undefined;
   if (path !== loadedPath) {
     setLoadedPath(path);
-    setDraft(path ? vfs.read(path)?.content ?? "" : "");
+    setSeen(stored);
+    setDraft(stored ?? "");
+  } else {
+    // Changed under the editor (another tab, an agent): an unedited draft follows it.
+    const next = followFile(seen, draft, stored);
+    if (next.seen !== seen) { setSeen(next.seen); setDraft(next.draft); }
   }
 
   // Debounced autosave: typing should never require a save button, but writing
   // on every keystroke thrashes localStorage.
   useEffect(() => {
     if (!path) return;
-    const t = setTimeout(() => vfs.write(path, draft, { appId: "notes" }), 400);
+    const t = setTimeout(() => { if (vfs.read(path)?.content !== draft) vfs.write(path, draft, { appId: "notes" }); }, 400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, path]);
@@ -72,8 +80,9 @@ export default function Notes({ args }: AppProps) {
 
   /** Write any pending edit now, so a rename or duplicate never loses the last keystrokes. */
   const flush = useCallback(() => {
-    if (path && vfs.read(path)?.content !== draft) vfs.write(path, draft, { appId: "notes" });
-  }, [path, draft, vfs]);
+    // An untouched draft is never written: that would bring back a file deleted elsewhere.
+    if (path && draft !== seen && vfs.read(path)?.content !== draft) vfs.write(path, draft, { appId: "notes" });
+  }, [path, draft, seen, vfs]);
 
   const openLink = useCallback((title: string) => {
     const hit = resolveLink(title, notes);

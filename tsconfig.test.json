@@ -144,6 +144,7 @@
     "src/lib/computer-page.ts",
     "src/lib/resources.ts",
     "src/lib/batched-storage.ts",
+    "src/lib/vfs-merge.ts",
     "src/lib/operator.ts",
     "src/lib/operator-window.ts",
     "src/lib/operator-mcp.ts",
