@@ -25,7 +25,8 @@ function PaletteWaiting({ onClose }: ComponentProps<typeof CommandPaletteFn>) {
           autoFocus
           onChange={(e) => { typeAhead.text = e.target.value; }}
           onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
-          placeholder="Type a command, app, theme or file…"
+          /* Not the palette's own placeholder: tests/perf-startup finds the palette by it. */
+          placeholder="Type to search…"
           aria-label="Search commands, apps, themes and files"
           className="w-full bg-transparent px-4 py-3.5 text-[15px] outline-none"
         />
