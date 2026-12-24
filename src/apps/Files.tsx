@@ -335,7 +335,7 @@ export default function Files({}: AppProps) {
             <span key={c.path} className="flex items-center">
               {i > 0 && <Icon name="chevronRight" size={10} className="text-[var(--muted)]" />}
               <button
-                className={cn("rounded px-1.5 py-0.5 hover:bg-white/8", i === crumbs.length - 1 && "font-medium", dropTarget === c.path && "ring-1 ring-[var(--accent)]")}
+                className={cn("os-tap min-h-7 min-w-7 justify-center rounded px-1.5 hover:bg-white/8", i === crumbs.length - 1 && "font-medium", dropTarget === c.path && "ring-1 ring-[var(--accent)]")}
                 onClick={() => { setCwd(c.path); setPicked([]); }}
                 aria-label={`Go to ${c.path}`}
                 {...dropProps(c.path)}
@@ -355,7 +355,7 @@ export default function Files({}: AppProps) {
             </button>
             <div className="flex overflow-hidden rounded-[calc(var(--radius)*0.5)] border border-[var(--border)]" role="group" aria-label="View">
               {(["list", "grid", "groups"] as const).map((v) => (
-                <button key={v} aria-label={`${v} view`} aria-pressed={view === v} onClick={() => setView(v)} className={cn("px-2 py-0.5 text-[11px]", view === v ? "bg-[var(--accent)]/20" : "hover:bg-white/6")}>
+                <button key={v} aria-label={`${v} view`} aria-pressed={view === v} onClick={() => setView(v)} className={cn("os-icon-btn px-2 text-[11px]", view === v ? "bg-[var(--accent)]/20" : "hover:bg-white/6")}>
                   <Icon name={v === "list" ? "menu" : v === "grid" ? "grid" : "layers"} size={11} />
                 </button>
               ))}

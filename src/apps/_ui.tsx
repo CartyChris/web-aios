@@ -58,7 +58,7 @@ export function Slider({ label, value, min, max, step = 1, onChange, format }: {
         <span className="os-label">{label}</span>
         <span className="tabular-nums text-[11px] text-[var(--muted)]">{format ? format(value) : value}</span>
       </div>
-      <input type="range" min={min} max={max} step={step} value={value}
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value}
         onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[var(--accent)]" />
     </div>
   );

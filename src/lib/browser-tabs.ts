@@ -277,3 +277,16 @@ export function pageFileName(title: string, url: string): string {
   const base = (title || hostOf(url) || "page").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").slice(0, 60);
   return `${base || "page"}.md`;
 }
+
+/** How long after a window is made its start page is still a live request. A window's args are saved with the
+ *  layout, so a window restored after a reload carries the old ones; only a window made moments ago acts on them. */
+export const OPEN_FRESH_MS = 60_000;
+
+/** The page a new Browser window was made to show: args.url (http or https), when the window was made just now.
+ *  web_open with no Browser open and the "open in Browser" menu entries both arrive this way. */
+export function openRequest(args: Record<string, unknown> | undefined, createdAt: number | undefined, now: number): string | null {
+  const url = args?.url;
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return null;
+  if (typeof createdAt !== "number" || !Number.isFinite(createdAt) || Math.abs(now - createdAt) > OPEN_FRESH_MS) return null;
+  return url;
+}

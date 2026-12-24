@@ -107,9 +107,15 @@ export async function readWallpaperPixels(kind: string, image: string | null): P
   const canvas = document.querySelector<HTMLCanvasElement>("canvas");
   if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
   try {
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    // A small copy, as for an image above: reading every pixel of the live canvas forced an accelerated surface
+    // back to memory (and the browser warned about it). The callers only need region means.
+    const off = document.createElement("canvas");
+    off.width = 96;
+    off.height = 64;
+    const ctx = off.getContext("2d", { willReadFrequently: true });
     if (!ctx) return null;
-    return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
+    ctx.drawImage(canvas, 0, 0, off.width, off.height);
+    return { data: ctx.getImageData(0, 0, off.width, off.height).data, width: off.width, height: off.height };
   } catch {
     return null;
   }

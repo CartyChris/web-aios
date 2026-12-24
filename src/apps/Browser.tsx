@@ -27,7 +27,7 @@ import {
   type BrowserMode, type BrowserView, type TabsState, type BrowserTab, type Bookmark, type Visit, type HostMemory,
   initialTabs, newTab, openTab, closeTab, switchTab, moveTab, patchTab, pushEntry, stepTab, applyShimReport,
   activeTab, currentEntry, normalizeAddress, engineById, validTemplate, SEARCH_ENGINES, rememberHost, startView,
-  toggleBookmark, recordVisit, titleVisit, searchPlaces, findMatches, splitByMatches, pageFileName, hostOf, MAX_TABS,
+  toggleBookmark, recordVisit, titleVisit, searchPlaces, findMatches, splitByMatches, pageFileName, hostOf, MAX_TABS, openRequest,
 } from "@/lib/browser-tabs";
 
 /** Browser — embedded browsing that actually reaches any site, now with tabs.
@@ -172,7 +172,7 @@ const tabLabel = (t: BrowserTab) => {
   return e ? e.title || hostOf(e.url) || e.url : "New tab";
 };
 
-export default function Browser({ args }: AppProps) {
+export default function Browser({ args, win }: AppProps) {
   const vfs = useVFS();
   const settings = useSettings();
   const data = useBrowserData();
@@ -468,8 +468,8 @@ export default function Browser({ args }: AppProps) {
     if (url) setPending({ tabId: t.id, url });
   }, [tabsState.tabs.length]);
 
-  // An agent (or anything else) asked this window to show a page: web_open sets args.url and
-  // args.nav. The value seen at mount is the window's own start page, not a request.
+  // An agent (or anything else) asked this open window to show a page: web_open sets args.url and
+  // args.nav. What the window was started with is handled by the effect after this one.
   const seenNav = useRef(`${args?.url ?? ""}|${args?.nav ?? ""}`);
   useEffect(() => {
     const key = `${args?.url ?? ""}|${args?.nav ?? ""}`;
@@ -477,6 +477,16 @@ export default function Browser({ args }: AppProps) {
     seenNav.current = key;
     if (typeof args?.url === "string" && /^https?:\/\//i.test(args.url)) addTab(args.url, true, modeForOpen(args));
   }, [args, addTab]);
+
+  // A window just made to show a page (web_open, or an "open in Browser" entry) loads it in its first tab.
+  // A window restored from a saved layout is left alone.
+  const startShown = useRef(false);
+  useEffect(() => {
+    if (startShown.current) return;
+    startShown.current = true;
+    const url = openRequest(args, win.createdAt, Date.now());
+    if (url) setPending({ tabId: tabsState.activeId, url });
+  }, [args, win.createdAt, tabsState.activeId]);
 
   useEffect(() => {
     if (!pending) return;
@@ -674,7 +684,7 @@ export default function Browser({ args }: AppProps) {
             >
               {tabLabel(t)}
             </button>
-            <button className="shrink-0 opacity-60 hover:opacity-100" onClick={() => closeOne(t.id)} aria-label={`Close tab ${tabLabel(t)}`} title="Close tab">
+            <button className="os-icon-btn shrink-0 opacity-60 hover:opacity-100" onClick={() => closeOne(t.id)} aria-label={`Close tab ${tabLabel(t)}`} title="Close tab">
               <Icon name="close" size={10} />
             </button>
           </div>
