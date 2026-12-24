@@ -57,10 +57,10 @@ const useLoopPrefs = create<LoopPrefs>()(
 );
 
 const SOURCE_TEXT: Record<LoopResult["final"]["source"], { label: string; color: string; note: string }> = {
-  verified: { label: "verified", color: "var(--ok)", note: "An attempt the judge passed." },
+  verified: { label: "verified", color: "var(--os-ok)", note: "An attempt the judge passed." },
   "final-pass": { label: "final pass", color: "var(--accent)", note: "Written by the final pass from everything the loop learned. Not separately verified." },
-  "best-attempt": { label: "best attempt", color: "var(--warn)", note: "No attempt passed verification; this is the most substantial one." },
-  fallback: { label: "fallback report", color: "var(--danger)", note: "No model produced an artifact. This report says what happened and how to get one." },
+  "best-attempt": { label: "best attempt", color: "var(--os-warn)", note: "No attempt passed verification; this is the most substantial one." },
+  fallback: { label: "fallback report", color: "var(--os-danger)", note: "No model produced an artifact. This report says what happened and how to get one." },
 };
 
 /** The Jev judge: the real System One model when a TypeSafe key is saved,
@@ -252,7 +252,7 @@ export default function Loop({ win }: AppProps) {
           </button>
           {phase && <Spinner label={phase} />}
           <div className="flex-1" />
-          {converged && <span className="os-chip" style={{ borderColor: "var(--ok)", color: "var(--ok)" }}>converged</span>}
+          {converged && <span className="os-chip" style={{ borderColor: "var(--os-ok)", color: "var(--os-ok)" }}>converged</span>}
           {(iterations.length > 0 || running) && <span className="os-chip">~${cost.toFixed(4)}{prefs.priceCapUsd > 0 ? ` / $${prefs.priceCapUsd.toFixed(2)}` : ""}</span>}
           {iterations.length > 0 && (
             <>
@@ -323,7 +323,7 @@ export default function Loop({ win }: AppProps) {
               <span className="os-label">Result</span>
               <span className="os-chip" style={{ borderColor: src.color, color: src.color }}>{src.label}</span>
               {result.final.by && <span className="text-[10px] text-[var(--muted)]">by {result.final.by}</span>}
-              {result.stopped === "price-cap" && <span className="os-chip" style={{ borderColor: "var(--warn)", color: "var(--warn)" }}>stopped at price cap</span>}
+              {result.stopped === "price-cap" && <span className="os-chip" style={{ borderColor: "var(--os-warn)", color: "var(--os-warn)" }}>stopped at price cap</span>}
               <div className="flex-1" />
               <CopyButton text={result.final.text} label="Copy" />
               <button className="os-btn !py-1 text-[11px]" onClick={saveFiles}>Save to Files</button>
@@ -341,7 +341,7 @@ export default function Loop({ win }: AppProps) {
           <div key={it.n} className={cn("os-card mb-2.5", it.verdict?.pass ? "!border-[var(--ok)]" : "!border-[var(--warn)]")}>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="os-chip">Iteration {it.n}</span>
-              <span className="os-chip" style={{ borderColor: it.verdict?.pass ? "var(--ok)" : "var(--danger)", color: it.verdict?.pass ? "var(--ok)" : "var(--danger)" }}>
+              <span className="os-chip" style={{ borderColor: it.verdict?.pass ? "var(--ok)" : "var(--danger)", color: it.verdict?.pass ? "var(--os-ok)" : "var(--os-danger)" }}>
                 {it.verdict?.pass ? "verified" : "failed"}
               </span>
               {it.rescued && <span className="os-chip" title="The first reply was empty; it was retried with more room and less thinking.">retried</span>}
@@ -370,17 +370,17 @@ export default function Loop({ win }: AppProps) {
               {it.votes && it.votes.length > 0 ? (
                 <ul className="space-y-0.5 text-[12px]">
                   {it.votes.map((v) => (
-                    <li key={v.name} style={{ color: v.pass ? "var(--ok)" : "var(--warn)" }}>
+                    <li key={v.name} style={{ color: v.pass ? "var(--os-ok)" : "var(--os-warn)" }}>
                       <span className="font-medium">{v.pass ? "Pass" : "Fail"} · {v.name}</span>{typeof v.p === "number" && <span className="ml-1 tabular-nums">({v.p.toFixed(2)})</span>}: {v.detail}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <div className="text-[12px]" style={{ color: it.verdict?.pass ? "var(--ok)" : "var(--warn)" }}>{it.verdict?.reason}</div>
+                <div className="text-[12px]" style={{ color: it.verdict?.pass ? "var(--os-ok)" : "var(--os-warn)" }}>{it.verdict?.reason}</div>
               )}
               {it.defects && it.defects.length > 0 && (
                 <ul className="mt-1 space-y-0.5 text-[11px] text-[var(--muted)]">
-                  {it.defects.map((d, i) => <li key={i}><span style={{ color: d.severity === "high" ? "var(--danger)" : d.severity === "medium" ? "var(--warn)" : "var(--muted)" }}>[{d.severity}]</span> {d.issue}</li>)}
+                  {it.defects.map((d, i) => <li key={i}><span style={{ color: d.severity === "high" ? "var(--os-danger)" : d.severity === "medium" ? "var(--os-warn)" : "var(--muted)" }}>[{d.severity}]</span> {d.issue}</li>)}
                 </ul>
               )}
             </div>

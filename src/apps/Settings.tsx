@@ -289,7 +289,7 @@ export default function Settings({ args }: AppProps) {
               {Object.entries(s.keybinds).map(([action, binding]) => (
                 <div key={action} className="flex items-center gap-2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] px-2 py-1.5">
                   <span className="flex-1 text-[12px]">{action.replace(/\./g, " › ")}</span>
-                  {conflicted.has(action) && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--danger)", color: "var(--danger)" }} title="Another action uses the same keys, so only one of them can run">conflict</span>}
+                  {conflicted.has(action) && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--danger)", color: "var(--os-danger)" }} title="Another action uses the same keys, so only one of them can run">conflict</span>}
                   <button
                     onClick={() => setCapturing(action)}
                     className={cn("os-btn !py-0.5 font-[family-name:var(--font-mono)] text-[11px]", capturing === action && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
@@ -307,7 +307,7 @@ export default function Settings({ args }: AppProps) {
               <button className="os-btn !py-1 text-[11px]" onClick={() => setSheet(true)}>Show cheat sheet</button>
             </div>
             {conflicts.length > 0 && (
-              <p className="mt-2 text-[11px]" style={{ color: "var(--danger)" }}>
+              <p className="mt-2 text-[11px]" style={{ color: "var(--os-danger)" }}>
                 {conflicts.length} conflict{conflicts.length === 1 ? "" : "s"}: {conflicts.map((c) => `${c.chord} is bound to ${c.actions.map(actionLabel).join(" and ")}`).join("; ")}.
               </p>
             )}

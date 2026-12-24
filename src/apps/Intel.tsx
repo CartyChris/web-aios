@@ -108,7 +108,7 @@ const useIntel = create<IntelState>()(
 
 const SEVERITIES: Signal["severity"][] = ["low", "medium", "high", "critical"];
 const SEV_COLOR: Record<Signal["severity"], string> = {
-  low: "var(--muted)", medium: "var(--accent)", high: "var(--warn)", critical: "var(--danger)",
+  low: "var(--muted)", medium: "var(--accent)", high: "var(--os-warn)", critical: "var(--os-danger)",
 };
 
 /** "Watch this" schedules daily by default: every fire costs one model call
@@ -841,7 +841,7 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
         ) : (
           <>
             {diff.fresh.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]" style={{ color: "var(--accent)" }}>{diff.fresh.length} new</span>}
-            {diff.escalated.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]" style={{ color: "var(--warn)" }}>{diff.escalated.length} escalated</span>}
+            {diff.escalated.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]" style={{ color: "var(--os-warn)" }}>{diff.escalated.length} escalated</span>}
             {diff.deescalated.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]">{diff.deescalated.length} de-escalated</span>}
             {diff.gone.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]">{diff.gone.length} gone</span>}
           </>

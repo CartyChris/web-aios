@@ -549,7 +549,7 @@ export default function IDE({ args }: AppProps) {
                     {!canRun && <div className="text-[var(--muted)]">Run works on .js and .mjs files. The script runs in a Web Worker with a {RUN_TIMEOUT_MS / 1000}s limit: no DOM, but console, timers, fetch and top-level await.</div>}
                     {canRun && !runLog.length && !running && <div className="text-[var(--muted)]">Press Run (Ctrl+Enter). console.log, warn and error land here.</div>}
                     {runLog.map((l, i) => (
-                      <div key={i} className="whitespace-pre-wrap break-words border-b border-[var(--border)]/40 py-0.5" style={{ color: l.level === "error" ? "var(--danger)" : l.level === "warn" ? "var(--warning, var(--accent2))" : undefined }}>
+                      <div key={i} className="whitespace-pre-wrap break-words border-b border-[var(--border)]/40 py-0.5" style={{ color: l.level === "error" ? "var(--os-danger)" : l.level === "warn" ? "var(--warning, var(--accent2))" : undefined }}>
                         {l.text}
                       </div>
                     ))}

@@ -474,10 +474,10 @@ function TrustBadge({ trust }: { trust: Source["trust"] }) {
 
 function ConfidenceBadge({ confidence }: { confidence: Claim["confidence"] }) {
   const map: Record<Claim["confidence"], { glyph: string; color: string; title: string }> = {
-    corroborated: { glyph: "doubleCheck", color: "var(--ok)", title: "Two or more independent sources" },
+    corroborated: { glyph: "doubleCheck", color: "var(--os-ok)", title: "Two or more independent sources" },
     "single-source": { glyph: "half", color: "var(--accent)", title: "Exactly one source" },
     uncorroborated: { glyph: "circle", color: "var(--muted)", title: "No source attributed" },
-    contested: { glyph: "warning", color: "var(--warn)", title: "Another claim contradicts this one" },
+    contested: { glyph: "warning", color: "var(--os-warn)", title: "Another claim contradicts this one" },
   };
   const c = map[confidence];
   return (

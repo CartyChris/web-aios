@@ -196,7 +196,7 @@ function PlanBar({
   return (
     <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
       {!planned.ok ? (
-        <span className="os-chip !px-1.5 !py-0 !text-[10px]" style={{ color: "var(--danger)" }}>
+        <span className="os-chip !px-1.5 !py-0 !text-[10px]" style={{ color: "var(--os-danger)" }}>
           <Icon name="warning" size={10} className="mr-1" />{planned.reason}
         </span>
       ) : (
@@ -208,7 +208,7 @@ function PlanBar({
             <span
               key={i}
               className="os-chip !px-1.5 !py-0 !text-[10px]"
-              style={i < activeWave ? { color: "var(--ok)" } : undefined}
+              style={i < activeWave ? { color: "var(--os-ok)" } : undefined}
             >
               {i + 1}: {w.length} parallel
             </span>
@@ -645,7 +645,7 @@ export default function Swarm({}: AppProps) {
                 style={{ borderColor: verdict.pass ? "var(--accent)" : "var(--danger)" }}
               >
                 <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                  <span className="os-chip" style={{ color: verdict.pass ? "var(--accent)" : "var(--danger)" }}>
+                  <span className="os-chip" style={{ color: verdict.pass ? "var(--accent)" : "var(--os-danger)" }}>
                     <Icon name={verdict.pass ? "check" : "warning"} className="h-3.5 w-3.5" />
                     {verdict.pass ? "Met its definition of done" : "Did NOT meet its definition of done"}
                   </span>
@@ -660,7 +660,7 @@ export default function Swarm({}: AppProps) {
                       <Icon
                         name={o.met === true ? "check" : o.met === false ? "close" : "half"}
                         className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                        style={{ color: o.met === true ? "var(--accent)" : o.met === false ? "var(--danger)" : "var(--muted)" }}
+                        style={{ color: o.met === true ? "var(--accent)" : o.met === false ? "var(--os-danger)" : "var(--muted)" }}
                       />
                       <span className="min-w-0">
                         <span className="font-medium">{o.criterionId}</span>
@@ -944,9 +944,9 @@ function StatusDot({ status }: { status: AgentRun["status"] }) {
   const map: Record<AgentRun["status"], { color: string; label: string }> = {
     idle: { color: "var(--muted)", label: "waiting" },
     running: { color: "var(--accent)", label: "running" },
-    done: { color: "var(--ok)", label: "done" },
-    error: { color: "var(--danger)", label: "error" },
-    skipped: { color: "var(--warn)", label: "skipped" },
+    done: { color: "var(--os-ok)", label: "done" },
+    error: { color: "var(--os-danger)", label: "error" },
+    skipped: { color: "var(--os-warn)", label: "skipped" },
   };
   const s = map[status];
   return (

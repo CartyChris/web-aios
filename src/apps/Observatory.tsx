@@ -206,7 +206,7 @@ export default function Observatory({}: AppProps) {
               {flags.map((f, i) => (
                 <div key={i} className="os-card" style={{ borderColor: f.severity === "error" ? "var(--danger)" : "var(--warn)" }}>
                   <div className="mb-1 flex items-center gap-2">
-                    <Icon name={f.severity === "error" ? "close" : "warning"} size={13} style={{ color: f.severity === "error" ? "var(--danger)" : "var(--warn)" }} />
+                    <Icon name={f.severity === "error" ? "close" : "warning"} size={13} style={{ color: f.severity === "error" ? "var(--os-danger)" : "var(--os-warn)" }} />
                     <span className="font-medium text-[12.5px]">{f.label}</span>
                   </div>
                   <div className="text-[12px] text-[var(--muted)]">{f.detail}</div>
@@ -252,7 +252,7 @@ export default function Observatory({}: AppProps) {
                 <div className="mt-2 max-h-48 overflow-y-auto">
                   {tasks.tasks.slice().sort((a, b) => b.costUsd - a.costUsd).slice(0, 30).map((t) => (
                     <div key={t.key} className="flex items-center gap-2 text-[11px]">
-                      <span className="shrink-0" style={{ color: t.status === "failed" ? "var(--danger)" : t.status === "running" ? "var(--muted)" : "var(--ok)" }}>
+                      <span className="shrink-0" style={{ color: t.status === "failed" ? "var(--os-danger)" : t.status === "running" ? "var(--muted)" : "var(--os-ok)" }}>
                         <Icon name={t.status === "failed" ? "close" : t.status === "running" ? "circle" : "check"} size={10} />
                       </span>
                       <span className="min-w-0 flex-1 truncate">{t.label}</span>
@@ -293,7 +293,7 @@ function SpanNode({ span, all, depth, sel, onSelect }: { span: Span; all: Span[]
         className={cn("mb-0.5 flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11.5px]", sel === span.id ? "bg-[var(--accent)]/16" : "hover:bg-white/6")}
         style={{ paddingLeft: 8 + depth * 16 }}
       >
-        <span className="shrink-0" style={{ color: span.error ? "var(--danger)" : span.kind === "model" ? "var(--accent)" : "var(--muted)" }}>
+        <span className="shrink-0" style={{ color: span.error ? "var(--os-danger)" : span.kind === "model" ? "var(--accent)" : "var(--muted)" }}>
           <Icon name={span.kind === "model" ? "diamond" : span.kind === "tool" ? "caret" : "circle"} size={9} />
         </span>
         <span className="min-w-0 flex-1 truncate">{span.name}</span>

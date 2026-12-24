@@ -417,7 +417,7 @@ export default function Terminal({}: AppProps) {
           <pre
             key={i}
             className="whitespace-pre-wrap break-words"
-            style={{ color: l.kind === "err" ? "var(--danger)" : l.kind === "in" ? "var(--accent)" : l.kind === "sys" ? "var(--muted)" : "inherit" }}
+            style={{ color: l.kind === "err" ? "var(--os-danger)" : l.kind === "in" ? "var(--accent)" : l.kind === "sys" ? "var(--muted)" : "inherit" }}
           >
             {l.text}
           </pre>

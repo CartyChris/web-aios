@@ -168,7 +168,7 @@ function Stopwatch({ shown }: { shown: boolean }) {
         <button className="os-btn min-w-24" data-variant="primary" onClick={() => { if (since === null) setSince(Date.now()); else { setKept(total()); setSince(null); } }}>{since === null ? (kept ? "Resume" : "Start") : "Stop"}</button>
         {since !== null ? <button className="os-btn min-w-24" onClick={() => setLaps([...laps, total()])}>Lap</button> : <button className="os-btn min-w-24" disabled={!kept} onClick={() => { setKept(0); setLaps([]); }}>Reset</button>}
       </div>
-      <ol className="w-full max-w-xs">{splits.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => <li key={i} className="flex border-b border-[var(--border)] py-1 text-[12.5px] tabular-nums"><span className="flex-1 text-[var(--muted)]">Lap {i + 1}</span><span style={laps.length > 1 ? { color: s === fast ? "var(--ok)" : s === slow ? "var(--danger)" : undefined } : undefined}>{say(s)}</span></li>)}</ol>
+      <ol className="w-full max-w-xs">{splits.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => <li key={i} className="flex border-b border-[var(--border)] py-1 text-[12.5px] tabular-nums"><span className="flex-1 text-[var(--muted)]">Lap {i + 1}</span><span style={laps.length > 1 ? { color: s === fast ? "var(--os-ok)" : s === slow ? "var(--os-danger)" : undefined } : undefined}>{say(s)}</span></li>)}</ol>
     </div>
   );
 }

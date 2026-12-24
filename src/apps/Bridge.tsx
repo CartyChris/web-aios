@@ -191,7 +191,7 @@ export default function Bridge({ args }: AppProps) {
               <div className="min-h-0 flex-1 overflow-y-auto rounded-[var(--radius)] border border-[var(--border)] p-2.5 font-[family-name:var(--font-mono)] text-[11.5px]">
                 {out.length === 0 && <div className="text-[var(--muted)]">Allowed commands: {b.info?.allow?.join(", ") ?? "ls, pwd, date, uname, whoami, node, python3, git, which, echo"}. The Agent Console has a full terminal.</div>}
                 {out.map((l, i) => (
-                  <pre key={i} className="whitespace-pre-wrap break-words" style={{ color: l.startsWith("$") ? "var(--accent)" : l.startsWith("error:") ? "var(--danger)" : "inherit" }}>{l}</pre>
+                  <pre key={i} className="whitespace-pre-wrap break-words" style={{ color: l.startsWith("$") ? "var(--accent)" : l.startsWith("error:") ? "var(--os-danger)" : "inherit" }}>{l}</pre>
                 ))}
               </div>
               <div className="mt-2 flex gap-1.5">

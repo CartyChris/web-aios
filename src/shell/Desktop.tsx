@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useWM } from "@/kernel/wm";
-import { useSettings, resolveTokens } from "@/kernel/settings";
+import { useSettings, resolveTokens, resolveTheme } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
 import { useHydrated } from "@/lib/useHydrated";
 import { bus } from "@/kernel/bus";
@@ -57,13 +57,20 @@ export function Desktop() {
   // ── Token application ─────────────────────────────────────────────────────
   // Every appearance setting lands on <html> as a custom property. This is the
   // single place styling is applied; nothing else writes inline colours.
-  useEffect(() => {
+  // A LAYOUT effect: the wallpapers below read these properties in their own effects,
+  // and a child's effect runs before its parent's. With a plain effect the wallpaper
+  // painted the previous theme's colours, and the dark defaults after every reload.
+  useLayoutEffect(() => {
     if (!hydrated) return;
     const root = document.documentElement;
     const tokens = resolveTokens(settings);
     for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v);
     root.dataset.motion = settings.motion ? "1" : "0";
-    root.style.colorScheme = ["sakura", "paper", "daylight", "linen"].includes(settings.themeId) ? "light" : "dark";
+    // From the theme's own flag, so every light theme (and a generated or profile
+    // one) gets light native controls and the readable status text colours.
+    const scheme = resolveTheme(settings).dark ? "dark" : "light";
+    root.style.colorScheme = scheme;
+    root.dataset.scheme = scheme;
   }, [hydrated, settings]);
 
   // ── External control surface ──────────────────────────────────────────────

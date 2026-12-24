@@ -89,7 +89,7 @@ export function ProgressBar({ value }: { value: number }) {
 }
 
 const STATUS_ICON: Record<Job["status"], string> = { running: "refresh", blocked: "warning", done: "check", error: "close", timeout: "clock" };
-const STATUS_COLOR: Record<Job["status"], string> = { running: "var(--accent)", blocked: "var(--warn)", done: "var(--ok)", error: "var(--danger)", timeout: "var(--warn)" };
+const STATUS_COLOR: Record<Job["status"], string> = { running: "var(--accent)", blocked: "var(--os-warn)", done: "var(--os-ok)", error: "var(--os-danger)", timeout: "var(--os-warn)" };
 
 /** One job row, shared by the toast stack and the bell menu. */
 export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void }) {
@@ -124,7 +124,7 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
 }
 
 const KIND_ICON: Record<Notification["kind"], string> = { error: "close", warn: "warning", success: "check", info: "info" };
-const KIND_COLOR: Record<Notification["kind"], string> = { error: "var(--danger)", warn: "var(--warn)", success: "var(--ok)", info: "var(--muted)" };
+const KIND_COLOR: Record<Notification["kind"], string> = { error: "var(--os-danger)", warn: "var(--os-warn)", success: "var(--os-ok)", info: "var(--muted)" };
 
 /** Where a notification leads: its own target, or the job it is about. */
 export function notificationTarget(n: Notification) {

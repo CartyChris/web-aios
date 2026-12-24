@@ -239,12 +239,12 @@ export default function McpHub({}: AppProps) {
                             {entry.viaRelay ? "relayed" : "direct"}
                           </span>
                           {connected && (
-                            <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--ok)" }}>
+                            <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--os-ok)" }}>
                               {conn.tools.length} tools
                             </span>
                           )}
                           {conn?.error && (
-                            <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--danger)" }}>
+                            <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--os-danger)" }}>
                               unreachable
                             </span>
                           )}
@@ -389,7 +389,7 @@ export default function McpHub({}: AppProps) {
                           <Icon
                             name={outcome.ok ? "check" : "warning"}
                             size={13}
-                            style={{ color: outcome.ok ? "var(--ok)" : "var(--danger)" }}
+                            style={{ color: outcome.ok ? "var(--os-ok)" : "var(--os-danger)" }}
                           />
                           <span className="text-[11.5px] font-medium">
                             {outcome.ok ? "Returned" : "The tool reported an error"}

@@ -107,6 +107,19 @@
   /* Muted text that clears 4.5:1 on bg, bg2 and panel-solid of every built-in
      theme (the raw --muted missed it on 4 light themes). tests/design-tokens pins it. */
   --os-muted: color-mix(in srgb, var(--muted) 80%, var(--text));
+  /* Status colours as TEXT. --warn, --ok and --danger are fills; --os-warn, --os-ok and
+     --os-danger are what words and glyphs are written in. */
+  --os-warn: var(--warn);
+  --os-ok: var(--ok);
+  --os-danger: var(--danger);
+}
+/* On a light theme the fill colours read 1.7 to 2.7:1 as text; darkened they clear 4.5:1
+   on bg, bg2, the solid panel and their own tinted boxes. The shell sets data-scheme from
+   the theme's dark flag. tests/design-tokens pins the ratio. */
+:root[data-scheme="light"] {
+  --os-warn: color-mix(in srgb, var(--warn) 38%, black);
+  --os-ok: color-mix(in srgb, var(--ok) 38%, black);
+  --os-danger: color-mix(in srgb, var(--danger) 46%, black);
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --os-dur-1: 0ms; --os-dur-2: 0ms; --os-dur-3: 0ms; }
@@ -593,7 +606,7 @@ input, textarea, select, button { font: inherit; color: inherit; }
   font-size: var(--os-text-xs);
 }
 .os-empty-title { color: var(--text); font-size: var(--os-text-sm); font-weight: 600; }
-.os-empty[data-tone="error"] .os-empty-title { color: var(--danger); }
+.os-empty[data-tone="error"] .os-empty-title { color: var(--os-danger); }
 
 /* A text link or small control that must be a finger target on a touch screen. */
 .os-tap { display: inline-flex; align-items: center; }
@@ -615,6 +628,9 @@ input, textarea, select, button { font: inherit; color: inherit; }
    Inside the utilities layer so a variant such as hover: still outranks them. */
 @layer utilities {
   .text-\[var\(--muted\)\] { color: var(--os-muted); }
+  .text-\[var\(--warn\)\] { color: var(--os-warn); }
+  .text-\[var\(--ok\)\] { color: var(--os-ok); }
+  .text-\[var\(--danger\)\], .hover\:text-\[var\(--danger\)\]:hover { color: var(--os-danger); }
   .bg-white\/5, .bg-white\/6 { background-color: var(--os-wash-1); }
   .bg-white\/8, .bg-white\/10 { background-color: var(--os-wash-2); }
   .border-white\/5, .border-white\/10, .border-white\/15 { border-color: var(--border); }

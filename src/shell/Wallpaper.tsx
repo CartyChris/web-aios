@@ -24,6 +24,8 @@ export function Wallpaper() {
   const motion = useSettings((s) => s.motion);
   const themeId = useSettings((s) => s.themeId);
   const accent = useSettings((s) => s.accent);
+  const accent2 = useSettings((s) => s.accent2);
+  const customVars = useSettings((s) => s.customVars);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
@@ -245,7 +247,7 @@ export function Wallpaper() {
       cancelAnimationFrame(rafRef.current);
       ro.disconnect();
     };
-  }, [kind, animate, motion, themeId, accent]);
+  }, [kind, animate, motion, themeId, accent, accent2, customVars]);
 
   // z-0, not a negative index: the desktop root does not establish a stacking
   // context, so a negative z-index paints this canvas behind the body's own

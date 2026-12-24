@@ -593,9 +593,9 @@ function StatusBadge({ status }: { status: StageStatus }) {
     pending: "var(--muted)",
     active: "var(--accent)",
     ready: "var(--accent2)",
-    verified: "var(--ok)",
-    blocked: "var(--danger)",
-    invalidated: "var(--warn)",
+    verified: "var(--os-ok)",
+    blocked: "var(--os-danger)",
+    invalidated: "var(--os-warn)",
   };
   return (
     <span
