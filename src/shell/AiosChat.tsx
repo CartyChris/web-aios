@@ -449,7 +449,37 @@ function saveFile(d: NonNullable<ChatMsg["download"]>) {
 
 /* ── UI ──────────────────────────────────────────────────────────────────── */
 
+/** The top bar's button with its panel. */
 export function AiosChat() {
+  return (
+    <>
+      <AiosChatButton />
+      <AiosChatPanel />
+    </>
+  );
+}
+
+export function AiosChatButton() {
+  const open = useAiosChat((s) => s.open);
+  const busy = useAiosChat((s) => s.busy);
+  return (
+    <button
+      onClick={() => useAiosChat.getState().set({ open: !open })}
+      className={cn("os-btn !py-1", open && "!border-[var(--accent)]")}
+      title="AIOS Chat: ask the selected model to operate the OS"
+      aria-label="AIOS Chat"
+      aria-expanded={open}
+    >
+      <Icon name="agents" size={13} /> <span className="ml-1 hidden md:inline">AIOS Chat</span>
+      {busy && <span className="ml-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" />}
+    </button>
+  );
+}
+
+/** The panel and the listeners that take asks from other apps. Mount it exactly once: a
+ *  second copy would run every ask twice, and none would drop them (the phone shell had it
+ *  only on the home screen, so opening any app hid the reply and lost later asks). */
+export function AiosChatPanel() {
   const open = useAiosChat((s) => s.open);
   const busy = useAiosChat((s) => s.busy);
   const msgs = useAiosChat((s) => s.msgs);
@@ -508,16 +538,6 @@ export function AiosChat() {
 
   return (
     <>
-      <button
-        onClick={() => useAiosChat.getState().set({ open: !open })}
-        className={cn("os-btn !py-1", open && "!border-[var(--accent)]")}
-        title="AIOS Chat: ask the selected model to operate the OS"
-        aria-label="AIOS Chat"
-        aria-expanded={open}
-      >
-        <Icon name="agents" size={13} /> <span className="ml-1 hidden md:inline">AIOS Chat</span>
-        {busy && <span className="ml-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" />}
-      </button>
       {open && (
         <div
           role="dialog"

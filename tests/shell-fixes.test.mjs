@@ -27,3 +27,15 @@ test("a browser tab's title button is at least 28px tall in pixels, not in 14px 
   assert.match(button, /\bmin-h-\[28px\]/);
   assert.match(button, /\bself-stretch\b/);
 });
+
+test("the phone mounts AIOS Chat's panel and listeners once, outside the home and app views", () => {
+  const phone = read("src/shell/MobileShell.tsx");
+  assert.equal((phone.match(/<AiosChatPanel \/>/g) ?? []).length, 1);
+  assert.equal((phone.match(/<AiosChat \/>/g) ?? []).length, 0, "the whole chat is mounted in one view again");
+  assert.ok(phone.indexOf("<AiosChatPanel />") < phone.indexOf('{view === "app" && activeWin'), "the panel is inside a view");
+  const chat = read("src/shell/AiosChat.tsx");
+  const [button, panel] = chat.slice(chat.indexOf("export function AiosChatButton")).split("export function AiosChatPanel");
+  assert.doesNotMatch(button, /bus\.on/);
+  assert.match(panel, /bus\.on\("aios-chat:ask"/);
+  assert.equal((chat.match(/bus\.on\("aios-chat:(ask|open)"/g) ?? []).length, 2);
+});

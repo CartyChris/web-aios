@@ -15,7 +15,7 @@ import { Icon } from "./icons";
 import { bus } from "@/kernel/bus";
 import { ContextMenuHost } from "./ContextMenu";
 import { LiveToasts } from "./LiveToasts";
-import { AiosChat } from "./AiosChat";
+import { AiosChatButton, AiosChatPanel } from "./AiosChat";
 import { ModelPicker } from "./ModelPicker";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 import { MotionLayer } from "./MotionLayer";
@@ -139,6 +139,10 @@ export function MobileShell() {
       {/* ── Status bar ── */}
       <MobileStatusBar />
 
+      {/* Outside the home/app switch: an app opened by the chat (web_open) must not take the
+          conversation, its approval prompts or its listeners with it. */}
+      <AiosChatPanel />
+
       {/* ── App surface ── */}
       {view === "app" && activeWin && activeApp && (
         <div
@@ -204,7 +208,7 @@ export function MobileShell() {
             >
               <Icon name="spark" size={14} />
             </button>
-            <AiosChat />
+            <AiosChatButton />
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
