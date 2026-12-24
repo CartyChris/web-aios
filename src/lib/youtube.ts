@@ -166,12 +166,14 @@ function fromLockup(l: Record<string, unknown>): YtVideo | null {
     const m = /\/vi\/([\w-]{11})\//.exec(JSON.stringify(rec(l.contentImage)).slice(0, 6000));
     id = m ? m[1] : "";
   }
-  const rows = arr(rec(rec(meta.metadata).contentMetadataViewModel).metadataRows)
-    .map((r) => arr(rec(r).metadataParts).map((p) => cap(text(rec(p).text), 60)).filter(Boolean));
+  const cells = arr(rec(rec(meta.metadata).contentMetadataViewModel).metadataRows).map((r) => arr(rec(r).metadataParts).map(rec));
+  // A channel's own list puts a bare count ("10M") first, marked only by a play icon.
+  const played = cells.flat().find((p) => str(rec(p.leadingIcon).name).startsWith("PLAY"));
+  const rows = cells.map((r) => r.map((p) => cap(text(p.text), 60)).filter(Boolean));
   const first = rows[0] ?? [];
   const parts = rows.flat();
   const published = parts.find((p) => /\bago$|^streamed|^premiered/i.test(p)) ?? "";
-  const views = parts.find((p) => /view|watching/i.test(p)) ?? parts.find((p, i) => i > 0 && !AGO.test(p) && /^[\d.,]+\s?[KMB]?$/i.test(p)) ?? "";
+  const views = parts.find((p) => /view|watching/i.test(p)) ?? (cap(text(played?.text), 40) || undefined) ?? parts.find((p, i) => i > 0 && !AGO.test(p) && /^[\d.,]+\s?[KMB]?$/i.test(p)) ?? "";
   const channel = first.length && !/view|watching|\bago$/i.test(first[0]) && !/^[\d.,]+\s?[KMB]?$/i.test(first[0]) ? first[0] : "";
   let length = "";
   for (const o of arr(rec(rec(rec(l.contentImage).thumbnailViewModel)).overlays)) {

@@ -159,3 +159,18 @@ test("the client validates what /api/yt sends back", () => {
   assert.equal(readYtResult({ kind: "watch", watch: { id: ID, embedProblem: "<script>" } }).watch.embedProblem, "");
   assert.equal(readYtResult({ kind: "channel", path: "@NASA", title: "N", avatar: "https://evil.example/x.png", videos: [] }).avatar, "");
 });
+
+test("a channel's own list: the view count is the first part, a bare number beside a play icon", () => {
+  // The shape of youtube.com/@NASA/videos as served on 2026-12-24.
+  const lockup = (contentId, rows) => ({ lockupViewModel: {
+    contentId, contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
+    metadata: { lockupMetadataViewModel: { title: { content: "A channel video" }, metadata: { contentMetadataViewModel: { metadataRows: rows, delimiter: " " } } } },
+  } });
+  const part = (content, accessibilityLabel, icon) => ({ text: { content }, accessibilityLabel, ...(icon ? { leadingIcon: { name: icon, height: 12, width: 12 } } : {}) });
+  const v = videosFromData({ contents: [
+    lockup(ID, [{ metadataParts: [part("10M", "10 million views", "PLAY_ARROW_OUTLINED"), part("2d ago", "2 days ago")] }]),
+    lockup("aaaaaaaaaaa", [{ metadataParts: [part("987", "987 views", "PLAY_ARROW_OUTLINED"), part("1y ago", "1 year ago")] }]),
+  ] });
+  assert.deepEqual(v.map((x) => [x.views, x.published, x.channel]), [["10M", "2d ago", ""], ["987", "1y ago", ""]]);
+  assert.equal(viewsLabel(v[0].views), "10M views");
+});
