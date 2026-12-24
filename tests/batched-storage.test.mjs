@@ -59,6 +59,31 @@ test("a full disk is reported, does not throw, and other keys still save later",
   assert.equal(r.b.pending(), 0, "not retried forever");
 });
 
+test("flush says which keys did not reach storage, until a later write of them succeeds", () => {
+  let full = true;
+  const disk = new Map();
+  const b = createBatcher(() => ({ getItem: () => null, removeItem() {}, setItem: (k, v) => { if (full && k === "big") throw new Error("QuotaExceededError"); disk.set(k, v); } }), () => () => {}, () => {});
+  b.setItem("big", 1); b.setItem("small", 2);
+  assert.deepEqual(b.flush(), ["big"]);
+  assert.deepEqual(b.flush(), ["big"], "nothing is pending any more, but it still was not saved");
+  full = false;
+  b.setItem("big", 3);
+  assert.deepEqual(b.flush(), []);
+});
+
+test("while a delayed save cannot be trusted (hidden tab), a write lands at once", () => {
+  let hidden = false; const disk = new Map(); const timers = [];
+  const b = createBatcher(() => ({ getItem: (k) => disk.get(k) ?? null, setItem: (k, v) => disk.set(k, v), removeItem() {} }), (fn) => { timers.push(fn); return () => {}; }, () => {}, { urgent: () => hidden });
+  b.setItem("a", 1);
+  assert.equal(disk.has("a"), false, "batched while visible");
+  hidden = true;
+  b.setItem("b", 2);
+  assert.equal(disk.get("a"), "1"); assert.equal(disk.get("b"), "2");
+  hidden = false;
+  b.setItem("c", 3);
+  assert.equal(timers.length, 2, "batching resumes");
+});
+
 test("corrupt stored JSON reads as nothing instead of throwing", () => {
   const r = rig(); r.disk.set("x", "{oops");
   assert.equal(r.b.getItem("x"), null);
