@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
 import { pinnedFetch } from "@/lib/server-guard";
+import { readCapped } from "@/lib/read-capped";
 import { INERT_CSP, refusePost, relayedType } from "@/lib/relay-guard";
 
 export const runtime = "nodejs";
@@ -24,6 +25,8 @@ export const maxDuration = 120;
 const ALLOWED_HEADERS = new Set([
   "content-type", "accept", "authorization", "mcp-session-id", "mcp-protocol-version", "last-event-id",
 ]);
+
+const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   const refused = refusePost(req.headers);
@@ -75,7 +78,13 @@ export async function POST(req: NextRequest) {
     await upstream.body?.cancel().catch(() => {});
     return json({ error: "The MCP server answered with a redirect, which is not followed." }, 502);
   }
-  const text = await upstream.text();
+  // A cut-off JSON or event stream is worse than none, so past the cap the answer is an error.
+  let bytes: Uint8Array<ArrayBuffer> | null;
+  try { bytes = await readCapped(upstream.body, MAX_REPLY_BYTES); } catch (e) {
+    return json({ error: e instanceof Error ? e.message : "The MCP server's reply broke off." }, 502);
+  }
+  if (!bytes) return json({ error: "The MCP server's reply is larger than 4 MB." }, 502);
+  const text = new TextDecoder().decode(bytes);
   // Only the two types an MCP server speaks are passed through, and neither may run anything.
   const out = new Headers({
     "content-type": relayedType(upstream.headers.get("content-type") ?? "application/json", ["application/json", "text/event-stream"]),

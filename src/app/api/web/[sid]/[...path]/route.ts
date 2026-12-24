@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
 import { pinnedFetch } from "@/lib/server-guard";
+import { readCapped } from "@/lib/read-capped";
 import {
   MAX_REWRITE_BYTES, SANDBOX_CSP, applySetCookies, charsetOf, cookieHeaderFor, corsHeaders, decodeTarget,
   encodeTarget, filterResponseHeaders, headInjection, parseJar, rewriteCss, rewriteHtml, serializeJar, validSid,
@@ -59,23 +60,6 @@ function fail(req: NextRequest, status: number, message: string, target = ""): R
     `<!doctype html><meta charset="utf-8"><title>Proxy error</title><body style="font:14px system-ui;padding:24px;color:#333"><h3>Web mode could not load this page</h3><p>${safe}</p><p>Try Cloud or Reader mode from the Browser toolbar.</p>${report}</body>`,
     { status, headers: h },
   );
-}
-
-async function readCapped(body: ReadableStream<Uint8Array>, cap: number): Promise<Uint8Array | null> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > cap) { await reader.cancel().catch(() => {}); return null; }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
-  return out;
 }
 
 function decodeText(bytes: Uint8Array, contentType: string): string {

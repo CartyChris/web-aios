@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
 import { pinnedFetch } from "@/lib/server-guard";
+import { readCapped } from "@/lib/read-capped";
 import { followPublic } from "@/lib/ssrf";
 import {
   SEARCH_ENGINES, adapterPlan, formatPage, formatSearchRun, formatVideo, formatVideoHits, isThinPage, pageFacts, parseTimedText,
@@ -36,8 +37,8 @@ async function get(target: string, headers: Record<string, string> = HEADERS): P
       return hop;
     },
   });
-  const buf = await res.arrayBuffer();
-  if (buf.byteLength > MAX_BYTES) throw new Error("That page is larger than 4 MB.");
+  const buf = await readCapped(res.body, MAX_BYTES);
+  if (!buf) throw new Error("That page is larger than 4 MB.");
   return { finalUrl, status: res.status, type: res.headers.get("content-type") ?? "", body: new TextDecoder().decode(buf) };
 }
 

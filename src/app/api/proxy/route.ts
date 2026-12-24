@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { assertPublic } from "@/lib/public-url";
 import { pinnedFetch } from "@/lib/server-guard";
+import { readCapped } from "@/lib/read-capped";
 import { frameVerdict } from "@/lib/webproxy";
 import { INERT_CSP, relayedType } from "@/lib/relay-guard";
 
@@ -65,8 +66,9 @@ export async function GET(req: NextRequest) {
       }
 
       const type = res.headers.get("content-type") ?? "text/plain";
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength > MAX_BYTES) return Response.json({ error: "Response exceeds the 5 MB proxy limit." }, { status: 413 });
+      // Counted as it inflates, and dropped at the limit: a small gzip reply can be hundreds of MB.
+      const buf = await readCapped(res.body, MAX_BYTES);
+      if (!buf) return Response.json({ error: "Response exceeds the 5 MB proxy limit." }, { status: 413 });
 
       if (mode === "raw") {
         return new Response(buf, {

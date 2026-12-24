@@ -168,6 +168,7 @@
     "src/lib/youtube.ts",
     "src/lib/page-health.ts",
     "src/lib/public-url.ts",
-    "src/lib/relay-guard.ts"
+    "src/lib/relay-guard.ts",
+    "src/lib/read-capped.ts"
   ]
 }
