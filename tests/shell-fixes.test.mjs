@@ -39,3 +39,9 @@ test("the phone mounts AIOS Chat's panel and listeners once, outside the home an
   assert.match(panel, /bus\.on\("aios-chat:ask"/);
   assert.equal((chat.match(/bus\.on\("aios-chat:(ask|open)"/g) ?? []).length, 2);
 });
+
+test("an approval question is shown whole in the toast that carries its Approve button", () => {
+  const src = read("src/shell/LiveToasts.tsx");
+  assert.match(src, /job\.status === "blocked" \? "max-h-32 overflow-y-auto \[overflow-wrap:anywhere\]" : "truncate"/);
+  assert.match(src, /\[overflow-wrap:anywhere\]">\{n\.body\}/);
+});
