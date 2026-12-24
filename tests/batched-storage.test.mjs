@@ -88,3 +88,8 @@ test("corrupt stored JSON reads as nothing instead of throwing", () => {
   const r = rig(); r.disk.set("x", "{oops");
   assert.equal(r.b.getItem("x"), null);
 });
+
+test("the app's batcher treats a hidden tab as urgent", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../src/kernel/storage.ts", import.meta.url), "utf8");
+  assert.match(src, /urgent: \(\) => [^\n]*visibilityState === "hidden"/);
+});
