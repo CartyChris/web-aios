@@ -49,11 +49,11 @@ test("every filtered response carries the sandbox CSP and drops framing/isolatio
   assert.ok(passthrough.some(([k]) => k === "Content-Range"));
 });
 
-test("CORS: the opaque origin gets credentialed access, everyone else gets * without credentials", () => {
+test("CORS: the opaque origin gets credentialed access, no other origin gets any", () => {
   assert.deepEqual(corsHeaders("null").slice(0, 2), [["access-control-allow-origin", "null"], ["access-control-allow-credentials", "true"]]);
-  const other = corsHeaders("https://evil.test");
-  assert.equal(other[0][1], "*");
-  assert.ok(!other.some(([k]) => k === "access-control-allow-credentials"));
+  for (const origin of ["https://evil.test", null]) {
+    assert.ok(!corsHeaders(origin).some(([k]) => k.startsWith("access-control-")), String(origin));
+  }
 });
 
 test("target encoding round-trips, including trailing slashes, ports and queries", () => {

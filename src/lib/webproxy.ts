@@ -312,13 +312,14 @@ export function filterResponseHeaders(
 
 /** CORS headers for an /api/web response. The sandboxed page has the opaque
  *  origin "null"; its shim sends credentialed requests (so the cookie jar
- *  travels), which requires echoing the origin rather than "*". Any other
- *  caller gets "*" without credentials. */
+ *  travels), which requires echoing the origin rather than "*". No other
+ *  origin is allowed to read a response, so the proxy is not an open CORS
+ *  relay for any website that asks. */
 export function corsHeaders(requestOrigin: string | null): Array<[string, string]> {
   if (requestOrigin === "null") {
     return [["access-control-allow-origin", "null"], ["access-control-allow-credentials", "true"], ["vary", "origin"]];
   }
-  return [["access-control-allow-origin", "*"], ["vary", "origin"]];
+  return [["vary", "origin"]];
 }
 
 /** Can a page with these headers be shown in a cross-origin iframe?
