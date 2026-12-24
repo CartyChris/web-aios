@@ -678,7 +678,7 @@ export default function Browser({ args, win }: AppProps) {
             <button
               role="tab"
               aria-selected={t.id === tab.id}
-              className="min-w-0 flex-1 truncate text-left"
+              className="min-h-7 min-w-0 flex-1 truncate text-left"
               onClick={() => selectTab(t.id)}
               title={currentEntry(t)?.url ?? "New tab"}
             >

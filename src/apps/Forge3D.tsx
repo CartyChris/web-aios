@@ -340,11 +340,11 @@ export default function Forge3D({ args }: AppProps) {
   return (
     <div className="flex h-full flex-col outline-none" tabIndex={-1} onKeyDown={onKey}>
       {/* ── Title bar: the name, the state of things, and one menu ── */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-2.5 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-2.5 py-1.5">
         <input
           value={scene.name}
           onChange={(e) => setScene((s) => ({ ...s, name: e.target.value }))}
-          className="min-w-0 max-w-52 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          className="min-w-24 max-w-52 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] font-medium outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
           aria-label="Scene name"
         />
         <div className="flex-1" />
