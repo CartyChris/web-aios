@@ -390,6 +390,18 @@ export function serializeJar(jar: Jar): string {
   return s;
 }
 
+/* Names anyone can register under, so no site may set a cookie for all of them. Not the whole
+   public suffix list: single labels, the country second levels (co.uk, com.au) and the large
+   shared hosts. A wrong match only keeps a cookie on the host that set it. */
+const SHARED_SUFFIX = /^(co|com|net|org|gov|edu|ac|or|ne)\.[a-z]{2}$/;
+const SHARED_HOSTS = new Set([
+  "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com",
+  "appspot.com", "blogspot.com", "herokuapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com",
+  "onrender.com", "fly.dev", "glitch.me", "repl.co",
+]);
+const sharedSuffix = (domain: string): boolean =>
+  !domain.includes(".") || domain.endsWith(".") || SHARED_SUFFIX.test(domain) || SHARED_HOSTS.has(domain);
+
 /** Apply upstream Set-Cookie headers for a response from `host`. `nowSec` is
  *  passed in (this module never reads the clock). Returns a new jar. */
 export function applySetCookies(jar: Jar, host: string, setCookies: string[], nowSec: number): Jar {
@@ -414,7 +426,8 @@ export function applySetCookies(jar: Jar, host: string, setCookies: string[], no
         const d = val.replace(/^\./, "").toLowerCase();
         // A host may only set cookies for itself or a parent domain; anything
         // else is rejected outright, as a browser would.
-        if (h === d || h.endsWith(`.${d}`)) domain = d;
+        // A shared suffix (or a number out of an IP address) is ignored: the cookie stays on its host.
+        if (h === d || h.endsWith(`.${d}`)) { if (!sharedSuffix(d) && !/^[\d.]+$/.test(h)) domain = d; }
         else foreign = true;
       } else if (key === "httponly") httpOnly = true;
       else if (key === "max-age" && /^-?\d+$/.test(val)) expires = nowSec + Number(val);

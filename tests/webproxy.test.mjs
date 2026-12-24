@@ -227,3 +227,16 @@ test("every proxied page also carries the operator frame script, which answers o
   const hostile = headInjection("https://a.test/</script><script>alert(1)</script>", "http://os.test/api/web/abcdef12", "", 200);
   assert.equal((hostile.match(/<script>/g) ?? []).length, 2, "a hostile address adds no script element");
 });
+
+test("cookie jar: a Domain that is a shared suffix is ignored, an ordinary parent domain is not", () => {
+  for (const [host, domain, other] of [
+    ["evil.com", "com", "mybank.com"], ["evil.com", ".com.", "mybank.com."], ["evil.co.uk", "co.uk", "mybank.co.uk"],
+    ["evil.github.io", ".github.io", "victim.github.io"], ["evil.vercel.app", "vercel.app", "victim.vercel.app"], ["10.0.3.4", "3.4", "8.8.3.4"],
+  ]) {
+    const jar = applySetCookies({}, host, [`session=attacker; Domain=${domain}`], 0);
+    assert.equal(cookieHeaderFor(jar, other, 1), "", `${host} must not reach ${other}`);
+  }
+  assert.equal(cookieHeaderFor(applySetCookies({}, "evil.github.io", ["a=1; Domain=github.io"], 0), "evil.github.io", 1), "a=1", "kept for its own host");
+  const jar = applySetCookies({}, "a.example.com", ["p=1; Domain=example.com"], 0);
+  assert.equal(cookieHeaderFor(jar, "b.example.com", 1), "p=1");
+});
