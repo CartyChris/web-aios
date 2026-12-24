@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import LinuxApp from "@/apps/Linux";
 import { installBridgePairing } from "@/kernel/bridge";
 import type { WindowInstance } from "@/kernel/types";
+import "@/kernel/wipe"; // stop saving here when another tab erases everything
 
 /* /vm: Linux full screen. This page is cross-origin isolated (next.config.ts), so the
    kernel runs in a worker on several CPUs. Same VM code as the Linux app. */

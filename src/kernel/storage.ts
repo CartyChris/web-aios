@@ -3,6 +3,8 @@
 import type { PersistStorage } from "zustand/middleware";
 import { createBatcher, type BatcherOptions } from "@/lib/batched-storage";
 import { bus } from "./bus";
+// Guards every write on the page against an erase in another tab.
+import "./wipe";
 
 const DELAY = 250;
 let warned = 0;

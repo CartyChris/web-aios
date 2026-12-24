@@ -16,6 +16,7 @@
   "include": [
     "src/lib/ai-transport.ts",
     "src/lib/wallpaper-pace.ts",
+    "src/lib/wipe-guard.ts",
     "src/lib/ssrf.ts",
     "src/lib/webproxy.ts",
     "src/lib/zip.ts",
