@@ -34,6 +34,9 @@ export async function readWeb(target: string, opts: { maxChars: number; links: b
   if (!deps.bridgeUp()) {
     if (!a.text) return `${failed} Connecting your computer in Bridge often fixes this.`;
     if (gone) return `${failed}\n\n(Check the address, or find the page with web_search.)`;
+    // A YouTube list or video that came back empty has already said what happened.
+    const youtube = !!youtubeListPlan(target) || mediaEmbedFor(target)?.provider === "youtube";
+    if (youtube && status < 400) return `${failed}\n\n(Connect your computer in Bridge to try from your own address, or use web_open to look at it.)`;
     if (status >= 400 || /^Bot check/.test(a.text)) return `${failed}\n\n(Connect your computer in Bridge: a home address is often let through. Or use web_open to look at it.)`;
     return `${failed}\n\n(This page builds itself with scripts, so little text was available. Connect your computer in Bridge for a fuller read, or use web_open to look at it.)`;
   }

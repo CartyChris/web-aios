@@ -80,7 +80,7 @@ test("a video YouTube will not return is said to be that, not read as a page of 
   world(() => page(gone));
   const out = await kernel.webRead("https://www.youtube.com/watch?v=aaaaaaaaaaa");
   assert.match(out, /did not return this video: This video is unavailable/);
-  assert.doesNotMatch(out, /Advertise/);
+  assert.doesNotMatch(out, /Advertise|builds itself with scripts/);
 });
 
 const menu = (n, word) => Array.from({ length: n }, (_, i) => `<li><a href="/${word}/${i}">${word} link number ${i}</a></li>`).join("");
