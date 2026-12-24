@@ -34,7 +34,9 @@ test("default settings give exactly today's engine arguments, for every device, 
       for (const req of [{}, { temperature: 0.7 }, { temperature: 0, maxTokens: 256 }, { maxTokens: 32000 }, { temperature: 1.2, maxTokens: 800 }, { maxTokens: 1024 }]) {
         const a = engineArgs(DEFAULT_SETTINGS, { trainedContext: trained }, { phone: isPhone, isolated: false, cores: 8, memoryGb: 8 }, req);
         assert.deepEqual(a.load, oldLoad(trained, isPhone), `load phone=${isPhone} trained=${trained}`);
-        const { messages: _m, abortSignal: _s, ...oldChatArgs } = oldChat([], undefined, req, isPhone);
+        const oldChatArgs = oldChat([], undefined, req, isPhone);
+        delete oldChatArgs.messages;
+        delete oldChatArgs.abortSignal;
         assert.deepEqual(a.chat, oldChatArgs, `chat phone=${isPhone} ${JSON.stringify(req)}`);
         assert.deepEqual(a.notes, []);
       }
