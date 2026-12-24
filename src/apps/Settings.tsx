@@ -20,7 +20,7 @@ import { findConflicts, actionLabel, searchSettings, type SettingEntry } from "@
 import { ShortcutSheet } from "@/shell/ShortcutSheet";
 import { ScreenFit } from "@/shell/ScreenFit";
 import { readBackup } from "@/lib/backup";
-import { dropPendingSaves } from "@/kernel/storage";
+import { dropPendingSaves, flushStorage } from "@/kernel/storage";
 
 const TAB_LABELS: Record<string, string> = {
   providers: "Providers & Keys", ai: "AI", keys: "Keyboard", screen: "Phone & Screen", privacy: "Privacy", storage: "Storage", about: "About",
@@ -441,6 +441,11 @@ export default function Settings({ args }: AppProps) {
                     if (!r.ok) { bus.emit("notify", { title: "Not restored", body: r.error, kind: "error" }); return; }
                     const n = r.vfs ? vfs.importAll(r.vfs) : 0;
                     const prof = r.settings ? s.importProfile(r.settings) : { ok: true };
+                    // A reload would throw away whatever did not reach storage.
+                    if (flushStorage().some((k) => k === "webaios.vfs.v1" || k === "webaios.settings.v1")) {
+                      bus.emit("notify", { title: "Backup not saved", body: "Storage is full. The restored data is on screen but not saved, so the page was not reloaded. Free some space, then restore again. Your backup file is unchanged.", kind: "error" });
+                      return;
+                    }
                     bus.emit("notify", {
                       title: "Backup restored",
                       body: `${n} file${n === 1 ? "" : "s"}${r.settings ? (prof.ok ? " and your settings" : "; settings were not readable") : ""}. API keys are never in a backup: add them again in AI. Reloading.`,

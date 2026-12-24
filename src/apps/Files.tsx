@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useVFS, type VNode } from "@/kernel/vfs";
+import { useVFS, type VNode, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
 import { getApp } from "@/kernel/registry";
@@ -108,7 +108,9 @@ export default function Files({}: AppProps) {
           n++;
         } catch { setError(`${f.name} could not be read.`); }
       }
-      if (n) notify(`Imported ${n} file${n === 1 ? "" : "s"}`);
+      if (!n) return;
+      if (vfsSaved()) notify(`Imported ${n} file${n === 1 ? "" : "s"}`);
+      else setError(`${n} imported file${n === 1 ? "" : "s"} could not be saved. ${NOT_SAVED}`);
     },
     [vfs, cwd, inTrash],
   );
@@ -166,7 +168,8 @@ export default function Files({}: AppProps) {
       if (n.kind === "dir") st.mkdir(dest + n.path.slice(path.length));
       else st.write(dest + n.path.slice(path.length), n.content, { mime: n.mime, appId: n.appId, tags: n.tags });
     }
-    notify(`Duplicated as ${dest.split("/").pop()}`);
+    if (vfsSaved()) notify(`Duplicated as ${dest.split("/").pop()}`);
+    else setError(NOT_SAVED);
   }, []);
 
   const copyText = useCallback(async (text: string, what: string) => {

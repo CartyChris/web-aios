@@ -3,8 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { useVFS } from "@/kernel/vfs";
-import { bus } from "@/kernel/bus";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
@@ -426,7 +425,7 @@ export default function DeepWork({}: AppProps) {
                   </button>
                 )}
                 <button className="os-btn !py-1 text-[11px]" onClick={() => dw.addStage(plan.id)}>+ Stage</button>
-                <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/deepwork/${plan.id}.md`, exportMd(), { appId: "deepwork" }); bus.emit("notify", { title: "Plan saved to Files", kind: "success" }); }}>Save</button>
+                <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/deepwork/${plan.id}.md`, exportMd(), { appId: "deepwork" }); notifySaved({ title: "Plan saved to Files" }); }}>Save</button>
                 <button className="os-btn !py-1 text-[11px]" onClick={() => download(`plan-${plan.id}.md`, exportMd(), "text/markdown")}>Export</button>
               </div>
               {dw.interrupted > 0 && (

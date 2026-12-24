@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -361,7 +361,7 @@ function unscheduleWatch(w: Watch) {
 function saveReport(w: Watch, diff: WatchDiff<Signal>, feeds: Feed[], now: number): string {
   const path = watchReportPath(w);
   useVFS.getState().write(path, watchReportMarkdown(w, diff, now, feedsForWatch(w, feeds).map((f) => f.name)), { appId: "intel" });
-  bus.emit("notify", { title: "Watch report saved to Files", body: path, kind: "success", target: { appId: "notes", args: { path } } });
+  notifySaved({ title: "Watch report saved to Files", body: path, target: { appId: "notes", args: { path } } });
   return path;
 }
 
@@ -763,7 +763,7 @@ export default function Intel({ args }: AppProps) {
                   <Icon name="spark" size={12} /> Ask AI
                 </button>
                 <CopyButton text={brief} />
-                <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/intel/brief-${Date.now()}.md`, brief, { appId: "intel" }); bus.emit("notify", { title: "Brief saved to Files", kind: "success" }); }}>Save</button>
+                <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/intel/brief-${Date.now()}.md`, brief, { appId: "intel" }); notifySaved({ title: "Brief saved to Files" }); }}>Save</button>
               </div>
               <Markdown text={brief} />
             </div>

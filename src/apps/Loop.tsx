@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { useVFS, aiMark } from "@/kernel/vfs";
+import { useVFS, aiMark, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { useJobs } from "@/kernel/jobs";
@@ -182,7 +182,7 @@ export default function Loop({ win }: AppProps) {
     const dir = `/loops/${slug(objective)}-${uid("r").slice(-5)}`;
     vfs.write(`${dir}/RESULT.md`, result.final.text, { appId: "loop", ...aiMark("Agent Loop", result.final.by) });
     for (const f of result.final.files) vfs.write(`${dir}/${f.path}`, f.content, { appId: "loop", ...aiMark("Agent Loop", result.final.by) });
-    bus.emit("notify", { title: `Saved ${result.final.files.length + 1} file${result.final.files.length ? "s" : ""} to ${dir}`, kind: "success", target: { appId: "files", args: { path: dir } } });
+    notifySaved({ title: `Saved ${result.final.files.length + 1} file${result.final.files.length ? "s" : ""} to ${dir}`, target: { appId: "files", args: { path: dir } } });
   }, [result, objective, vfs]);
 
   const runAsApp = useCallback((html: string) => {
@@ -257,7 +257,7 @@ export default function Loop({ win }: AppProps) {
           {iterations.length > 0 && (
             <>
               <CopyButton text={log()} label="Copy log" />
-              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/loops/${uid("loop")}.md`, log(), { appId: "loop" }); bus.emit("notify", { title: "Log saved to Files", kind: "success" }); }}>Save</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/loops/${uid("loop")}.md`, log(), { appId: "loop" }); notifySaved({ title: "Log saved to Files" }); }}>Save</button>
               <button className="os-btn !py-1 text-[11px]" onClick={() => download(`loop-${Date.now()}.md`, log(), "text/markdown")}>Export</button>
             </>
           )}

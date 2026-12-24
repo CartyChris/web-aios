@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useSettings } from "@/kernel/settings";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import { PROVIDERS } from "@/lib/providers";
@@ -625,7 +625,7 @@ export default function Swarm({}: AppProps) {
               {totalCost > 0 && <span className="os-chip">~${totalCost.toFixed(4)}</span>}
               {(synthesis || Object.keys(runs).length > 0) && (
                 <>
-                  <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/swarm/${Date.now()}.md`, report(), { appId: "swarm" }); bus.emit("notify", { title: "Report saved to Files", kind: "success" }); }}>
+                  <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/swarm/${Date.now()}.md`, report(), { appId: "swarm" }); notifySaved({ title: "Report saved to Files" }); }}>
                     Save
                   </button>
                   <button className="os-btn !py-1 text-[11px]" onClick={() => download(`swarm-${Date.now()}.md`, report(), "text/markdown")}>Export</button>

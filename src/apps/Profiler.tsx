@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { useVFS } from "@/kernel/vfs";
-import { bus } from "@/kernel/bus";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download } from "@/lib/format";
@@ -127,7 +126,7 @@ export default function Profiler({}: AppProps) {
           {done > 0 && (
             <>
               <CopyButton text={report()} label="Copy report" />
-              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/profiles/${Date.now()}.md`, report(), { appId: "profiler" }); bus.emit("notify", { title: "Saved to Files", kind: "success" }); }}>Save</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/profiles/${Date.now()}.md`, report(), { appId: "profiler" }); notifySaved({ title: "Saved to Files" }); }}>Save</button>
               <button className="os-btn !py-1 text-[11px]" onClick={() => download(`profile-${Date.now()}.md`, report(), "text/markdown")}>Export</button>
             </>
           )}

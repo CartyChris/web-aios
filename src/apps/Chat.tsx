@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useSettings } from "@/kernel/settings";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { PROVIDERS, getProvider } from "@/lib/providers";
 import { ask } from "@/lib/useAI";
@@ -341,7 +341,7 @@ export default function Chat({ args }: AppProps) {
     if (!thread) return;
     const path = `/chats/${thread.title.replace(/[^\w\s-]/g, "").slice(0, 40) || "chat"}-${thread.id}.md`;
     vfs.write(path, exportMd(thread), { appId: "chat" });
-    bus.emit("notify", { title: "Saved to Files", body: path, kind: "success" });
+    notifySaved({ title: "Saved to Files", body: path });
   }, [thread, exportMd, vfs]);
 
   // Right-click on a message: copy / regenerate / edit / branch.

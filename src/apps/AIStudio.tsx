@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { hostFrame, operable, type FrameHost } from "@/kernel/frames";
@@ -393,7 +393,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
     if (!files) return;
     const root = `/projects/${name.replace(/\s+/g, "-")}`;
     for (const f of files) vfs.write(`${root}/${f.path}`, f.content, { appId: "studio" });
-    bus.emit("notify", { title: `Saved ${files.length} files to ${root}`, kind: "success" });
+    notifySaved({ title: `Saved ${files.length} files to ${root}` });
   }, [files, name, vfs]);
 
   /** One self-contained document: the linked preview, without the bridge. */
@@ -858,7 +858,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
     const ext = item.kind === "image" ? "png" : "mp4";
     const path = `/media/${item.kind}s/${item.prompt.slice(0, 32).replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-") || item.id}.${ext}`;
     vfs.write(path, item.url, { appId: "studio" });
-    bus.emit("notify", { title: `Saved to ${path}`, kind: "success" });
+    notifySaved({ title: `Saved to ${path}` });
   };
 
   return (

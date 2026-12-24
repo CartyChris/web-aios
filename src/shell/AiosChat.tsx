@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { bus } from "@/kernel/bus";
 import { useWM } from "@/kernel/wm";
-import { useVFS, aiMark } from "@/kernel/vfs";
+import { useVFS, aiMark, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { queryTimeline, timelineAnswer } from "@/lib/timeline";
 import { useSettings } from "@/kernel/settings";
 import { useUserApps } from "@/kernel/userapps";
@@ -212,6 +212,7 @@ export async function execTool(tool: string, args: Record<string, unknown>, call
     }
     case "write_file": {
       const n = vfs.write(str(args.path), str(args.content), aiMark("AIOS Chat"));
+      if (!vfsSaved()) return { text: `${n.path} was NOT saved. ${NOT_SAVED}` };
       return { text: `Wrote ${n.path} (${n.size} bytes).` };
     }
     case "create_app": {
@@ -228,6 +229,7 @@ export async function execTool(tool: string, args: Record<string, unknown>, call
       if (!built.ok) return { text: built.reason };
       const name = `${slug(events[0]?.title ?? "event", "event")}.ics`;
       const n = vfs.write(`/Calendar/${name}`, built.ics, { mime: "text/calendar", ...aiMark("AIOS Chat") });
+      if (!vfsSaved()) return { text: `${n.path} was NOT saved. ${NOT_SAVED}`, download: { name, content: built.ics, mime: "text/calendar" } };
       return {
         text: `Saved ${events.length} event${events.length === 1 ? "" : "s"} to ${n.path}. The user can download it and open it in any calendar app.`,
         download: { name, content: built.ics, mime: "text/calendar" },
@@ -236,6 +238,7 @@ export async function execTool(tool: string, args: Record<string, unknown>, call
     case "send_email": {
       const to = str(args.to), subject = str(args.subject), body = str(args.body);
       const n = vfs.write(`/Mail/Drafts/${slug(subject, "draft")}.txt`, `To: ${to}\nSubject: ${subject}\n\n${body}\n`, aiMark("AIOS Chat"));
+      if (!vfsSaved()) return { text: `The draft was NOT saved. ${NOT_SAVED}`, link: { href: mailtoLink(to, subject, body), label: "Open draft in mail app" } };
       return {
         text: `Draft saved to ${n.path}. Nothing was sent: the user must click the link to open it in their mail app.`,
         link: { href: mailtoLink(to, subject, body), label: "Open draft in mail app" },

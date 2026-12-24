@@ -5,8 +5,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useJobs } from "@/kernel/jobs";
 import { parseUrlBatch } from "@/lib/run-resume";
-import { useVFS } from "@/kernel/vfs";
-import { bus } from "@/kernel/bus";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download, relTime } from "@/lib/format";
@@ -328,7 +327,7 @@ Requirements:
           )}
           {(claims.length > 0 || brief) && (
             <>
-              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/research/atlas-${Date.now()}.md`, exportMd(), { appId: "atlas" }); bus.emit("notify", { title: "Mission saved to Files", kind: "success" }); }}>Save</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/research/atlas-${Date.now()}.md`, exportMd(), { appId: "atlas" }); notifySaved({ title: "Mission saved to Files" }); }}>Save</button>
               <button className="os-btn !py-1 text-[11px]" onClick={() => download(`atlas-${Date.now()}.md`, exportMd(), "text/markdown")}>Export</button>
             </>
           )}

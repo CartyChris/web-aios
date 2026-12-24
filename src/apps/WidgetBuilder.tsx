@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useSettings, resolveTokens } from "@/kernel/settings";
 import { useCustomWidgets, widgetDocument, widgetStandalone, type CustomWidget } from "@/kernel/widgets";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import { extractCode, explainNoCode } from "@/lib/extract-code";
@@ -304,7 +304,7 @@ was exported with baked into \`:root\` — override those to restyle it.
                 <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => exportWidget(w)}>Export</button>
                 <button
                   className="os-btn !px-2 !py-0.5 text-[10.5px]"
-                  onClick={() => { vfs.write(`/widgets/${w.name.replace(/[^\w -]/g, "")}.html`, widgetStandalone(w, resolveTokens(settings)), { appId: "personalize" }); bus.emit("notify", { title: "Saved to Files", kind: "success" }); }}
+                  onClick={() => { vfs.write(`/widgets/${w.name.replace(/[^\w -]/g, "")}.html`, widgetStandalone(w, resolveTokens(settings)), { appId: "personalize" }); notifySaved({ title: "Saved to Files" }); }}
                 >
                   Save
                 </button>
