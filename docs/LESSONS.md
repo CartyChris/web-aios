@@ -130,3 +130,31 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
   found" from `tsc` on a file that exists is usually iCloud, so run it again.
 - **Do** make subagent work durable (notes files as they go), and only spawn agents when asked.
 - **No** emoji anywhere. Commit messages are prose, via `git commit -F`.
+
+## Server routes (2026-12-24)
+
+- DO send relayed third-party bytes with an inert type, a sandbox CSP and nosniff (src/lib/relay-guard.ts). Serving them as HTML on our origin lets one link read every saved key.
+- DO start every POST route that relays or spends a key with refusePost, and have app callers send application/json.
+- DO fetch a caller-chosen URL with assertPublic and then pinnedFetch, never global fetch: a second DNS lookup is a rebinding hole.
+- DO cap relayed bodies while streaming (readCapped); DON'T run lazy open-to-close regexes over a stranger's HTML (use src/lib/html-scan.ts).
+
+## Saved data (2026-12-24)
+
+- DO merge with what is on disk before writing a whole-state store, with tombstones for deletes; two tabs otherwise erase each other's files.
+- DO treat "saved" as unproven until flushStorage() succeeds; never reload over a failed write.
+- DO import @/kernel/wipe on any new page that saves, so an erase in one tab is not undone by another.
+
+## Agents and pages (2026-12-24)
+
+- DO test web_open with the Browser closed and open. A new window loads its start page only while freshly created (openRequest).
+- DO read a page's main region before clipping it, and say the HTTP status or bot check first.
+- DO check YouTube list pages against real HTML: a 200 with only footer links looks like success.
+- DO gate new web addresses after an agent has read private data: a read-only web tool can still send data out.
+
+## Testing and look (2026-12-20 to 2026-12-24)
+
+- DO write theme tokens in a layout effect, take light or dark from theme.dark, and use --os-warn/--os-ok/--os-danger for text.
+- DO use px, not min-h-7, for pointer minimums: the root font is 14px.
+- DO run the app sweeper after a merge (agent-work/web-aios-r2/sweep-scripts, sweep.mjs then sweep-diff.mjs) and hide window.LanguageModel in headless runs.
+- DON'T trust timings while this Mac can sleep or is loaded: run long checks under caffeinate -i and compare A/B.
+- KNOW that GGUF settings have only been proven with a fake engine; no real model has been loaded.

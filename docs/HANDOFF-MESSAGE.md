@@ -419,3 +419,18 @@ When you finish a stage, append a numbered section to `docs/HANDOFF-2026-09-20.m
 5. **Commit with a prose message** (`git commit -F`). Push only if asked, then ask Chris to confirm
    the live site.
 6. **Tell Chris plainly what was not verified.**
+
+## Update 2026-12-24: wave 2 and 3 are merged and pushed
+
+Added: per-model GGUF settings with a memory estimate and Test run; a restyle pass (design tokens in
+docs/DESIGN.md, 40px touch targets); speed work (lazy shell parts, batched file saves, calmer
+wallpaper); web_read for YouTube lists, JSON and clearer errors; two-tab data safety; light-theme
+fixes; the phone chat staying mounted; and fixes for review findings in the public server routes
+(key theft via /api/proxy, cross-site scripts via /api/mcp, DNS rebinding).
+
+Behaviour change: POSTs to /api/mcp and the key-spending routes need a same-origin request, so plain
+curl clients of those routes get 403. /api/harness/mcp is unchanged.
+
+Open: rate limiting (Vercel Firewall rules need the owner's approval); anyone can still spend
+deployment keys with curl, by design; settings and chats in two open tabs are last-writer-wins;
+Safari, iPhone and real GGUF models are untested.
