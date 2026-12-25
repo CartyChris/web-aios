@@ -49,8 +49,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put("/", copy));
+          // Only the desktop itself may become the offline copy: an error page or /vm would open instead of it.
+          if (res.ok && url.pathname === "/") {
+            const copy = res.clone();
+            caches.open(SHELL).then((c) => c.put("/", copy));
+          }
           return res;
         })
         .catch(() => caches.match("/").then((r) => r ?? new Response("Offline", { status: 503 }))),

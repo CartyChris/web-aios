@@ -3,8 +3,7 @@
  * These pin what must never change for the installed iPhone app: a deploy reaches it (the network answer
  * beats the cached shell), it still opens offline, nothing under /api/ is ever answered from a cache, and
  * the big engine under /wllama/ is cache-first. SW_FILE=<path> runs the same checks against another copy.
- * The branch agent-perf-sw holds a worker that also asks for navigation preload and refuses to save an error
- * page as the shell, with its own extra checks.
+ * The branch agent-perf-sw holds a worker that also asks for navigation preload, with its own extra checks.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -70,6 +69,17 @@ test("offline: the cached shell opens; with nothing cached the answer is a plain
   assert.equal(await text(await a.settle(a.event("/", { mode: "navigate" }))), "shell");
   const b = boot({ network: down }); const r = await b.settle(b.event("/", { mode: "navigate" }));
   assert.equal(r.status, 503);
+});
+
+test("an error page or another page never replaces the offline copy of the desktop", async () => {
+  for (const [url, status] of [["/", 500], ["/", 404], ["/vm", 200], ["/nope", 404]]) {
+    const sw = boot({ network: async () => new Response("not the desktop", { status }) });
+    await (await sw.caches.open("webaios-v1-shell")).put("/", new Response("shell"));
+    const r = await sw.settle(sw.event(url, { mode: "navigate" }));
+    assert.equal(r.status, status, "the person still sees what the server said");
+    await new Promise((ok) => setTimeout(ok, 5));
+    assert.equal(await text(await sw.caches.match("/")), "shell", `${url} ${status}`);
+  }
 });
 
 test("nothing under /api/, no other origin and no POST is ever answered by the worker", () => {
