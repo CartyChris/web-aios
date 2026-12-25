@@ -158,3 +158,12 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - DO run the app sweeper after a merge (agent-work/web-aios-r2/sweep-scripts, sweep.mjs then sweep-diff.mjs) and hide window.LanguageModel in headless runs.
 - DON'T trust timings while this Mac can sleep or is loaded: run long checks under caffeinate -i and compare A/B.
 - KNOW that GGUF settings have only been proven with a fake engine; no real model has been loaded.
+
+## Safari, stylesheets and two tabs (2026-12-25)
+
+- DO run the sweeper in WebKit as well (agent-work/web-aios-r2/sweep-webkit, bin/pw-webkit.mjs). It found 18 to 22px dropdowns that Chromium showed at 40px.
+- DON'T put a reset such as `* { min-width: 0 }` outside a layer: unlayered rules beat every Tailwind utility, silently.
+- DO measure the element after a size fix. Two earlier min-width fixes had no effect and only the class name was checked.
+- DO run bin/served-ok.sh before a sweep. An old server on the port serves pages with no stylesheet, and every app then looks broken.
+- DO call followTabs(useX) right after creating a saved store, or list it with a reason in tests/follow-tabs.test.mjs. Name per-tab fields in `own`, and pass `held` for anything still streaming.
+- DON'T use a bare store.persist.rehydrate() to follow another tab: batched stores read back their own waiting save.

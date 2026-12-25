@@ -432,5 +432,11 @@ Behaviour change: POSTs to /api/mcp and the key-spending routes need a same-orig
 curl clients of those routes get 403. /api/harness/mcp is unchanged.
 
 Open: rate limiting (Vercel Firewall rules need the owner's approval); anyone can still spend
-deployment keys with curl, by design; settings and chats in two open tabs are last-writer-wins;
-Safari, iPhone and real GGUF models are untested.
+deployment keys with curl, by design; a real iPhone and real GGUF models are untested.
+
+## Update 2026-12-25: Safari's engine, and two open tabs
+
+All 63 apps, the Browser and Claude Drive checks and the two-tab script pass in WebKit 27.2 as well as Chromium.
+Thirty saved stores now merge what another tab saved (src/kernel/follow-tabs.ts). Dropdowns are drawn by us,
+min-w-* classes work, and the offline copy of the app is only ever the home page. Known gap: two Atlas windows
+in two tabs can still overwrite each other's draft.
