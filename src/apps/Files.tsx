@@ -338,7 +338,7 @@ export default function Files({}: AppProps) {
             <span key={c.path} className="flex items-center">
               {i > 0 && <Icon name="chevronRight" size={10} className="text-[var(--muted)]" />}
               <button
-                className={cn("os-tap min-h-7 min-w-7 justify-center rounded px-1.5 hover:bg-white/8", i === crumbs.length - 1 && "font-medium", dropTarget === c.path && "ring-1 ring-[var(--accent)]")}
+                className={cn("os-tap min-h-[28px] min-w-[28px] justify-center rounded px-1.5 hover:bg-white/8 pointer-coarse:min-h-[40px] pointer-coarse:min-w-[40px]", i === crumbs.length - 1 && "font-medium", dropTarget === c.path && "ring-1 ring-[var(--accent)]")}
                 onClick={() => { setCwd(c.path); setPicked([]); }}
                 aria-label={`Go to ${c.path}`}
                 {...dropProps(c.path)}

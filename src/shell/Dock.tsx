@@ -213,7 +213,7 @@ function DockButton({ label, icon, accent, running, active, elsewhere, showLabel
         transitionDuration: "var(--os-dur-1)",
       }}
     >
-      <Icon name={icon} size="calc(var(--dock-size) * 0.46)" />
+      <Icon name={icon} size={24} style={{ width: "calc(var(--dock-size) * 0.46)", height: "calc(var(--dock-size) * 0.46)" }} />
       {showLabel && <span className="mt-0.5 max-w-full truncate px-1 text-[11px] text-[var(--muted)]">{label}</span>}
       {running && (
         <span

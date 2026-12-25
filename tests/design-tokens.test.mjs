@@ -294,3 +294,21 @@ test("theme: tokens are written in a layout effect, so the wallpaper reads the n
   assert.equal(opener[0].startsWith("useLayoutEffect"), true, "the token write must be a layout effect");
   assert.match(read("src/shell/Wallpaper.tsx"), /\[kind, animate, motion, themeId, accent, accent2, customVars\]/);
 });
+
+test("touch: a dropdown is drawn by us, because Safari ignores min-height on its native one", () => {
+  const css = read("src/app/globals.css");
+  const rule = css.match(/select\.os-input:not\(\[multiple\], \[size\]\) \{([^}]*)\}/);
+  assert.ok(rule, "the select rule is gone");
+  assert.match(rule[1], /-webkit-appearance: none;\s*appearance: none;/);
+  assert.match(rule[1], /background-image: linear-gradient/, "without the native look it needs its own arrow");
+});
+
+test("dock: an icon's size is CSS, not an svg attribute (Safari rejects calc() there)", () => {
+  assert.doesNotMatch(read("src/shell/Dock.tsx"), /size="calc\(/);
+});
+
+test("layout: the global min-width reset is in the base layer, so min-w-* utilities can win", () => {
+  const css = read("src/app/globals.css");
+  assert.match(css, /@layer base \{\s*\* \{ box-sizing: border-box; min-width: 0; \}\s*\}/);
+  assert.equal((css.match(/^\* \{[^}]*min-width/gm) ?? []).length, 0, "an unlayered * { min-width } beats every utility");
+});
