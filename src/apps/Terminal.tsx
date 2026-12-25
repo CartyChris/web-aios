@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { registerContextTarget } from "@/kernel/ctxmenu";
@@ -39,6 +40,7 @@ const useTermHistory = create<{ items: string[]; push: (l: string) => void; clea
     { name: "webaios.terminal.history.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useTermHistory);
 
 const COMMANDS = [
   "help", "ls", "cd", "pwd", "cat", "write", "rm", "find", "du", "grep", "wc", "head", "tail", "sort", "tree",

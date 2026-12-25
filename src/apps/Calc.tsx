@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { cn } from "@/lib/cn";
 import { convert, parseConversion, unitsFor, formatNumber, DIMENSIONS, type Dimension } from "@/lib/units";
@@ -19,6 +20,7 @@ const useCalcHistory = create<{ items: Array<{ expr: string; value: string }>; p
     { name: "webaios.calc.history.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useCalcHistory);
 
 /** A calculator that evaluates expressions rather than emulating key presses.
  *

@@ -4,6 +4,7 @@ import { CUSTOMIZE_DEFAULTS, normaliseCustomize, type Customize } from "@/lib/cu
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { batchedStorage } from "./storage";
 import { THEMES, FONT_STACKS, type Theme, type WallpaperId } from "./themes";
 import { allThemes } from "./customthemes";
@@ -464,6 +465,7 @@ export const useSettings = create<SettingsState>()(
     },
   ),
 );
+followTabs(useSettings);
 
 /** The theme the settings select, whether built in, generated or a profile's own. */
 export function resolveTheme(s: Settings): Theme {

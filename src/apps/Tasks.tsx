@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
@@ -102,6 +103,7 @@ export const useTasks = create<TaskState>()(
     { name: "webaios.tasks.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useTasks);
 
 export default function Tasks({}: AppProps) {
   const store = useTasks();

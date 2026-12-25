@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
@@ -152,6 +153,7 @@ export const useAssets = create<AssetState>()(
     { name: "webaios.assets.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useAssets);
 
 /** A small render of an asset, drawn by the same engine as the Forge viewport.
  *

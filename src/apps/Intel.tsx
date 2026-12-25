@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
@@ -105,6 +106,7 @@ const useIntel = create<IntelState>()(
     { name: "webaios.intel.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useIntel);
 
 const SEVERITIES: Signal["severity"][] = ["low", "medium", "high", "critical"];
 const SEV_COLOR: Record<Signal["severity"], string> = {

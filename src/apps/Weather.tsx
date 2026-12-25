@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { compass, forecastUrl, readForecast, readPlaces, searchUrl, type Forecast, type Place, type Sky } from "@/lib/weather";
 import { Icon } from "@/shell/icons";
@@ -17,6 +18,7 @@ const useWeather = create<{ places: Place[]; at: number; metric: boolean | null;
     merge: (raw, now) => { const p = (raw ?? {}) as Partial<typeof now>, places = (Array.isArray(p.places) ? p.places : []).filter((x) => x && Number.isFinite(x.lat) && Number.isFinite(x.lon) && typeof x.name === "string"); return { ...now, places, at: Math.min(Math.max(0, Number(p.at) || 0), Math.max(0, places.length - 1)), metric: typeof p.metric === "boolean" ? p.metric : null }; },
   }),
 );
+followTabs(useWeather, { own: ["at"] });
 
 export function SkyArt({ sky, day = true, size }: { sky: Sky; day?: boolean; size: number }) {
   const cloud = (dx: number, dy: number, c: string, k = 1) => <path transform={`translate(${dx} ${dy}) scale(${k})`} d="M15 40a9 9 0 0 1 1-18 13 13 0 0 1 25-2 10 10 0 0 1 5 20z" fill={c} />;

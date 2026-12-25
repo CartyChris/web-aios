@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import type { GgufInfo } from "@/lib/gguf";
 import {
   DEFAULT_SETTINGS, MAX_MODELS, isDefaultSettings, keyIsForName, migrateStored, modelKey, normaliseSettings,
@@ -59,6 +60,7 @@ export const useGgufSettings = create<SettingsState>()(
     },
   ),
 );
+followTabs(useGgufSettings);
 
 /** The settings of one imported model (all defaults when there are none). */
 export const settingsFor = (name: string, size: number): GgufSettings => useGgufSettings.getState().byModel[modelKey(name, size)] ?? DEFAULT_SETTINGS;

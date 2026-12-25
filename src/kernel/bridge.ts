@@ -7,6 +7,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { useSettings } from "./settings";
 import { bus } from "./bus";
 import { parsePairingHash, stripPairing, normaliseBridgeBase, bridgeRouteFor, rewriteThroughBridge } from "@/lib/bridge-link";
@@ -119,6 +120,7 @@ export const useBridge = create<BridgeState>()(
     },
   ),
 );
+followTabs(useBridge);
 
 export class BridgeError extends Error {}
 

@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import type { RunResult, RunStatus, DefinitionOfDone, EvalTask } from "@/lib/harness/types";
 import { DOD_EXPLORATORY } from "@/lib/harness/config";
 
@@ -80,3 +81,4 @@ export const useHarness = create<HarnessState>()(
     { name: "webaios.harness.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useHarness);

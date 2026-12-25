@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import type { TriggerSpec } from "@/lib/harness/types";
 import type { FireDecision } from "@/lib/harness/triggers";
 
@@ -67,6 +68,7 @@ export const useTriggers = create<TriggerState>()(
     { name: "webaios.triggers.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useTriggers);
 
 /** Turn a decision into the attempt record the UI reads. */
 export function attemptFrom(id: string, triggerId: string, at: number, d: FireDecision): TriggerAttempt {

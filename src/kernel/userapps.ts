@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import type { ProjectFile } from "@/lib/scaffold";
 import { makeVersion, appendVersion, revertTo, type AppVersion, type VersionSource } from "@/lib/appversions";
 import { uid } from "@/lib/format";
@@ -158,3 +159,4 @@ export const useUserApps = create<UserAppState>()(
     },
   ),
 );
+followTabs(useUserApps);

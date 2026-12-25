@@ -1,6 +1,7 @@
 import type { PartValue } from "@/lib/petgen";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 /* ────────────────────────────────────────────────────────────────────────────
    Desktop pets.
 
@@ -182,6 +183,7 @@ export const useCustomPets = create<CustomPetState>()(
     { name: "webaios.custompets.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useCustomPets);
 
 /** Built-in first, then anything a model made. Reads the store directly, so
  *  components that must re-render when a pet is added subscribe to

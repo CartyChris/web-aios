@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 
 /* ────────────────────────────────────────────────────────────────────────────
    A Model Context Protocol client.
@@ -289,3 +290,4 @@ export const useMcp = create<McpState>()(
     },
   ),
 );
+followTabs(useMcp);
