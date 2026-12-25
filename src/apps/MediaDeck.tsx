@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { uid } from "@/lib/format";
 import { Empty } from "./_ui";
@@ -61,6 +62,7 @@ const useDecks = create<DeckState>()(
     { name: "webaios.mediadeck.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useDecks, { own: ["activeDeck"] });
 
 export default function MediaDeck({}: AppProps) {
   const store = useDecks();

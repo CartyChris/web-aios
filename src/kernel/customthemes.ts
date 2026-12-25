@@ -9,6 +9,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { THEMES, type Theme } from "./themes";
 
 interface CustomThemeState {
@@ -34,6 +35,7 @@ export const useCustomThemes = create<CustomThemeState>()(
     { name: "webaios.customthemes.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useCustomThemes);
 
 /** Built-ins first, then generated ones.
  *

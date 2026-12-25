@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 
 /* ────────────────────────────────────────────────────────────────────────────
    Custom widgets.
@@ -77,6 +78,7 @@ export const useCustomWidgets = create<CustomWidgetState>()(
     { name: "webaios.customwidgets.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useCustomWidgets);
 
 /** The full document a widget runs inside.
  *

@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -70,6 +71,9 @@ interface DeepWorkState {
   interrupted: number;
   clearInterrupted: () => void;
 }
+
+/** Stages this tab is running now. */
+const working = new Set<string | number>();
 
 export const useDeepWork = create<DeepWorkState>()(
   persist(
@@ -186,6 +190,8 @@ export const useDeepWork = create<DeepWorkState>()(
     },
   ),
 );
+// Another tab's running stage is running, not interrupted, so its state goes in as it is.
+followTabs(useDeepWork, { own: ["activeId"], held: (id) => working.has(id), load: (saved, current) => ({ ...current, ...(saved as Partial<DeepWorkState>) }) });
 
 const PLAN_PROMPT = `You produce stage plans for complex work.
 
@@ -257,6 +263,7 @@ export default function DeepWork({}: AppProps) {
       if (!plan) return false;
       setBusy(`Working ${stage.title}…`);
       setError(null);
+      working.add(stage.id);
       dw.patchStage(plan.id, stage.id, { status: "active" });
       try {
         const prior = plan.stages
@@ -287,6 +294,7 @@ export default function DeepWork({}: AppProps) {
         dw.patchStage(plan.id, stage.id, { status: "blocked" });
         return false;
       } finally {
+        working.delete(stage.id);
         setBusy(null);
       }
     },

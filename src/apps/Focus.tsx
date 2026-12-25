@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { bus } from "@/kernel/bus";
 import { useJobs } from "@/kernel/jobs";
 import { focusStats, clampMinutes, sessionProgress, type FocusSession } from "@/lib/focusstats";
@@ -59,6 +60,7 @@ export const useFocus = create<FocusState>()(
     { name: "webaios.focus.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useFocus);
 
 /* ── the session watcher ─────────────────────────────────────────────────────
    Lives at module level, not in the component, so the end-of-session

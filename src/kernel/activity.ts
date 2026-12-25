@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { bus } from "@/kernel/bus";
 import { useVFS } from "@/kernel/vfs";
 import { useUserApps } from "@/kernel/userapps";
@@ -37,6 +38,7 @@ export const useActivity = create<ActivityState>()(
     { name: "webaios.activity.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useActivity);
 
 let installed = false;
 

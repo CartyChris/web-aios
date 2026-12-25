@@ -6,6 +6,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { bus } from "./bus";
 import { nextRing, occurrences, type Alarm, type Event } from "@/lib/calendar";
 
@@ -34,6 +35,7 @@ export const useAlarms = create<Store>()(
     },
   }),
 );
+followTabs(useAlarms);
 
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 

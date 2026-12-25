@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { useSettings } from "@/kernel/settings";
 import { useCustomWidgets } from "@/kernel/widgets";
@@ -91,6 +92,7 @@ const useForYou = create<ForYouState>()(
     { name: "webaios.foryou.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useForYou);
 
 function allowedNow(): SuggestAllowed {
   const s = useSettings.getState();

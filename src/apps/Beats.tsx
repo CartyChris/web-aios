@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
 import { EMPTY, PRESETS, STEPS, TRACKS, barLength, readBeat, stepTime, wav, type Beat } from "@/lib/beats";
@@ -18,6 +19,7 @@ const useBeats = create<{ now: Beat; saved: Beat[]; set: (p: Partial<{ now: Beat
     merge: (raw, now) => { const p = (raw ?? {}) as { now?: unknown; saved?: unknown }; return { ...now, now: readBeat(p.now) ?? now.now, saved: (Array.isArray(p.saved) ? p.saved : []).map(readBeat).filter((b) => b !== null).slice(0, 60) }; },
   }),
 );
+followTabs(useBeats, { own: ["now"] });
 
 const noise = new WeakMap<BaseAudioContext, AudioBuffer>();
 function hiss(ac: BaseAudioContext) {

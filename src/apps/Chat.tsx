@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { useSettings } from "@/kernel/settings";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
@@ -98,6 +99,9 @@ interface ChatState {
   setThreadModel: (threadId: string, provider?: string, model?: string) => void;
 }
 
+/** Conversations this tab is waiting on a reply in: another tab cannot take them away. */
+const streaming = new Set<string | number>();
+
 export const useChat = create<ChatState>()(
   persist(
     (set, get) => ({
@@ -167,6 +171,7 @@ export const useChat = create<ChatState>()(
     { name: "webaios.chat.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useChat, { own: ["activeId"], held: (id) => streaming.has(id) });
 
 const MAX_ATTACH = 5;
 
@@ -243,6 +248,7 @@ export default function Chat({ args }: AppProps) {
   const generate = useCallback(async (threadId: string, turns: Turn[], personaId: string, provider: string | undefined, model: string | undefined) => {
     setError(null);
     setBusy(true);
+    streaming.add(threadId);
     setStreamText("");
     setStreamReasoning("");
     streamRef.current = { text: "", reasoning: "" };
@@ -281,6 +287,7 @@ export default function Chat({ args }: AppProps) {
       setStreamText("");
       setStreamReasoning("");
       setBusy(false);
+      streaming.delete(threadId);
       abortRef.current = null;
     }
   }, [allPersonas, chat]);

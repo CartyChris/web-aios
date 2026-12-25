@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -57,6 +58,7 @@ export const useVault = create<VaultState>()(
     { name: "webaios.vault.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useVault);
 
 const KINDS: Memory["kind"][] = ["note", "fact", "preference", "reflection", "event"];
 

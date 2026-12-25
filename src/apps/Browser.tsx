@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
@@ -120,6 +121,7 @@ export const useBrowserData = create<BrowserData>()(
     { name: "webaios.browser.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useBrowserData);
 
 function engineTemplate(d: Pick<BrowserData, "engineId" | "customEngine">): string {
   if (d.engineId === "custom" && validTemplate(d.customEngine)) return d.customEngine;

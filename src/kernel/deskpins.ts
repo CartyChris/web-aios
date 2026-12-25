@@ -8,6 +8,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { parsePanel, type Panel } from "@/lib/aios-agent";
 
 export const MAX_DESK_PINS = 8;
@@ -61,3 +62,4 @@ export const useDeskPins = create<DeskPinState>()(
     },
   ),
 );
+followTabs(useDeskPins);

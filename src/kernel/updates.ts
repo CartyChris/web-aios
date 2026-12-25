@@ -10,6 +10,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { useSettings } from "./settings";
 import { useCustomWidgets } from "./widgets";
 import { useCustomThemes } from "./customthemes";
@@ -130,3 +131,4 @@ export const useUpdates = create<UpdateState>()(
     { name: "webaios.updates.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useUpdates);

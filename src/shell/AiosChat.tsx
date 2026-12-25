@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
 import { bus } from "@/kernel/bus";
 import { useWM } from "@/kernel/wm";
 import { useVFS, aiMark, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
@@ -58,6 +59,10 @@ interface ChatState {
 }
 
 let msgSeq = 0;
+/** Ids only grow, and no two tabs give the same one: they share this transcript. */
+const nextId = () => (msgSeq = Math.max(msgSeq + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000)));
+/** What this tab's current run (or its last one) said, as opposed to another tab's. */
+const said = new Set<number>();
 // The transcript survives a reload (the last 80 messages); whether the panel is
 // open, busy or tied to a job does not -- a job is a promise in flight, and a
 // reload ends it. Stored messages are re-validated, panels through parsePanel.
@@ -71,7 +76,7 @@ const useAiosChat = create<ChatState>()(
       jobId: null,
       msgs: [],
       set: (p) => set(p),
-      push: (m) => set((s) => ({ msgs: [...s.msgs, { ...m, id: ++msgSeq }].slice(-80) })),
+      push: (m) => { const id = nextId(); said.add(id); set((s) => ({ msgs: [...s.msgs, { ...m, id }].slice(-80) })); },
     }),
     {
       name: "webaios.aioschat.v1",
@@ -80,11 +85,16 @@ const useAiosChat = create<ChatState>()(
       merge: (persisted, current) => {
         const raw = (persisted as { msgs?: unknown } | undefined)?.msgs;
         const msgs: ChatMsg[] = [];
-        for (const m of Array.isArray(raw) ? raw.slice(-80) : []) {
-          if (!m || typeof m !== "object") continue;
-          const r = m as Record<string, unknown>;
+        const rows = (Array.isArray(raw) ? raw : []).filter((m): m is Record<string, unknown> => !!m && typeof m === "object");
+        for (const r of rows.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0)).slice(-80)) {
           if (!ROLES.has(String(r.role)) || typeof r.text !== "string") continue;
-          const msg: ChatMsg = { id: ++msgSeq, role: r.role as ChatMsg["role"], text: r.text };
+          const last = msgs.at(-1)?.id ?? 0;
+          const id = Number.isSafeInteger(r.id) && (r.id as number) > last ? (r.id as number) : last + 1;
+          msgSeq = Math.max(msgSeq, id);
+          // A message already here is fuller than its saved copy (long text and big downloads are cut).
+          const have = current.msgs.find((x) => x.id === id);
+          if (have) { msgs.push(have); continue; }
+          const msg: ChatMsg = { id, role: r.role as ChatMsg["role"], text: r.text };
           const panel = r.panel === undefined ? null : parsePanel(r.panel);
           if (panel?.ok) msg.panel = panel.panel;
           const link = r.link as { href?: unknown; label?: unknown } | undefined;
@@ -98,14 +108,15 @@ const useAiosChat = create<ChatState>()(
     },
   ),
 );
+followTabs(useAiosChat, { held: (id) => useAiosChat.getState().busy && said.has(Number(id)) });
 
 /** For the Harness Router, which runs this agent as one of several harnesses
  *  and needs to read what it said: the id of the newest message now, and
  *  every message after a given id. Ids only grow, so the 80-message cap
  *  cannot make a caller read the wrong rows. */
-export const aiosChatLastId = (): number => useAiosChat.getState().msgs.at(-1)?.id ?? 0;
+export const aiosChatLastId = (): number => msgSeq;
 export const aiosChatSince = (id: number): Array<{ role: string; text: string }> =>
-  useAiosChat.getState().msgs.filter((m) => m.id > id).map((m) => ({ role: m.role, text: m.text }));
+  useAiosChat.getState().msgs.filter((m) => m.id > id && said.has(m.id)).map((m) => ({ role: m.role, text: m.text }));
 export const aiosChatBusy = (): boolean => useAiosChat.getState().busy;
 
 type Decision = "approve" | "deny" | "timeout" | "stop";
@@ -319,6 +330,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
   if (chat.busy || !text) return;
   const jobs = useJobs.getState();
   const jobId = jobs.start({ title: `AIOS Chat: ${text.slice(0, 48)}`, kind: "agent", progress: 0, detail: resume ? `Resuming at step ${resume.step}` : "Thinking", actions: [openAction] });
+  said.clear();
   chat.set({ busy: true, open: true, jobId });
   if (!resume) chat.push({ role: "user", text: context ? `${text}\n(with the contents of ${context.label})` : text });
   const ctrl = new AbortController();

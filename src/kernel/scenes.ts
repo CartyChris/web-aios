@@ -6,6 +6,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followTabs } from "./follow-tabs";
 import { useWM, workArea } from "./wm";
 import { getApp } from "./registry";
 import { bus } from "./bus";
@@ -102,6 +103,7 @@ export const useScenes = create<SceneState>()(
     { name: "webaios.scenes.v1", storage: createJSONStorage(() => localStorage) },
   ),
 );
+followTabs(useScenes);
 
 /* ── Handoff: this desktop, on another device ────────────────────────────── */
 
