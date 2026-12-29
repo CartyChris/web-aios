@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { checkBaseUrl, deploymentKeyAllowed, pinnedFetch } from "@/lib/server-guard";
 import { getProvider, PROVIDERS } from "@/lib/providers";
 import { parseAnthropicModels, parseGoogleModels } from "@/lib/model-lists";
+import { limited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,8 @@ export const runtime = "nodejs";
  *  OpenRouter publishes all of that and needs no key to ask, which is why the
  *  picker can show its whole catalogue before you have signed up for anything. */
 export async function GET(req: NextRequest) {
+  const slow = limited(req.headers, "read");
+  if (slow) return slow;
   const id = req.nextUrl.searchParams.get("provider") ?? "openai";
   const provider = getProvider(id);
   if (!provider) return Response.json({ error: "Unknown provider" }, { status: 400 });

@@ -6,6 +6,7 @@ import {
   MAX_REWRITE_BYTES, SANDBOX_CSP, applySetCookies, charsetOf, cookieHeaderFor, corsHeaders, decodeTarget,
   encodeTarget, filterResponseHeaders, headInjection, parseJar, rewriteCss, rewriteHtml, serializeJar, validSid,
 } from "@/lib/webproxy";
+import { LIMIT_MESSAGE, mustWait } from "@/lib/rate-limit";
 
 // Node runtime: the SSRF guard needs real DNS. Bodies other than HTML/CSS are
 // streamed straight through, so Vercel's ~4.5 MB cap on buffered function
@@ -67,6 +68,7 @@ function decodeText(bytes: Uint8Array, contentType: string): string {
 }
 
 async function handle(req: NextRequest): Promise<Response> {
+  if (mustWait(req.headers, "web")) return fail(req, 429, LIMIT_MESSAGE);
   const parsed = parse(req);
   if (!parsed) return fail(req, 400, "That is not a valid proxied address.");
   const { sid, target } = parsed;

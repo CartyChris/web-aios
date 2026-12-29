@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { CLOUD_PROVIDERS } from "@/lib/cloudbrowser";
 import { assertPublic } from "@/lib/public-url";
 import { refusePost } from "@/lib/relay-guard";
+import { limited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,8 @@ const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 export async function POST(req: NextRequest) {
+  const slow = limited(req.headers, "ai");
+  if (slow) return slow;
   const refused = refusePost(req.headers);
   if (refused) return Response.json({ error: refused.error }, { status: refused.status });
   let body: { action?: string; provider?: string; sessionId?: string; url?: string; key?: string };

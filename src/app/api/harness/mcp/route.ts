@@ -7,6 +7,7 @@ import { SERVICES } from "@/lib/services";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isPrivateAddress } from "@/lib/ssrf";
+import { limited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -159,6 +160,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const slow = limited(req.headers, "read");
+  if (slow) return slow;
   let payload: unknown;
   try {
     payload = await req.json();

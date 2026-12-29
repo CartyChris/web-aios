@@ -431,7 +431,9 @@ fixes; the phone chat staying mounted; and fixes for review findings in the publ
 Behaviour change: POSTs to /api/mcp and the key-spending routes need a same-origin request, so plain
 curl clients of those routes get 403. /api/harness/mcp is unchanged.
 
-Open: rate limiting (Vercel Firewall rules need the owner's approval); anyone can still spend
+Rate limiting is in the app since 2026-12-28 (src/lib/rate-limit.ts), counted per server instance.
+An exact Vercel Firewall rule is still open: the Vercel connector gets 404 on the firewall config.
+Open: within those limits anyone can still spend
 deployment keys with curl, by design; a real iPhone and real GGUF models are untested.
 
 ## Update 2026-12-25: Safari's engine, and two open tabs

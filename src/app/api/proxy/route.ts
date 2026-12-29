@@ -5,6 +5,7 @@ import { readCapped } from "@/lib/read-capped";
 import { htmlToProse, pageTitle } from "@/lib/html-scan";
 import { frameVerdict } from "@/lib/webproxy";
 import { INERT_CSP, relayedType } from "@/lib/relay-guard";
+import { limited } from "@/lib/rate-limit";
 
 // Node runtime, not edge: the SSRF guard below needs real DNS resolution, and
 // the edge runtime has no resolver.
@@ -30,6 +31,8 @@ const INERT_HEADERS = { "content-security-policy": INERT_CSP, "x-content-type-op
 // rewriting proxy at /api/web so the two routes cannot drift apart.
 
 export async function GET(req: NextRequest) {
+  const slow = limited(req.headers, "read");
+  if (slow) return slow;
   const target = req.nextUrl.searchParams.get("url");
   const mode = req.nextUrl.searchParams.get("mode") ?? "text";
   if (!target) return Response.json({ error: "url parameter is required." }, { status: 400 });

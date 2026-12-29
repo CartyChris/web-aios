@@ -4,6 +4,7 @@ import {
   channelHeadFromData, cleanQuery, cuesFromTranscript, decideEmbed, playabilityOf, playlistTitleFromData, validChannelPath,
   validListId, validVideoId, videosFromData, videosFromHtml, type YtResult, type YtVideo,
 } from "@/lib/youtube";
+import { limited } from "@/lib/rate-limit";
 
 // Node runtime, like /api/read: it talks to YouTube from the server so the browser needs no CORS.
 export const runtime = "nodejs";
@@ -88,6 +89,8 @@ async function watch(id: string): Promise<YtResult> {
 }
 
 export async function GET(req: NextRequest) {
+  const slow = limited(req.headers, "read");
+  if (slow) return slow;
   const p = req.nextUrl.searchParams;
   const kind = p.get("kind") ?? "";
   try {

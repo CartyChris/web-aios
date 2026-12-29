@@ -9,6 +9,7 @@ import {
 } from "@/lib/webread";
 import { youtubeListPlan, youtubeUnplayable } from "@/lib/youtube-read";
 import { mediaEmbedFor } from "@/lib/media-embed";
+import { limited } from "@/lib/rate-limit";
 
 // Node runtime: the SSRF gate resolves DNS, and the edge has no resolver.
 export const runtime = "nodejs";
@@ -85,6 +86,8 @@ async function viaAdapter(target: string, maxChars: number) {
 }
 
 export async function GET(req: NextRequest) {
+  const slow = limited(req.headers, "read");
+  if (slow) return slow;
   const p = req.nextUrl.searchParams;
   const kind = p.get("kind") ?? "page";
   const maxChars = Math.min(60_000, Math.max(500, Number(p.get("max")) || 12_000));

@@ -135,6 +135,7 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 
 - DO send relayed third-party bytes with an inert type, a sandbox CSP and nosniff (src/lib/relay-guard.ts). Serving them as HTML on our origin lets one link read every saved key.
 - DO start every POST route that relays or spends a key with refusePost, and have app callers send application/json.
+- DO start every API handler with limited() (src/lib/rate-limit.ts); tests/rate-limit.test.mjs fails if a route file lacks it. Limits per address per minute: 600 web page files, 240 reads, 120 AI and cloud browser calls. Counts are per server instance, so approximate.
 - DO fetch a caller-chosen URL with assertPublic and then pinnedFetch, never global fetch: a second DNS lookup is a rebinding hole.
 - DO cap relayed bodies while streaming (readCapped); DON'T run lazy open-to-close regexes over a stranger's HTML (use src/lib/html-scan.ts).
 

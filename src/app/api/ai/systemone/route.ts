@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { refusePost } from "@/lib/relay-guard";
+import { limited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,8 @@ const UPSTREAM = "https://api.typesafe.ai/v1/systemone";
 const TIMEOUT_MS = 15_000;
 
 export async function POST(req: NextRequest) {
+  const slow = limited(req.headers, "ai");
+  if (slow) return slow;
   const refused = refusePost(req.headers);
   if (refused) return json({ error: refused.error }, refused.status);
   const key = req.headers.get("x-api-key")?.trim() || process.env.TYPESAFE_API_KEY?.trim() || "";

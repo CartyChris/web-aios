@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getProvider } from "@/lib/providers";
 import { getMediaModel, type MediaJob, type MediaModel } from "@/lib/media";
 import { refusePost } from "@/lib/relay-guard";
+import { limited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -38,6 +39,8 @@ const deadline = (ms: number) => AbortSignal.timeout(ms);
 const VEO_OPERATION = /^(models\/[\w.-]+\/)?operations\/[\w-]+$/;
 
 export async function POST(req: NextRequest) {
+  const slow = limited(req.headers, "ai");
+  if (slow) return slow;
   const refused = refusePost(req.headers);
   if (refused) return json({ error: refused.error }, refused.status);
   let body: Body;

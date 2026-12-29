@@ -3,6 +3,7 @@ import { assertPublic } from "@/lib/public-url";
 import { pinnedFetch } from "@/lib/server-guard";
 import { readCapped } from "@/lib/read-capped";
 import { INERT_CSP, refusePost, relayedType } from "@/lib/relay-guard";
+import { limited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -29,6 +30,8 @@ const ALLOWED_HEADERS = new Set([
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
+  const slow = limited(req.headers, "read");
+  if (slow) return slow;
   const refused = refusePost(req.headers);
   if (refused) return json({ error: refused.error }, refused.status);
   let body: { url?: string; headers?: Record<string, string>; body?: string };

@@ -3,6 +3,7 @@ import { checkBaseUrl, deploymentKeyAllowed, pinnedFetch } from "@/lib/server-gu
 import { getProvider } from "@/lib/providers";
 import { streamChat, type ChatMessage, type ToolSpec } from "@/lib/ai-transport";
 import { refusePost } from "@/lib/relay-guard";
+import { limited } from "@/lib/rate-limit";
 
 // Node runtime: Next 16 deprecates the edge runtime, and streaming works
 // identically here.
@@ -17,6 +18,8 @@ export const maxDuration = 300;
  *  browser calls those directly, because this function has no route to the
  *  user's machine. */
 export async function POST(req: NextRequest) {
+  const slow = limited(req.headers, "ai");
+  if (slow) return slow;
   let body: {
     provider?: string;
     model?: string;
