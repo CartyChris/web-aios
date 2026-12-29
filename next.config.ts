@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { NextConfig } from "next";
 
+const root = path.resolve(import.meta.dirname);
+
 /** One name for the big engines the service worker keeps across deploys: another package version
  *  or another Alpine image is another name, and the old files go (public/sw.js). */
 function engines(): string {
-  const { dependencies: d } = JSON.parse(readFileSync(path.join(import.meta.dirname, "package.json"), "utf8")) as { dependencies: Record<string, string> };
+  const { dependencies: d } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { dependencies: Record<string, string> };
   const h = createHash("sha256").update([d["@wllama/wllama"], d["@wllama/wllama-compat"], d.unkernel].join());
-  return h.update(readFileSync(path.join(import.meta.dirname, "public/linux/alpine.erofs"))).digest("hex").slice(0, 12);
+  return h.update(readFileSync(path.join(root, "public/linux/alpine.erofs"))).digest("hex").slice(0, 12);
 }
 
 const nextConfig: NextConfig = {
@@ -17,7 +19,7 @@ const nextConfig: NextConfig = {
   // bundle lean and let every app chunk load on demand.
   // Pin the workspace root: without this, Turbopack walks up to the home
   // directory looking for a lockfile and infers the wrong project.
-  turbopack: { root: path.resolve(import.meta.dirname) },
+  turbopack: { root },
   experimental: { optimizePackageImports: ["lucide-react"] },
   // No page here uses next/image, so the image optimizer is a public endpoint that fetches and
   // decodes files for nobody. Its advisories (request forgery, code execution through SVG) are why

@@ -196,7 +196,9 @@ function shellBody(files: ProjectFile[]): { body: string; entryHint: string | nu
   return { body, entryHint };
 }
 
-const esc = (s: string) => s.replace(/<\/script>/gi, "<\\/script>");
+/** A value as JSON inside a <script>: "</script>" would end the script early, and "<!--" with
+ *  "<script" would stop it from ending, so every other "<" is written as a code too. */
+const inScript = (v: unknown) => JSON.stringify(v).replace(/<\/script>/gi, "<\\/script>").replace(/<(?!\\\/script>)/gi, "\\u003c");
 
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined) ?? null;
 
@@ -296,7 +298,7 @@ export function buildPreview(files: ProjectFile[], targetId: string): PreviewRes
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<script type="importmap">${JSON.stringify({ imports: map })}</script>
+<script type="importmap">${inScript({ imports: map })}</script>
 <style>
   html,body{margin:0;min-height:100%}
   #__err{position:fixed;inset:auto 0 0 0;max-height:52vh;overflow:auto;background:#1b0d12;color:#ffb4b4;
@@ -310,7 +312,7 @@ export function buildPreview(files: ProjectFile[], targetId: string): PreviewRes
 ${body}
 <pre id="__err"></pre>
 <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.28.4/babel.min.js"></script>
-<script>window.__FILES = ${esc(JSON.stringify(fileMap))}; window.__ENTRY = ${JSON.stringify(entry)}; window.__LINKS = ${esc(JSON.stringify(links))};</script>
+<script>window.__FILES = ${inScript(fileMap)}; window.__ENTRY = ${inScript(entry)}; window.__LINKS = ${inScript(links)};</script>
 <script>
 ${LOADER}
 </script>

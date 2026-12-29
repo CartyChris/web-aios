@@ -18,6 +18,11 @@ test("takes the first forwarded address, and an IPv6 network as one caller", () 
   assert.equal(callerOf(from("1.2.3.4, 5.6.7.8")), "1.2.3.4");
   assert.equal(callerOf(from("2001:db8:1:2:3:4:5:6")), callerOf(from("2001:db8:1:2:9:9:9:9")));
   assert.notEqual(callerOf(from("2001:db8:1:2:3:4:5:6")), callerOf(from("2001:db8:1:3:3:4:5:6")));
+  assert.equal(callerOf(from("2001:db8::a:1:2:3")), callerOf(from("2001:db8::b:1:2:3")), "a shortened address is still in its /64");
+  assert.equal(callerOf(from("2001:db8::1")), callerOf(from("2001:db8:0:0:9::")));
+  assert.notEqual(callerOf(from("2001:db8:0:1::1")), callerOf(from("2001:db8::1")));
+  assert.equal(callerOf(from("::1")), "0:0:0:0");
+  assert.equal(callerOf(from("::ffff:1.2.3.4")), "::ffff:1.2.3.4");
   assert.equal(callerOf(new Headers()), "unknown");
 });
 

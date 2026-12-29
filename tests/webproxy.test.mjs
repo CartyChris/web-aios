@@ -240,3 +240,10 @@ test("cookie jar: a Domain that is a shared suffix is ignored, an ordinary paren
   const jar = applySetCookies({}, "a.example.com", ["p=1; Domain=example.com"], 0);
   assert.equal(cookieHeaderFor(jar, "b.example.com", 1), "p=1");
 });
+
+test("a Secure cookie goes to the https address of its site and not to the http one", () => {
+  const jar = parseJar(serializeJar(applySetCookies({}, "bank.test", ["session=abc; Secure; HttpOnly", "lang=en", "theme=dark; secure"], 0)));
+  assert.equal(cookieHeaderFor(jar, "bank.test", 1, false, "https:"), "session=abc; lang=en; theme=dark");
+  assert.equal(cookieHeaderFor(jar, "bank.test", 1, false, "http:"), "lang=en");
+  assert.equal(cookieHeaderFor(jar, "bank.test", 1, true, "http:"), "lang=en");
+});
