@@ -199,6 +199,13 @@ export function planWaves(agents: AgentSpec[]): PlanResult {
   return { ok: true, waves, warnings };
 }
 
+/** The agents that were picked, no longer waiting for the ones that were not.
+ *  An agent left waiting for a dropped one would stop the whole plan. */
+export function keepAgents<T extends { id: string; dependsOn: string[] }>(agents: T[], ids: string[]): T[] {
+  const kept = new Set(ids);
+  return agents.filter((a) => kept.has(a.id)).map((a) => ({ ...a, dependsOn: a.dependsOn.filter((d) => kept.has(d)) }));
+}
+
 /** Longest dependency chain — what the run costs in serial round trips even
  *  with unlimited concurrency. */
 export function criticalPath(waves: string[][]): number {

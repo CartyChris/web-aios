@@ -1,0 +1,128 @@
+/** The files that bind the pure harness to the OS: what a run spends, who judges it, how it shows
+ *  up in Observatory, and what the trigger layer does when it is disarmed or tested by hand. */
+import { test as nodeTest } from "node:test";
+import assert from "node:assert/strict";
+import { canLoad, loadBound } from "./load-bound.mjs";
+import { costPerTask } from "../.test-build/span-query.js";
+import { newTrigger } from "../.test-build/harness/triggers.js";
+
+const test = (name, fn) => nodeTest(name, { skip: canLoad ? false : "TypeScript is not installed" }, fn);
+const crit = (over) => ({ id: "c", label: "c", expectation: "The answer names the figure that was asked for.", by: "fixed", weight: 1, required: true, check: { kind: "contains", value: "42" }, ...over });
+const dod = (over) => ({ id: "d", label: "d", owner: "me", passThreshold: 1, criteria: [crit(over)] });
+const judged = { by: "model", check: { kind: "judge", question: "Is it right?" } };
+let n = 0;
+
+function runtime(ai, ask) {
+  const settings = { ai: { provider: "openai", model: "m", keys: {}, budgetUsd: 0, spentUsd: 0, ...ai } };
+  const spans = [], recorded = [];
+  const vfs = { read: () => null, write() {}, list: () => [] };
+  const { startRun } = loadBound("lib/harness-runtime.ts", {
+    "kernel/settings": { useSettings: { getState: () => settings } },
+    "kernel/vfs": { useVFS: { getState: () => vfs }, vfsSaved: () => true },
+    "kernel/bus": { bus: { emit: (name, s) => { if (name === "span") spans.push(s); } } },
+    "kernel/harness": { useHarness: { getState: () => ({ dods: [{ id: "d" }], record: (...a) => recorded.push(a) }) } },
+    "lib/aios-api": { registerAiosModule() {} },
+    "lib/format": { uid: (p) => `${p}_${++n}` },
+    "lib/useAI": { withTraceParent: (_c, f) => f(), ask: async (o) => { const r = await ask(o, spans); settings.ai.spentUsd += r.costUsd; return r; } },
+  });
+  return { startRun, spans, recorded };
+}
+const finish = async () => ({ text: "x\nAction 1: finish[42]", costUsd: 0.01, ms: 1 });
+
+test("what was spent before a run, or beside it, does not count against the run's own cap", async () => {
+  const { startRun } = runtime({ spentUsd: 0.6 }, finish);
+  assert.equal((await startRun({ objective: "before", dod: dod(), webServices: [] })).status, "finished");
+});
+
+test("a run that spends its own cap still stops", async () => {
+  let calls = 0;
+  const { startRun } = runtime({}, async () => ({ text: `x\nAction ${++calls}: think[step ${calls}]`, costUsd: 0.3, ms: 1 }));
+  const r = await startRun({ objective: "own cap", dod: dod(), webServices: [] });
+  assert.deepEqual([r.status, calls], ["budget_stopped", 2]);
+});
+
+test("the judge is asked for on a provider that has its model, and is not the worker", async () => {
+  for (const [provider, model] of [["anthropic", "claude-x"], ["openrouter", "openai/gpt-5.2"], ["openai", "gpt-5.2"]]) {
+    const seen = [];
+    const { startRun } = runtime({ provider, model }, async (o) => {
+      seen.push([o.provider, o.model]);
+      return { text: seen.length === 1 ? "x\nAction 1: finish[42]" : "YES fine", costUsd: 0, ms: 1 };
+    });
+    const r = await startRun({ objective: `judge on ${provider}`, dod: dod(judged), webServices: [] });
+    assert.equal(r.verdict.pass, true);
+    assert.deepEqual(seen[0], [provider, model]);
+    assert.equal(seen[1][0], provider);
+    assert.notEqual(seen[1][1], model);
+    if (provider !== "openrouter") assert.ok(!seen[1][1].includes("/"), `${provider} was asked for ${seen[1][1]}`);
+  }
+});
+
+test("Observatory shows one run as one task, at what it cost", async () => {
+  const { startRun, spans } = runtime({}, async (o, out) => {
+    out.push({ id: "m1", parentId: o.trace.parentId, name: "m", kind: "model", startedAt: 1, endedAt: 2, costUsd: 0.1, text: "x", runId: o.trace.runId });
+    return { text: "x\nAction 1: finish[42]", costUsd: 0.1, ms: 1 };
+  });
+  await startRun({ objective: "one task", dod: dod(), webServices: [] });
+  const t = costPerTask([...new Map(spans.map((s) => [s.id, s])).values()]);
+  assert.deepEqual([t.tasks.length, +t.spentUsd.toFixed(2)], [1, 0.1]);
+});
+
+test("a run is kept for signing only when it was held to a saved definition of done", async () => {
+  const { startRun, recorded } = runtime({}, finish);
+  await startRun({ objective: "saved", dod: dod(), webServices: [] });
+  await startRun({ objective: "a golden task", dod: { ...dod(), id: "dod-g-1" }, webServices: [] });
+  assert.deepEqual(recorded.map((a) => a[2]?.id), ["d", undefined]);
+});
+
+/* ── triggers ────────────────────────────────────────────────────────────── */
+
+function boot(armed, triggers) {
+  const attempts = [], runs = [], polls = [];
+  const store = { armed, triggers, attempts, recordAttempt: (a) => attempts.unshift(a), markFired() {} };
+  let onEvent = () => {};
+  const m = loadBound("lib/harness-triggers.ts", {
+    "kernel/bus": { bus: { on: (name, fn) => { if (name === "*") onEvent = fn; return () => {}; } } },
+    "kernel/vfs": {}, "kernel/settings": {},
+    "kernel/harness": { useHarness: { getState: () => ({ dods: [{ id: "exploratory" }] }) } },
+    "kernel/triggers": { useTriggers: { getState: () => store }, attemptFrom: (id, triggerId, at, d) => ({ id, triggerId, at, fired: d.fire, reason: d.fire ? "fired" : d.reason, detail: d.detail }) },
+    "kernel/jobs": { useJobs: { getState: () => ({ start: () => "j", finish() {} }) } },
+    "lib/aios-api": { registerAiosModule() {} },
+    "lib/format": { uid: (p) => p },
+    "lib/harness-runtime": { startRun: async (o) => { runs.push(o.trigger.triggerId); return { status: "finished", verdict: { pass: true }, totals: { steps: 1, costUsd: 0 } }; } },
+  });
+  return { m, attempts, runs, polls, event: (event) => onEvent({ event }) };
+}
+const spec = (id, o) => newTrigger({ id, createdAt: 0, enabled: true, objectiveTemplate: "do it", ...o });
+
+test("disarmed, a match is written down and nothing runs", async () => {
+  const { m, attempts, runs } = boot(false, [spec("a", { kind: "file", match: "/notes" })]);
+  await m.fireNow("a", { path: "/notes" });
+  assert.deepEqual([attempts.map((a) => [a.reason, a.fired]), runs], [[["disarmed", false]], []]);
+});
+
+test("disarmed, events that match nothing are not written down", async () => {
+  const b = boot(false, [spec("a", { kind: "event", match: "artifact:created" })]);
+  const stop = b.m.startTriggerRuntime();
+  b.event("window:focus"); b.event("artifact:created");
+  await new Promise((ok) => setTimeout(ok, 5));
+  stop();
+  assert.deepEqual(b.attempts.map((a) => a.reason), ["disarmed"]);
+});
+
+test("Test runs a schedule that is not due, and only the trigger it was pressed on", async () => {
+  const due = boot(true, [spec("a", { kind: "schedule", match: "every:2h", lastFiredAt: Date.now() - 1000 })]);
+  await due.m.fireNow("a");
+  assert.deepEqual(due.runs, ["a"]);
+  const two = boot(true, [spec("other", { kind: "file", match: "/" }), spec("a", { kind: "file", match: "/notes" })]);
+  await two.m.fireNow("a", { path: "/notes" });
+  assert.deepEqual(two.runs, ["a"]);
+});
+
+test("Test on a trigger that is switched off or malformed says so", async () => {
+  const off = boot(true, [spec("a", { kind: "file", match: "/notes", enabled: false })]);
+  await off.m.fireNow("a", { path: "/notes" });
+  assert.deepEqual([off.attempts.map((a) => a.reason), off.runs], [["disabled"], []]);
+  const bad = boot(true, [spec("a", { kind: "schedule", match: "whenever" })]);
+  await bad.m.fireNow("a");
+  assert.deepEqual([bad.attempts.map((a) => a.reason), bad.runs], [["invalid"], []]);
+});

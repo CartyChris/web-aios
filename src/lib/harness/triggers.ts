@@ -314,6 +314,8 @@ export interface FireInput {
   now: number;
   dedupeMs: number;
   ledger: DedupeLedger;
+  /** Someone pressed Test: a schedule fires although its time has not come. */
+  ignoreDue?: boolean;
 }
 
 /**
@@ -341,7 +343,7 @@ export function decideFire(input: FireInput): FireDecision {
   if (kind === "file" && !pathMatches(spec.match, signal)) {
     return { fire: false, reason: "no_match", detail: `"${signal}" is not under "${spec.match}".` };
   }
-  if (kind === "schedule" && !isDue(spec, now)) {
+  if (kind === "schedule" && !input.ignoreDue && !isDue(spec, now)) {
     return { fire: false, reason: "no_match", detail: "Not due yet." };
   }
 
@@ -352,6 +354,18 @@ export function decideFire(input: FireInput): FireDecision {
 
   const event: TriggerEvent = { triggerId: spec.id, kind, at: now, payload, dedupeKey };
   return { fire: true, event, objective: renderObjective(spec.objectiveTemplate, event) };
+}
+
+/** Add a decision to the record, newest first.
+ *
+ *  A refusal that only repeats the trigger's last one is counted on the same
+ *  line. A schedule is looked at every 20 seconds, and at a line each "Not due
+ *  yet." pushed everything else out of the record within two hours. */
+export function foldAttempt<A extends { triggerId: string; fired: boolean; reason: string; detail: string; times?: number }>(list: A[], a: A, cap: number): A[] {
+  const i = list.findIndex((x) => x.triggerId === a.triggerId);
+  const last = list[i];
+  const again = last && !a.fired && !last.fired && last.reason === a.reason && last.detail === a.detail;
+  return [again ? { ...a, times: (last.times ?? 1) + 1 } : a, ...(again ? list.filter((_, k) => k !== i) : list)].slice(0, cap);
 }
 
 /** A trigger the UI can show as new. Kept here so the defaults live beside the

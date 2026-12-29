@@ -57,21 +57,22 @@ export function buildAgentContext(c: ContextInput): BuiltContext {
     };
   }
   const max = c.maxInherited ?? FORK_MAX_CHARS;
+  // What a person wrote and what this agent asked for stay whole. Only the
+  // work nobody declared is cut to fit.
   const parts: string[] = [];
   if (c.supervisor.trim()) parts.push(`Supervisor context:\n${c.supervisor.trim()}`);
   if (c.declaredBlock) parts.push(c.declaredBlock);
   const others = c.allPrior.filter((p) => !c.declaredIds.includes(p.agentId));
   if (others.length) {
+    const head = "Other work in this run so far (inherited from the supervisor):\n\n";
+    const work = others.map((p) => `### ${p.agentName} (${p.role})\n${p.text}`).join("\n\n");
+    // Keep the newest material: the tail is what the supervisor knows latest.
+    const cut = Math.min(work.length, Math.max(0, parts.join("").length + head.length + work.length - max));
     parts.push(
-      "Other work in this run so far (inherited from the supervisor):\n\n" +
-        others.map((p) => `### ${p.agentName} (${p.role})\n${p.text}`).join("\n\n"),
+      head + (cut ? `[... ${cut} earlier characters of inherited context dropped]\n${work.slice(cut)}` : work),
     );
   }
-  let inherited = parts.join("\n\n---\n\n");
-  if (inherited.length > max) {
-    // Keep the newest material: the tail is what the supervisor knows latest.
-    inherited = `[... ${inherited.length - max} earlier characters of inherited context dropped]\n${inherited.slice(inherited.length - max)}`;
-  }
+  const inherited = parts.join("\n\n---\n\n");
   return {
     user: inherited ? `${c.question}\n\n${inherited}` : c.question,
     systemNote: "You are forked from the supervisor and inherit its context, which is in the message. Build on it; do not repeat it.",

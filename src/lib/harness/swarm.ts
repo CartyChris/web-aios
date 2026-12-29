@@ -85,7 +85,10 @@ export function swarmDod(opts: { owner: string; minAgents?: number; requireSynth
       weight: 1,
       required: false,
     },
-    {
+  ];
+
+  if (opts.requireSynthesis !== false) {
+    criteria.push({
       id: "disagreement_addressed",
       label: "Disagreement was named, not averaged",
       expectation:
@@ -94,10 +97,7 @@ export function swarmDod(opts: { owner: string; minAgents?: number; requireSynth
       by: "fixed",
       weight: 2,
       required: true,
-    },
-  ];
-
-  if (opts.requireSynthesis !== false) {
+    });
     criteria.push({
       id: "synthesis_substantive",
       label: "The synthesis says something",
@@ -117,6 +117,13 @@ export function swarmDod(opts: { owner: string; minAgents?: number; requireSynth
     // A DoD nobody owns is nobody's job — dodValidate refuses a blank owner.
     owner: opts.owner.trim() || "the operator",
   };
+}
+
+/** The floor for the agents that will really run. A synthesis is asked for only
+ *  when one was wanted and there are two answers to reconcile; anything else
+ *  fails a swarm for a step it was told to skip. */
+export function floorFor(owner: string, agents: number, synthesis: boolean): DefinitionOfDone {
+  return swarmDod({ owner, minAgents: Math.min(SWARM_DOD_MIN_AGENTS, agents), requireSynthesis: synthesis && agents > 1 });
 }
 
 /** A regex alternation matching every integer from `min` upward, for the small
@@ -298,7 +305,10 @@ export function rankAgents(
   priors: BidPriors = BID_PRIORS,
   dod?: DefinitionOfDone | null,
 ): { award: Award; order: string[]; withinBudget: string[] } {
-  const award = runAuction(profiles, req, priors, dod);
+  // A tie goes to the agent listed first. Ids in the app are random, so breaking
+  // it on them would pick a different agent each time the formation is loaded.
+  const place = new Map(profiles.map((p, i) => [p.id, i]));
+  const award = runAuction(profiles, req, priors, dod, (a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0));
   const ranked = [...(award.winner ? [award.winner] : []), ...award.runnersUp];
   const order = ranked.map((b) => b.agentId);
 

@@ -11,15 +11,17 @@ import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { Markdown, CopyButton, ErrorNote, Tabs, Slider, Toggle } from "./_ui";
 import {
-  swarmDod, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents,
+  floorFor, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents, skillsFor,
   type SwarmSnapshot,
 } from "@/lib/harness/swarm";
 import {
-  planWaves, resolveModel, modelSpread, upstreamBlock, routerPrompt, parseRouterPlan,
+  planWaves, keepAgents, resolveModel, modelSpread, upstreamBlock, routerPrompt, parseRouterPlan,
   applyRouterPlan, clampTokens, MAX_TOKENS_CEILING, MIN_TOKENS, DEFAULT_MAX_TOKENS,
   type AgentSpec, type UpstreamOutput,
 } from "@/lib/swarm-plan";
+import { agentKey, historyFrom, historyLine, pastFrom } from "@/lib/harness/swarm-history";
 import { useHarness } from "@/kernel/harness";
+import { useSwarmHistory } from "@/kernel/swarm-history";
 import { buildAgentContext, type ContextMode, type PriorOutput } from "@/lib/swarm-context";
 import type { Award, DodVerdict } from "@/lib/harness/types";
 import { cn } from "@/lib/cn";
@@ -225,6 +227,12 @@ function PlanBar({
   );
 }
 
+/** Who an agent is to the bidding history: its brief, on the model it will run on. */
+function pastKey(a: Agent, ai: { provider: string; model: string }): string {
+  const r = resolveModel(a as unknown as AgentSpec, { ...ai, maxTokens: 0, temperature: 0 });
+  return agentKey(a.role, r.provider, r.model);
+}
+
 /** Turn a formation into a live roster, resolving `after` names into the ids
  *  minted for this load. A name that matches nothing is dropped rather than
  *  carried through as a dangling dependency — `planWaves` would refuse the
@@ -264,7 +272,10 @@ export default function Swarm({}: AppProps) {
   // run able to fail; before this, every swarm "succeeded" because nothing was
   // ever asked to fail.
   const [verdict, setVerdict] = useState<DodVerdict | null>(null);
-  const [award, setAward] = useState<Award | null>(null);
+  // With each agent's name and record as they were when the bids were made: the
+  // run that follows adds to the record, and the list can be edited.
+  const [award, setAward] = useState<{ award: Award; who: Record<string, { name: string; record: string }>; measured: boolean } | null>(null);
+  const past = useSwarmHistory((s) => s.past);
   const [useBidding, setUseBidding] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -289,7 +300,7 @@ export default function Swarm({}: AppProps) {
     // The floor every swarm is held to. Built before anything runs, and
     // refused if it could not fail — a definition of done that passes
     // everything is worse than none, because it manufactures confidence.
-    const dod = swarmDod({ owner: "the operator", minAgents: Math.min(2, active.length) });
+    let dod = floorFor("the operator", active.length, doSynthesis);
     const dodCheck = validateSwarmDod(dod);
     if (!dodCheck.ok) {
       setError(`This swarm has no usable definition of done: ${dodCheck.reasons.join(" ")}`);
@@ -316,22 +327,31 @@ export default function Swarm({}: AppProps) {
     for (const a of active) ledger.set(a.id, { status: "idle", output: "", costUsd: 0, ms: 0 });
 
     // Who runs, decided from measured history rather than from whoever happens
-    // to be on the list. Off by default: with no run history the ranking is
-    // priors only, and a ranking with no evidence behind it should not quietly
-    // start excluding agents the user enabled.
+    // to be on the list. Off by default: until an agent has run, its place is a
+    // guess, and a guess should not quietly start excluding agents the user
+    // enabled.
     const budgetLeft = settings.ai.budgetUsd > 0 ? Math.max(0, settings.ai.budgetUsd - settings.ai.spentUsd) : 0;
     let roster = active;
     if (useBidding) {
-      const profiles = profilesForFormation(formationId, active);
+      const records = new Map(active.map((a) => [a.id, historyFrom(useSwarmHistory.getState().past, pastKey(a, settings.ai))]));
+      const profiles = profilesForFormation(formationId, active, (id) => records.get(id));
       const req = bidRequestFor({
         question, formationId, dodId: dod.id,
         maxCostUsd: budgetLeft,
-        deadlineMs: 120_000,
+        // Nobody set a deadline. A made-up one would bar every agent that has
+        // measured slower than it.
+        deadlineMs: Number.POSITIVE_INFINITY,
       });
       const ranked = rankAgents(profiles, req);
-      setAward(ranked.award);
+      setAward({
+        award: ranked.award,
+        who: Object.fromEntries(active.map((a) => [a.id, { name: a.name, record: historyLine(records.get(a.id)) }])),
+        measured: [...records.values()].some(Boolean),
+      });
       const allowed = new Set(ranked.withinBudget);
-      roster = active.filter((a) => allowed.has(a.id));
+      roster = keepAgents(active, ranked.withinBudget);
+      // Held to what the agents that were picked can deliver, not the whole list.
+      dod = floorFor("the operator", roster.length, doSynthesis);
       for (const a of active) {
         if (!allowed.has(a.id)) {
           setRuns((r) => ({ ...r, [a.id]: { agentId: a.id, status: "skipped", output: "", error: "Not awarded by the bidding pass" } }));
@@ -484,6 +504,14 @@ export default function Swarm({}: AppProps) {
       };
       const judged = judgeSwarm(snapshot, dod, uid("swarm"));
       setVerdict(judged.verdict);
+      // A swarm that was stopped, or ran out of budget, says nothing about how
+      // good its agents are.
+      if (!ctrl.signal.aborted && !stoppedForBudget) {
+        useSwarmHistory.getState().add(pastFrom(snapshot.outcomes, {
+          swarmId: judged.run.runId, swarmPassed: judged.verdict.pass, skills: skillsFor(formationId), at: snapshot.endedAt,
+          agentOf: (id) => { const a = byId.get(id); return a && pastKey(a, settings.ai); },
+        }));
+      }
       // The run joins the same ledger a harness run does, so a swarm that
       // failed its floor is visible next to every other run rather than only
       // in this window until it closes.
@@ -500,7 +528,7 @@ export default function Swarm({}: AppProps) {
       setBusy(false);
       abortRef.current = null;
     }
-  }, [question, busy, active, concurrency, doSynthesis, maxTokensPerAgent, formationId, useBidding, defaultContext, supervisorNotes, settings.ai.provider, settings.ai.model, settings.ai.budgetUsd, settings.ai.spentUsd]);
+  }, [question, busy, active, concurrency, doSynthesis, maxTokensPerAgent, formationId, useBidding, defaultContext, supervisorNotes, settings.ai]);
 
   /**
    * Ask a small model to assign the roster: which model each agent runs on,
@@ -613,7 +641,8 @@ export default function Swarm({}: AppProps) {
               </button>
               <button
                 onClick={() => setUseBidding((v) => !v)}
-                title="Rank agents by measured pass rate and mean cost before running, and drop the ones the budget cannot cover."
+                title="Rank agents by how they did in past swarms and what they cost, and drop the ones the budget cannot cover."
+                aria-pressed={useBidding}
                 className={cn("os-btn !py-1 text-[11px]", useBidding && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
               >
                 Bidding {useBidding ? "on" : "off"}
@@ -635,6 +664,11 @@ export default function Swarm({}: AppProps) {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+            {useBidding && (
+              <p className="mb-2 text-[11px] leading-snug text-[var(--muted)]" data-swarm-history>
+                Past swarms: {active.map((a) => `${a.name} ${historyLine(historyFrom(past, pastKey(a, settings.ai)))}`).join("; ")}.
+              </p>
+            )}
             {routeNote && (
               <p className="mb-2 text-[11px] leading-snug text-[var(--muted)]">{routeNote}</p>
             )}
@@ -679,15 +713,19 @@ export default function Swarm({}: AppProps) {
             {award && (
               <details className="os-card mb-3">
                 <summary className="cursor-pointer text-[12px] font-medium">
-                  Bidding pass — {award.winner ? `${award.winner.agentId} led` : "no winner"}, {award.abstained.length} abstained
+                  Bidding: {award.award.winner ? `${award.who[award.award.winner.agentId]?.name} first` : "nobody could bid"}, {award.award.abstained.length} abstained
                 </summary>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">{award.reason}</p>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)]">
+                  {award.measured
+                    ? "Ranked by pass rate for the money, from past swarms on this device. An agent with no history yet gets an average guess."
+                    : "None of these agents has history yet, so they were taken in the order they are listed. Each swarm that finishes adds to it."}
+                </p>
                 <ul className="mt-1.5 space-y-0.5">
-                  {[...(award.winner ? [award.winner] : []), ...award.runnersUp, ...award.abstained].map((b) => (
+                  {[...(award.award.winner ? [award.award.winner] : []), ...award.award.runnersUp, ...award.award.abstained].map((b) => (
                     <li key={b.agentId} className="text-[10.5px] text-[var(--muted)]">
-                      <span className="font-medium text-[var(--fg)]">{b.agentId}</span>
-                      {" — "}
-                      {b.abstainReason ? `abstained: ${b.abstainReason}` : b.rationale}
+                      <span className="font-medium text-[var(--fg)]">{award.who[b.agentId]?.name}</span>
+                      {`: ${award.who[b.agentId]?.record}`}
+                      {b.abstainReason && ` (abstained: ${b.abstainReason})`}
                     </li>
                   ))}
                 </ul>

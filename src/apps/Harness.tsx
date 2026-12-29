@@ -12,6 +12,8 @@ import { DEFAULT_LOOP_CONFIG, DOD_EXPLORATORY } from "@/lib/harness/config";
 import { SEED_TASKS } from "@/lib/harness/tasks";
 import type { DefinitionOfDone, RunResult, ToolDef } from "@/lib/harness/types";
 import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
+import { RunReviewPanel } from "./_harness-review";
+import { needsSignOff } from "@/lib/harness/sign-off";
 import { useTriggers } from "@/kernel/triggers";
 import { gateProposal, scoresFrom, sealEval } from "@/lib/harness/frozen-eval";
 import { runGoldenSet, allTasks, invalidTasks, baselineFrom, compare, currentFingerprint, installEvals, DEFAULT_EVAL_CONCURRENCY } from "@/lib/harness-evals";
@@ -86,8 +88,9 @@ export default function Harness({}: AppProps) {
         onSpan: (s) => setLive((prev) => [...prev, `${s.role ?? s.kind} · ${s.name}`].slice(-40)),
       });
       setResult(r);
+      const waiting = r.status === "finished" && (r.verdict?.pendingHuman.length ?? 0) > 0;
       bus.emit("notify", {
-        title: r.verdict?.pass ? "Run passed its definition of done" : `Run ${r.status}`,
+        title: r.verdict?.pass ? "Run passed its definition of done" : waiting ? "Run needs your sign-off" : `Run ${r.status}`,
         body: r.verdict?.reason,
         kind: r.verdict?.pass ? "success" : "warn",
       });
@@ -160,7 +163,7 @@ export default function Harness({}: AppProps) {
               </div>
             )}
 
-            {result && <RunReport result={result} />}
+            {result && <RunReport result={result} saved={store.runs.find((r) => r.runId === result.runId)} />}
           </div>
         )}
 
@@ -189,7 +192,10 @@ export default function Harness({}: AppProps) {
                     <span>{r.steps} steps</span><span>·</span>
                     <span>${r.costUsd.toFixed(4)}</span><span>·</span>
                     <span>{relTime(r.startedAt)}</span>
-                    {r.pendingHuman.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9px]">awaiting a person</span>}
+                    {needsSignOff(r) && <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--os-warn)" }}>Needs your sign-off</span>}
+                    {r.status === "finished" && r.pendingHuman.length > 0 && !r.review && (
+                      <span className="os-chip !px-1.5 !py-0 !text-[9px]" title="Too little was kept about this run to sign it. Run it again to decide on it.">not signed</span>
+                    )}
                     {r.flags.map((f) => <span key={f} className="os-chip !px-1.5 !py-0 !text-[9px]">{f}</span>)}
                     <div className="flex-1" />
                     <button
@@ -199,6 +205,7 @@ export default function Harness({}: AppProps) {
                       {openTrace === r.runId ? "Hide trace" : "Read the trace"}
                     </button>
                   </div>
+                  <RunReviewPanel run={r} showAnswer />
                   {openTrace === r.runId && (
                     <div className="mt-2 max-h-96 overflow-y-auto border-t border-[var(--border)] pt-2">
                       <Markdown text={vfs.read(r.tracePath)?.content ?? "The trace is no longer in Files."} className="!text-[11px]" />
@@ -656,6 +663,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
               <span className="shrink-0 text-[var(--muted)]">{relTime(a.at)}</span>
               <span className="shrink-0 font-medium">{a.reason}</span>
               <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{a.detail}</span>
+              {a.times !== undefined && a.times > 1 && <span className="shrink-0 text-[var(--muted)]">{a.times} times in a row</span>}
             </div>
           ))}
         </div>
@@ -665,8 +673,10 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
 }
 
 /** What a finished run actually produced, with its verdict spelled out. */
-function RunReport({ result }: { result: RunResult }) {
-  const verdict = result.verdict;
+function RunReport({ result, saved }: { result: RunResult; saved?: RunSummary }) {
+  // The saved copy has the signature, if someone has signed since.
+  const verdict = saved?.review?.verdict ?? result.verdict;
+  const waiting = !!saved && needsSignOff(saved);
   const failed = useMemo(
     () => (verdict?.outcomes ?? []).filter((o) => o.met === false),
     [verdict],
@@ -676,7 +686,7 @@ function RunReport({ result }: { result: RunResult }) {
       <div className="mb-1.5 flex items-center gap-1.5">
         <Icon name={verdict?.pass ? "check" : "warning"} size={13} style={{ color: verdict?.pass ? "var(--os-ok)" : "var(--os-warn)" }} />
         <span className="text-[12.5px] font-medium">
-          {verdict?.pass ? "Passed its definition of done" : `Did not pass · ${result.status}`}
+          {verdict?.pass ? "Passed its definition of done" : waiting ? "Finished, not decided yet" : `Did not pass · ${result.status}`}
         </span>
         <div className="flex-1" />
         <span className="os-chip !px-1.5 !py-0 !text-[9px]">{result.totals.steps} steps</span>
@@ -697,9 +707,10 @@ function RunReport({ result }: { result: RunResult }) {
           {failed.map((o) => <div key={o.criterionId} className="text-[11px] text-[var(--muted)]">· {o.observed || o.criterionId}</div>)}
         </div>
       )}
-      {(verdict?.pendingHuman.length ?? 0) > 0 && (
+      {saved && <RunReviewPanel run={saved} />}
+      {(verdict?.pendingHuman.length ?? 0) > 0 && !waiting && (
         <div className="mt-2 text-[11px] text-[var(--muted)]">
-          Waiting on a person for: {verdict!.pendingHuman.join(", ")}. The agent advises; a named person decides.
+          Not decided: {verdict!.pendingHuman.join(", ")}. {result.status === "finished" ? "The agent advises; a named person decides." : "The run stopped before there was a result to sign."}
         </div>
       )}
     </div>

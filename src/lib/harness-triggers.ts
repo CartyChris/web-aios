@@ -46,21 +46,29 @@ function dedupeMs(): number {
   return DEFAULT_LOOP_CONFIG.dedupeMs;
 }
 
-/** Evaluate every trigger of one kind against one signal. */
-async function dispatch(kind: TriggerKind, signal: string, payload: unknown) {
+/** Evaluate every trigger of one kind against one signal, or with `only` the
+ *  one trigger someone pressed Test on. */
+async function dispatch(kind: TriggerKind, signal: string, payload: unknown, only?: string) {
   const store = useTriggers.getState();
-  if (!store.armed) return;
 
   const now = Date.now();
   for (const spec of store.triggers) {
-    if (spec.kind !== kind) continue;
+    if (spec.kind !== kind || (only && spec.id !== only)) continue;
 
-    const decision = decideFire({ spec, kind, signal, payload, now, dedupeMs: dedupeMs(), ledger });
+    const decision = decideFire({
+      spec, kind, signal, payload, now, dedupeMs: dedupeMs(), ignoreDue: !!only,
+      // Nothing runs while disarmed, so nothing may use up the dedupe window:
+      // the same event must still fire if someone arms it a moment later.
+      ledger: store.armed ? ledger : createDedupeLedger(),
+    });
 
     // A kind mismatch is filtered above, and a disabled trigger produces one
     // decline per event — which would bury the ledger in noise that says
-    // nothing. Everything else is worth writing down.
-    if (!decision.fire && (decision.reason === "disabled" || decision.reason === "kind_mismatch")) continue;
+    // nothing. Everything else is worth writing down, and someone who pressed
+    // Test is owed an answer whatever it is.
+    if (!only && !decision.fire && (decision.reason === "disabled" || decision.reason === "kind_mismatch")) continue;
+    // Disarmed, only what would have run is news.
+    if (!only && !store.armed && !decision.fire && decision.reason === "no_match") continue;
 
     const attempt = attemptFrom(uid("att"), spec.id, now, decision);
 
@@ -69,6 +77,10 @@ async function dispatch(kind: TriggerKind, signal: string, payload: unknown) {
       continue;
     }
 
+    if (!store.armed) {
+      store.recordAttempt({ ...attempt, fired: false, reason: "disarmed", detail: "It matched, but triggers are disarmed, so nothing ran." });
+      continue;
+    }
     if (running) {
       store.recordAttempt({ ...attempt, fired: false, reason: "busy", detail: "Another triggered run is still going." });
       continue;
@@ -169,12 +181,12 @@ export function stopTriggerRuntime() {
   }
 }
 
-/** Fire a trigger by hand, ignoring its schedule but not its dedupe window —
+/** Fire one trigger by hand, ignoring its schedule but not its dedupe window —
  *  which is what makes "Test" a real test rather than a different code path. */
 export async function fireNow(triggerId: string, payload: unknown = {}) {
   const spec = useTriggers.getState().triggers.find((t) => t.id === triggerId);
   if (!spec) return;
-  await dispatch(spec.kind, spec.kind === "file" ? String((payload as { path?: string }).path ?? spec.match) : spec.match, payload);
+  await dispatch(spec.kind, spec.kind === "file" ? String((payload as { path?: string }).path ?? spec.match) : spec.match, payload, triggerId);
 }
 
 export function installTriggers() {

@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "./follow-tabs";
 import type { TriggerSpec } from "@/lib/harness/types";
-import type { FireDecision } from "@/lib/harness/triggers";
+import { foldAttempt, type FireDecision } from "@/lib/harness/triggers";
 
 /* ────────────────────────────────────────────────────────────────────────────
    What the OS remembers about triggers.
@@ -27,6 +27,8 @@ export interface TriggerAttempt {
   /** The rendered objective, when it fired. */
   objective?: string;
   runId?: string;
+  /** How often in a row this same refusal was made. */
+  times?: number;
 }
 
 interface TriggerState {
@@ -58,7 +60,7 @@ export const useTriggers = create<TriggerState>()(
         set((s) => ({ triggers: s.triggers.map((x) => (x.id === id ? { ...x, enabled } : x)) })),
       setArmed: (armed) => set({ armed }),
       // Capped at write time, like every growing array in this codebase.
-      recordAttempt: (a) => set((s) => ({ attempts: [a, ...s.attempts].slice(0, 300) })),
+      recordAttempt: (a) => set((s) => ({ attempts: foldAttempt(s.attempts, a, 300) })),
       markFired: (id, at) =>
         set((s) => ({
           triggers: s.triggers.map((x) => (x.id === id ? { ...x, firedCount: x.firedCount + 1, lastFiredAt: at } : x)),

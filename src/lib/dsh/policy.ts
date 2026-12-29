@@ -117,7 +117,9 @@ export function compactionPlugin(opts: {
           // a tool call from its result, so the summary keeps pairs balanced.
           const current = log.last("turn/start");
           const closed = turnBounds(log.events);
-          if (current && closed.length) {
+          // Once a turn: a later step has the same history before it, so
+          // another summary costs a call and changes nothing.
+          if (current && closed.length && log.last("compaction/summary")?.data.uptoSeq !== current.seq) {
             const prior = deriveMessages(log.events.filter((e) => e.seq < current.seq)).messages;
             const text = await opts.summarize(prior.map((m) => `${m.role.toUpperCase()}: ${messageText(m)}`).join("\n\n"));
             log.append("compaction/summary", { uptoSeq: current.seq, text, beforeTokens: before });
