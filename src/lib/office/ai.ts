@@ -75,7 +75,14 @@ export function extractCsv(reply: string): string | null {
 
 /* ── Base ────────────────────────────────────────────────────────────────── */
 
-export const SQL_SYSTEM = "You write SQL SELECT queries for a small in-browser database. Only SELECT. Supported: WHERE with = <> < > <= >= LIKE IN BETWEEN IS NULL AND OR NOT; COUNT SUM AVG MIN MAX; GROUP BY; HAVING; ORDER BY; LIMIT; UPPER LOWER LENGTH ROUND ABS COALESCE SUBSTR YEAR MONTH. Dates are 'YYYY-MM-DD' text. Reply with ONLY the query.";
+export const SQL_SYSTEM = `You write SQL SELECT queries for a small in-browser database. Only SELECT. Supported:
+FROM table alias; JOIN, LEFT JOIN with ON; CROSS JOIN; (SELECT ...) alias in FROM; IN (SELECT ...); UNION [ALL].
+WHERE and HAVING with = <> < > <= >= LIKE, IN, BETWEEN, IS NULL, AND OR NOT; GROUP BY; ORDER BY; LIMIT, OFFSET; DISTINCT; CASE WHEN ... THEN ... ELSE ... END; || joins text.
+COUNT SUM AVG MIN MAX, also with DISTINCT inside.
+UPPER LOWER LENGTH TRIM SUBSTR LEFT RIGHT REPLACE INSTR CONCAT COALESCE NULLIF ROUND FLOOR CEIL ABS MOD.
+YEAR MONTH DAY QUARTER, WEEKDAY (Monday is 1), TODAY(), DATEDIFF(later, earlier) in days, ADD_DAYS(date, n), ADD_MONTHS(date, n), STRFTIME('%Y-%m', date).
+Not supported: WITH, window functions, EXISTS, RIGHT or FULL JOIN, CAST, a query that uses columns of the query around it, or a query as a single value.
+Join tables on equal columns. When a column name is in both tables, write alias.column. Text goes in single quotes and compares without regard to case; GROUP BY and DISTINCT keep different cases apart. Dates are 'YYYY-MM-DD' text. Reply with ONLY the query.`;
 
 export function extractSql(reply: string): string | null {
   const fence = /```(?:sql)?\n([\s\S]*?)\n```/i.exec(reply);

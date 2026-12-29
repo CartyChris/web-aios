@@ -5,11 +5,12 @@ import type { AppProps } from "@/kernel/types";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { runQuery, schemaText, coerce, type Table, type ColType, type QueryResult } from "@/lib/office/basedb";
-import { tableFromGrid, MAX_TABLES } from "@/lib/office/basetable";
+import { tableFromGrid, MAX_ROWS, MAX_TABLES } from "@/lib/office/basetable";
 import { parseBase, type BaseFile, newName, FOLDER } from "@/lib/office/files";
 import { parseCsv, toCsv, gridToCells } from "@/lib/office/sheetio";
 import { SQL_SYSTEM, extractSql } from "@/lib/office/ai";
 import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, downloadBytes } from "./common";
+import { toLocalIso } from "@/lib/quickadd";
 import { cn } from "@/lib/cn";
 
 /* Base: small databases. Typed tables you fill in like a sheet, and SELECT
@@ -42,7 +43,7 @@ export default function Base({ args }: AppProps) {
 
   const startOver = () => { setTab({ kind: "table", i: 0 }); setResult(null); setNote(""); };
   const run = (q = sql) => {
-    try { setResult(runQuery(f.data.tables, q)); setQerr(null); }
+    try { setResult(runQuery(f.data.tables, q, MAX_ROWS, toLocalIso(Date.now()).slice(0, 10))); setQerr(null); }
     catch (e) { setResult(null); setQerr((e as Error).message); }
   };
 
@@ -180,7 +181,7 @@ export default function Base({ args }: AppProps) {
               {qerr && <p className="text-[12px] text-[var(--danger)]" role="alert">{qerr}</p>}
               {result && (
                 <div className="overflow-auto">
-                  <div className="mb-1 text-[11px] text-[var(--muted)]" aria-live="polite">{result.rows.length} row{result.rows.length === 1 ? "" : "s"}</div>
+                  <div className="mb-1 text-[11px] text-[var(--muted)]" aria-live="polite">{result.total ? `First ${result.rows.length.toLocaleString("en-US")} of ${result.total.toLocaleString("en-US")} rows` : `${result.rows.length} row${result.rows.length === 1 ? "" : "s"}`}{result.rows.length > 1000 && ", 1,000 shown here"}</div>
                   <table className="w-full border-collapse text-[12px]" data-base-result>
                     <thead><tr>{result.columns.map((c, j) => <th key={j} className="border border-[var(--border)] px-1.5 py-0.5 text-left font-medium">{c}</th>)}</tr></thead>
                     <tbody>{result.rows.slice(0, 1000).map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className={cn("border border-[var(--border)] px-1.5 py-0.5", typeof v === "number" && "text-right")}>{v === null ? "" : String(v)}</td>)}</tr>)}</tbody>
