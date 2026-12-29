@@ -1129,6 +1129,7 @@ const HELP: Array<{ group: string; rows: Array<[string, string, string]> }> = [
     ["apps", "apps", "list the apps"],
     ["open", "open <app> [prompt]", "open an app"],
     ["close", "close <app>", "close an app"],
+    ["repo", "repo [open owner/name [branch]]", "list the GitHub projects here, or open one in Code Studio"],
     ["windows", "windows", "list open windows"],
     ["profile", "profile [id]", "list or apply a desktop profile"],
     ["theme", "theme [id]", "list or apply a theme"],

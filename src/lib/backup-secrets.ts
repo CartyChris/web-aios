@@ -31,6 +31,7 @@ export const NEVER: Record<string, string> = {
 /** The same for databases. */
 export const NEVER_DATABASES: Record<string, string> = {
   "webaios-rewind": "Rewind snapshots are copies of what the backup already holds, and they contain the keys",
+  "webaios-repos": "projects opened from GitHub can be fetched again, and what was changed in one is downloaded as a patch",
 };
 
 export interface Sweep {
