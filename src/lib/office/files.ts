@@ -20,12 +20,10 @@ import { parseRules, type CondRule } from "./sheetcond";
 import { normaliseTheme, type Deck, type Slide, type Layout } from "./slides";
 import type { Shape, ShapeKind } from "./draw";
 import type { Table, ColType } from "./basedb";
+import { NATIVE_EXT, type OfficeApp } from "./kinds";
 
-export type OfficeApp = "writer" | "sheets" | "impress" | "draw" | "math" | "base";
+export { NATIVE_EXT, appForPath, extOf, type OfficeApp } from "./kinds";
 
-export const NATIVE_EXT: Record<OfficeApp, string> = {
-  writer: "wdoc", sheets: "wsheet", impress: "wslides", draw: "wdraw", math: "wmath", base: "wbase",
-};
 export const FOLDER: Record<OfficeApp, string> = {
   writer: "/documents", sheets: "/documents", impress: "/documents", draw: "/documents", math: "/documents", base: "/documents",
 };
@@ -39,18 +37,6 @@ export const IMPORTS: Record<OfficeApp, string[]> = {
   math: ["tex", "txt"],
   base: ["csv", "tsv", "json"],
 };
-
-export function extOf(path: string): string {
-  const m = /\.([A-Za-z0-9]+)$/.exec(path);
-  return m ? m[1].toLowerCase() : "";
-}
-
-/** The office app that opens a path, or null for anything else. */
-export function appForPath(path: string): OfficeApp | null {
-  const e = extOf(path);
-  for (const [app, ext] of Object.entries(NATIVE_EXT) as Array<[OfficeApp, string]>) if (e === ext) return app;
-  return null;
-}
 
 export function newName(app: OfficeApp, existing: Set<string>, base = "Untitled"): string {
   const ext = NATIVE_EXT[app];

@@ -87,7 +87,8 @@ test("runs and what is kept for signing are both capped, newest kept", async () 
 });
 
 test("an older save loads; damaged entries are dropped and cannot forge a pass", async () => {
-  const { id: _id, review: _r, ...old } = await finished();
+  const old = await finished();
+  delete old.id; delete old.review;
   assert.deepEqual(reload([old]).runs.map((r) => [r.id, r.review]), [["r1", undefined]]);
   const run = await finished();
   const forged = reload([{ ...run, pass: true, pendingHuman: [] }]).runs[0];

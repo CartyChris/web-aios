@@ -65,7 +65,7 @@ export function BackupPanel() {
       <div className="mb-1 font-medium text-[13px]">Backup</div>
       <p className="mb-2 text-[12px] text-[var(--muted)]">
         One file with everything listed here. It never holds API keys, passwords, the link to your computer, Rewind snapshots or downloaded
-        models. Framed apps such as Claude Drive are included up to 50 MB; you are told when something is left out.
+        models. Framed apps such as Claude Drive are included up to 50 MB, and Paint pictures up to 40 MB; you are told when something is left out.
       </p>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <button className="os-btn min-h-[28px] text-[11px]" data-variant="primary" disabled={busy !== null} onClick={() => void save()}>Download full backup</button>

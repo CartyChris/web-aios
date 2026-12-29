@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CATALOGUE, FRAMES_DB, PARTS, chooseRows, collectStores, describeParts, openBackup, packRow, partsOf, planRestore, planRow, unpackValue, writeAll,
+  CATALOGUE, FRAMES_DB, PAINT_DB, PARTS, chooseRows, collectStores, describeParts, openBackup, packDrawing, packRow, partsOf, planRestore, planRow, unpackDrawing, unpackValue, writeAll,
 } from "../.test-build/backup.js";
 import { NEVER, NEVER_DATABASES, keepSecrets, newSweep, sweepText, sweepValue } from "../.test-build/backup-secrets.js";
 import { createWipeGuard } from "../.test-build/wipe-guard.js";
@@ -44,14 +44,14 @@ test("nothing is saved under a key the scan above cannot see", () => {
 
 test("every database is either backed up or left out on purpose", () => {
   for (const [f, src] of sources) for (const m of src.matchAll(/indexedDB\.open\(\s*([^,)]+)/g)) {
-    const name = /^["'`]/.test(m[1]) ? m[1].slice(1, -1) : m[1] === "FRAMES_DB" ? FRAMES_DB : new RegExp(`const ${m[1]}\\s*=\\s*["'\`]([^"'\`]+)`).exec(src)?.[1];
-    assert.ok(name === FRAMES_DB || NEVER_DATABASES[name], `${f}: ${m[0]} (${name})`);
+    const name = /^["'`]/.test(m[1]) ? m[1].slice(1, -1) : m[1] === "FRAMES_DB" ? FRAMES_DB : m[1] === "PAINT_DB" ? PAINT_DB : new RegExp(`const ${m[1]}\\s*=\\s*["'\`]([^"'\`]+)`).exec(src)?.[1];
+    assert.ok([FRAMES_DB, PAINT_DB].includes(name) || NEVER_DATABASES[name], `${f}: ${m[0]} (${name})`);
   }
 });
 
 test("every store belongs to a part with a label", () => {
   for (const e of CATALOGUE) assert.ok(ALL.has(e.part), e.key);
-  for (const p of PARTS) assert.ok(p.id === "frames" || CATALOGUE.some((e) => e.part === p.id), p.id);
+  for (const p of PARTS) assert.ok(["frames", "paint"].includes(p.id) || CATALOGUE.some((e) => e.part === p.id), p.id);
 });
 
 /* ── secrets ── */
@@ -167,6 +167,37 @@ test("a backup says what it holds", async () => {
   const parts = partsOf(b.stores, { rows: b.frames.length, size: 1 });
   assert.equal(describeParts(parts, "3 December"), "5 notes and files, 1 chat, 1 app, 5 saved items, made 3 December");
   assert.equal(describeParts(partsOf({ "webaios.loop.v1": st({}) }), null), "1 part");
+});
+
+test("Paint's pictures go in and come back, and only a PNG is taken for one", async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 255, 7]);
+  const d = { id: "drawing_1", at: 5, rev: "rev_1", png: new Blob([png], { type: "image/png" }) };
+  const packed = JSON.parse(JSON.stringify(await packDrawing(d)));
+  const evil = { $bin: btoa("<svg onload=alert(1)>"), as: "blob", type: "image/svg+xml" };
+  const r = openBackup(wrap({}, { paint: [packed, { ...packed, id: "../x" }, { ...packed, id: "b", png: evil }, { ...packed, id: "c", png: { $bin: `${packed.png.$bin}"` } }, null, 5, { ...packed, png: { ...packed.png, type: "text/html" } }] }));
+  assert.equal(r.ok, true, "a backup of pictures alone is one");
+  assert.deepEqual(r.backup.paint.map((x) => x.id), ["drawing_1"]);
+  const back = unpackDrawing(r.backup.paint[0]);
+  assert.deepEqual([back.id, back.at, back.rev, back.png.type, [...new Uint8Array(await back.png.arrayBuffer())]], ["drawing_1", 5, "rev_1", "image/png", [...png]]);
+  assert.deepEqual(partsOf({}, undefined, { rows: 1, size: 9 }), [{ id: "paint", label: "Paint pictures in progress", counts: ["1 picture"], size: 9 }]);
+  assert.deepEqual(opened({ "webaios.eggs.v1": st({ found: [] }) }).paint, [], "a backup made before has none");
+});
+
+test("a Forge 3D scene is counted and restored in the shape it is saved in, old or new", () => {
+  const scene = { entities: [{ id: "a" }, { id: "b" }], lights: [] };
+  for (const saved of [scene, st({ scene })]) {
+    assert.deepEqual(partsOf({ "webaios.forge.scene.v1": saved })[0].counts, ["2 3D objects"]);
+    const out = planRestore(opened({ "webaios.forge.scene.v1": saved }), ALL, () => undefined);
+    assert.deepEqual(JSON.parse(out["webaios.forge.scene.v1"]), st({ scene }));
+  }
+});
+
+test("a research draft from an older backup joins the missions that are here", () => {
+  const b = opened({ "webaios.atlas.v1": st({ question: "Why is the sky blue?", sources: [], claims: [], brief: "", savedAt: 5 }) });
+  const now = (k) => (k === "webaios.atlas.missions.v1" ? st({ missions: [{ id: "m1", question: "mine" }] }) : undefined);
+  const missions = JSON.parse(planRestore(b, ALL, now)["webaios.atlas.missions.v1"]).state.missions;
+  assert.deepEqual(missions.map((m) => m.question), ["mine", "Why is the sky blue?"]);
+  assert.equal("webaios.atlas.missions.v1" in planRestore(b, new Set(["files"]), now), false);
 });
 
 test("a backup in the first format still restores", () => {

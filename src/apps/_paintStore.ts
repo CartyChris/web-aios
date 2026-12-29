@@ -1,7 +1,7 @@
 "use client";
 
 /** Paint's pictures in progress, in IndexedDB: a full canvas is too big for localStorage. The
- *  rules are in lib/paint-doc.ts. */
+ *  rules are in lib/paint-doc.ts. kernel/backup.ts reads and writes the same database. */
 import { bus } from "@/kernel/bus";
 import { useWM } from "@/kernel/wm";
 // Guards every write on the page against an erase in another tab.

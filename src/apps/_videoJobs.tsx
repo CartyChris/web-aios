@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useNow } from "@/lib/useNow";
 import { useSettings } from "@/kernel/settings";
 import { checkMediaJob, forgetMediaJob, useMediaJobs } from "@/kernel/media-jobs";
 import { jobLine, type VideoJob } from "@/lib/media-jobs";
@@ -9,15 +10,14 @@ import { jobLine, type VideoJob } from "@/lib/media-jobs";
  *  answered in time. Shows nothing when there are none. */
 export function VideoJobs({ onVideo }: { onVideo: (job: VideoJob, dataUrl: string) => void }) {
   const jobs = useMediaJobs((s) => s.jobs), here = useMediaJobs((s) => s.here), keys = useSettings((s) => s.ai.keys);
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(30_000);
   const [asking, setAsking] = useState<string | null>(null);
   const [said, setSaid] = useState<{ id: string; text: string } | null>(null);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const list = jobs.filter((j) => !here.includes(j.id));
   const check = async (j: VideoJob) => {
     setAsking(j.id); setSaid(null);
     const r = await checkMediaJob(j, keys[j.provider]);
-    setAsking(null); setNow(Date.now());
+    setAsking(null);
     if (r.status === "done" && r.dataUrl) onVideo(j, r.dataUrl);
     else setSaid({ id: j.id, text: r.status === "pending" ? "Not ready yet. Check again in a minute." : r.unasked ? `Could not check: ${r.error}` : `The video could not be made: ${r.error}` });
   };

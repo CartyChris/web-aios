@@ -4,8 +4,8 @@
  *  lib/backup-secrets.ts; this reads and writes the browser's storage for them. */
 
 import {
-  CATALOGUE, FRAMES_CAP, FRAMES_DB, PARTS, chooseRows, collectStores, openBackup, packRow, partsOf, planRestore, planRow,
-  roughSize, writeAll, type BackupFile, type FrameRow, type LocalStore, type Opened, type OpenedRead, type PartInfo,
+  CATALOGUE, FRAMES_CAP, FRAMES_DB, PAINT_CAP, PAINT_DB, PAINT_STORE, PARTS, chooseRows, collectStores, openBackup, packDrawing, packRow, partsOf, planRestore, planRow,
+  roughSize, unpackDrawing, writeAll, type BackupFile, type DrawingRow, type FrameRow, type LocalStore, type Opened, type OpenedRead, type PartInfo,
 } from "@/lib/backup";
 import { newSweep } from "@/lib/backup-secrets";
 import { bytes, download } from "@/lib/format";
@@ -29,13 +29,15 @@ function current(key: string): unknown {
   return saved(key);
 }
 
-/* ── the framed apps' database ───────────────────────────────────────────── */
+/* ── the databases of framed apps and of Paint ───────────────────────────── */
 
 const settled = <T,>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error ?? new Error("The browser would not read its storage.")); });
 const finished = (t: IDBTransaction) => new Promise<void>((res, rej) => { t.oncomplete = () => res(); t.onerror = t.onabort = () => rej(t.error ?? new Error("The browser would not save that.")); });
-async function openFrames(): Promise<IDBDatabase> {
-  const r = indexedDB.open(FRAMES_DB, 1);
-  r.onupgradeneeded = () => r.result.createObjectStore("rows");
+const openFrames = () => ready(indexedDB.open(FRAMES_DB, 1), (db) => db.createObjectStore("rows"));
+// Made the way apps/_paintStore.ts makes it: whichever comes first creates it.
+const openPaint = () => ready(indexedDB.open(PAINT_DB, 1), (db) => db.createObjectStore(PAINT_STORE, { keyPath: "id" }));
+async function ready(r: IDBOpenDBRequest, make: (db: IDBDatabase) => void): Promise<IDBDatabase> {
+  r.onupgradeneeded = () => make(r.result);
   const db = await settled(r);
   db.onversionchange = () => db.close();
   return db;
@@ -54,6 +56,7 @@ function listRows(db: IDBDatabase): Promise<Array<{ k: Key; size: number }>> {
     };
   });
 }
+const drawingsIn = (db: IDBDatabase) => settled(db.transaction(PAINT_STORE).objectStore(PAINT_STORE).getAll() as IDBRequest<DrawingRow[]>);
 const drawer = (app: string) => IDBKeyRange.bound([app], [app, []]);
 
 /** What each part holds in this browser. */
@@ -64,7 +67,12 @@ export async function measureParts(): Promise<PartInfo[]> {
     const db = await openFrames();
     try { const rows = await listRows(db); frames = { rows: rows.length, size: rows.reduce((a, r) => a + r.size, 0) }; } finally { db.close(); }
   } catch { /* no database here: a private window */ }
-  return partsOf(stores, frames);
+  let paint = { rows: 0, size: 0 };
+  try {
+    const db = await openPaint();
+    try { const all = await drawingsIn(db); paint = { rows: all.length, size: roughSize(all) }; } finally { db.close(); }
+  } catch { /* the same */ }
+  return partsOf(stores, frames, paint);
 }
 
 /* ── making one ──────────────────────────────────────────────────────────── */
@@ -100,6 +108,21 @@ export async function downloadBackup(): Promise<void> {
       } finally { db.close(); }
     } catch { framesMissing = true; }
     if (frames.length) file.frames = frames;
+    let paintLeft = 0, paintMissing = false;
+    try {
+      const db = await openPaint();
+      try {
+        // The latest first: with twenty large ones, the old are what can be spared.
+        const all = (await drawingsIn(db)).sort((a, b) => b.at - a.at), paint: DrawingRow[] = [];
+        let used = 0;
+        for (const d of all) {
+          const size = roughSize(d);
+          if (used + size > PAINT_CAP) { paintLeft++; continue; }
+          used += size; paint.push(await packDrawing(d));
+        }
+        if (paint.length) file.paint = paint;
+      } finally { db.close(); }
+    } catch { paintMissing = true; }
     const out = Object.values(left).reduce((a, n) => a + n, 0);
     if (out) file.left = left;
     const text = JSON.stringify(file);
@@ -107,10 +130,12 @@ export async function downloadBackup(): Promise<void> {
     const body = [
       `${bytes(new Blob([text]).size)}. Keep it somewhere safe: it holds your notes and chats.`,
       out ? `${out} saved item${out === 1 ? "" : "s"} of framed apps did not fit in the ${bytes(FRAMES_CAP)} limit and ${out === 1 ? "is" : "are"} not in it. Save large files from Claude Drive yourself.` : "",
+      paintLeft ? `${paintLeft} older Paint picture${paintLeft === 1 ? "" : "s"} did not fit in the ${bytes(PAINT_CAP)} limit and ${paintLeft === 1 ? "is" : "are"} not in it.` : "",
+      paintMissing ? "The pictures in progress in Paint could not be read and are not in it." : "",
       framesMissing ? "The files of Claude Drive and other framed apps could not be read and are not in it." : "",
       sweep.count ? `${sweep.count} value${sweep.count === 1 ? "" : "s"} that looked like keys or passwords ${sweep.count === 1 ? "was" : "were"} left out.` : "",
     ].filter(Boolean).join(" ");
-    bus.emit("notify", { title: "Backup downloaded", body, kind: out || framesMissing ? "warn" : "success" });
+    bus.emit("notify", { title: "Backup downloaded", body, kind: out || framesMissing || paintLeft || paintMissing ? "warn" : "success" });
   } catch (e) {
     bus.emit("notify", { title: "No backup was made", body: e instanceof Error ? e.message : "The browser would not build the file.", kind: "error" });
   }
@@ -122,7 +147,7 @@ export async function readBackupFile(f: File): Promise<OpenedRead> {
   try { return openBackup(await f.text()); } catch { return { ok: false, error: "That file could not be read." }; }
 }
 export function backupParts(b: Opened): PartInfo[] {
-  return partsOf(b.stores, { rows: b.frames.length, size: b.frames.reduce((a, r) => a + roughSize(r.v), 0) });
+  return partsOf(b.stores, { rows: b.frames.length, size: b.frames.reduce((a, r) => a + roughSize(r.v), 0) }, { rows: b.paint.length, size: roughSize(b.paint) });
 }
 
 // Assigned as a property: a tab that has announced an erase or a restore drops every
@@ -151,8 +176,25 @@ async function rowsOf(db: IDBDatabase, apps: string[]): Promise<Array<[Key, unkn
   return out;
 }
 
+async function writeDrawings(db: IDBDatabase, all: readonly DrawingRow[]): Promise<void> {
+  const t = db.transaction(PAINT_STORE, "readwrite"), s = t.objectStore(PAINT_STORE), done = finished(t);
+  s.clear();
+  for (const d of all) s.put(d);
+  await done;
+}
+
+interface Dbs { frames: IDBDatabase | null; paint: IDBDatabase | null }
+/** What to put in the databases. `undo`: what the framed apps had, for when the pictures then do not fit. */
+interface Contents { frames: Rows | null; paint: DrawingRow[] | null; undo: Rows | null }
+async function writeData(db: Dbs, { frames, paint, undo }: Contents): Promise<void> {
+  if (db.frames && frames) await writeRows(db.frames, frames);
+  if (!db.paint || !paint) return;
+  try { await writeDrawings(db.paint, paint); }
+  catch (e) { if (db.frames && undo) await writeRows(db.frames, undo); throw e; }
+}
+
 /** Everything or nothing, with every open tab held off: they reload when it is done. */
-async function replace(db: IDBDatabase | null, stores: Record<string, string | null>, rows: Rows | null): Promise<Record<string, string | null>> {
+async function replace(db: Dbs, stores: Record<string, string | null>, rows: Contents): Promise<Record<string, string | null>> {
   let before: Record<string, string | null> = {};
   await eraseEverywhere(async () => {
     // A framed app holds the database open and would go on saving into it.
@@ -160,7 +202,7 @@ async function replace(db: IDBDatabase | null, stores: Record<string, string | n
     for (const w of wm.windows) if (w.appId !== "settings") wm.close(w.id);
     await new Promise((r) => setTimeout(r, 50));
     before = writeAll(local, stores);
-    try { if (db && rows) await writeRows(db, rows); } catch (e) { writeAll(local, before); throw e; }
+    try { await writeData(db, rows); } catch (e) { writeAll(local, before); throw e; }
     finally { dropPendingSaves(); }
   });
   return before;
@@ -176,19 +218,25 @@ export async function restoreBackup(b: Opened, chosen: ReadonlySet<string>): Pro
   if (!PARTS.some((p) => chosen.has(p.id))) return no("Choose at least one part.");
   // What is only on screen would be lost with the reload.
   if (flushStorage().length) return no("Storage is full, so your latest changes here are not saved yet. Free some space, then restore. Nothing was changed.");
-  let db: IDBDatabase | null = null, rows: Rows | null = null, back: Rows | null = null, stores: Record<string, string>;
+  const db: Dbs = { frames: null, paint: null }, rows: Contents = { frames: null, paint: null, undo: null }, back: Contents = { frames: null, paint: null, undo: null };
+  let stores: Record<string, string>;
   try {
     stores = planRestore(b, chosen, saved);
     if (chosen.has("frames") && b.frames.length) {
       // Opened now: the guard refuses to open a database once the restore has begun.
-      db = await openFrames();
-      const apps = [...new Set(b.frames.map((r) => r.k[0]))], old = await rowsOf(db, apps);
+      db.frames = await openFrames();
+      const apps = [...new Set(b.frames.map((r) => r.k[0]))], old = await rowsOf(db.frames, apps);
       const have = new Map(old.map(([k, v]) => [JSON.stringify(k), v]));
       // An app whose larger files are not in the backup keeps the ones it has.
-      rows = { apps: apps.filter((a) => !b.left[a]), put: b.frames.map((r) => [r.k, planRow(r, have.get(JSON.stringify(r.k)))]) };
-      back = { apps, put: old };
+      rows.frames = { apps: apps.filter((a) => !b.left[a]), put: b.frames.map((r) => [r.k, planRow(r, have.get(JSON.stringify(r.k)))]) };
+      rows.undo = back.frames = { apps, put: old };
     }
-  } catch { db?.close(); return no("The backup could not be read to the end. Nothing was changed."); }
+    if (chosen.has("paint") && b.paint.length) {
+      db.paint = await openPaint();
+      rows.paint = b.paint.map(unpackDrawing);
+      back.paint = await drawingsIn(db.paint);
+    }
+  } catch { db.frames?.close(); db.paint?.close(); return no("The backup could not be read to the end. Nothing was changed."); }
   if ([...REWOUND].some((p) => chosen.has(p))) await takeSnapshot("Before restoring a backup", { force: true, pinned: true }).catch(() => null);
   try {
     const before = await replace(db, stores, rows);

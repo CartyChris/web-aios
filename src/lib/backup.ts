@@ -14,6 +14,8 @@
    PURE.
    ──────────────────────────────────────────────────────────────────────────── */
 
+import { MAX_DRAWINGS } from "./paint-doc";
+import { missionsFromDraft } from "./atlas-missions";
 import { keepSecrets, newSweep, sweepValue, type Sweep } from "./backup-secrets";
 
 type Obj = Record<string, unknown>;
@@ -23,7 +25,7 @@ type Obj = Record<string, unknown>;
 export interface StoreEntry {
   key: string;
   part: string;
-  /** The list or record in the state that is counted, and its unit. */
+  /** The list or record in the state that is counted (a path), and its unit. */
   count?: [field: string, one: string, many: string];
   /** Fields that must be lists of objects, or records: a wrong one is left out on restore. */
   lists?: string[];
@@ -53,6 +55,7 @@ export const PARTS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "research", label: "Atlas and Signals" },
   { id: "agents", label: "Agent plans, runs and triggers" },
   { id: "servers", label: "Tool servers (MCP)" },
+  { id: "paint", label: "Paint pictures in progress" },
   { id: "making", label: "3D assets, beats and media decks" },
   { id: "games", label: "Games and scores" },
   { id: "pets", label: "Pets" },
@@ -60,6 +63,8 @@ export const PARTS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "suggest", label: "Suggestions and activity" },
   { id: "small", label: "Small app settings and histories" },
 ];
+
+const ATLAS_DRAFT = "webaios.atlas.v1", ATLAS_MISSIONS = "webaios.atlas.missions.v1", FORGE = "webaios.forge.scene.v1";
 
 export const CATALOGUE: readonly StoreEntry[] = [
   { key: "webaios.vfs.v1", part: "files", count: ["nodes", "note or file", "notes and files"], maps: ["nodes"] },
@@ -69,26 +74,32 @@ export const CATALOGUE: readonly StoreEntry[] = [
   { key: "webaios.calendar.v1", part: "calendar", count: ["events", "event", "events"], lists: ["events", "alarms", "timers"] },
   { key: "webaios.vault.v1", part: "memories", count: ["memories", "memory", "memories"], lists: ["memories"] },
   { key: "webaios.studio.v1", part: "studio", count: ["apps", "app", "apps"], lists: ["apps"], maps: ["versions"] },
+  { key: "webaios.studio-project.v1", part: "studio", maps: ["project"] },
   { key: "webaios.customwidgets.v1", part: "widgets", count: ["widgets", "widget", "widgets"], lists: ["widgets"] },
   { key: "webaios.settings.v1", part: "settings", lists: ["desktopItems", "widgets"], maps: ["ai", "customVars", "keybinds", "customize", "petPos"], texts: ["dockApps", "topBarItems", "startupApps"], secrets: ["ai.keys"] },
   { key: "webaios.updates.v1", part: "settings", count: ["versions", "system update", "system updates"], lists: ["versions"] },
+  { key: "webaios.aispend.v1", part: "settings" },
   { key: "webaios.customthemes.v1", part: "look", count: ["themes", "theme", "themes"], lists: ["themes"] },
   { key: "webaios.scenes.v1", part: "look", count: ["scenes", "scene", "scenes"], lists: ["scenes"] },
   { key: "webaios.deskpins.v1", part: "look", count: ["pins", "pinned panel", "pinned panels"], lists: ["pins"] },
   { key: "webaios.wm.v1", part: "windows", count: ["windows", "window", "windows"], lists: ["windows"] },
   { key: "webaios.browser.v1", part: "browser", count: ["bookmarks", "bookmark", "bookmarks"], lists: ["bookmarks", "history"], maps: ["hostModes"] },
-  { key: "webaios.atlas.v1", part: "research", count: ["sources", "source", "sources"], lists: ["sources", "claims"] },
+  { key: ATLAS_MISSIONS, part: "research", count: ["missions", "mission", "missions"], lists: ["missions"] },
+  // What the version with a single draft saved.
+  { key: ATLAS_DRAFT, part: "research", count: ["sources", "source", "sources"], lists: ["sources", "claims"] },
   { key: "webaios.intel.v1", part: "research", count: ["signals", "signal", "signals"], lists: ["signals", "feeds", "watches"] },
   { key: "webaios.deepwork.v1", part: "agents", count: ["plans", "plan", "plans"], lists: ["plans"] },
   { key: "webaios.harness.v1", part: "agents", count: ["runs", "run", "runs"], lists: ["runs", "dods", "tasks"] },
   { key: "webaios.triggers.v1", part: "agents", count: ["triggers", "trigger", "triggers"], lists: ["triggers", "attempts"] },
+  { key: "webaios.swarmhistory.v1", part: "agents", count: ["past", "swarm result", "swarm results"], lists: ["past"] },
   { key: "webaios.mcp.v1", part: "servers", count: ["servers", "server", "servers"], lists: ["servers"], secrets: ["servers.*.token", "servers.*.headers"] },
   { key: "webaios.assets.v1", part: "making", count: ["assets", "asset", "assets"], lists: ["assets"] },
-  { key: "webaios.forge.scene.v1", part: "making", raw: true, count: ["entities", "3D object", "3D objects"], lists: ["entities", "lights"] },
+  { key: FORGE, part: "making", count: ["scene.entities", "3D object", "3D objects"], maps: ["scene"] },
   { key: "webaios.beats.v1", part: "making", count: ["saved", "beat", "beats"], lists: ["saved"], maps: ["now"] },
   { key: "webaios.mediadeck.v1", part: "making", count: ["decks", "deck", "decks"], lists: ["decks", "tracks"] },
   { key: "webaios.arcade.v1", part: "games", maps: ["best", "tables"] },
   { key: "webaios.chess.v1", part: "games" },
+  { key: "webaios.solitaire.v1", part: "games", maps: ["table"] },
   { key: "webaios.sudoku.v1", part: "games" },
   { key: "webaios.words.v1", part: "games", maps: ["round", "daily"] },
   { key: "webaios.eggs.v1", part: "games", texts: ["found"] },
@@ -108,6 +119,9 @@ const ENTRIES = new Map(CATALOGUE.map((e) => [e.key, e]));
 /** The database that holds what framed apps save. */
 export const FRAMES_DB = "webaios-frames";
 export const FRAMES_CAP = 50 * 1024 * 1024;
+/** The database of Paint's pictures in progress (apps/_paintStore.ts). */
+export const PAINT_DB = "webaios-paint", PAINT_STORE = "drawings";
+export const PAINT_CAP = 40 * 1024 * 1024;
 const VFS = "webaios.vfs.v1", SETTINGS = "webaios.settings.v1";
 
 export type BackupRead =
@@ -116,9 +130,9 @@ export type BackupRead =
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The most a backup may be: the documents of framed apps up to their cap, and
+/** The most a backup may be: the documents of framed apps and the pictures up to their caps, and
  *  ~5 MB of local storage written out. Anything bigger is not one of ours. */
-export const MAX_BACKUP_BYTES = FRAMES_CAP + 14 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = FRAMES_CAP + PAINT_CAP + 14 * 1024 * 1024;
 
 /** The first format: the settings profile and the files. */
 export function readBackup(text: string): BackupRead {
@@ -215,6 +229,26 @@ export function chooseRows<R extends { size: number }>(rows: readonly R[], cap: 
   return { keep, left };
 }
 
+/* ── Paint's pictures ────────────────────────────────────────────────────── */
+
+/** One picture. In a backup file its png is written as text (packValue). */
+export interface DrawingRow { id: string; at: number; rev: string; png: unknown }
+
+export async function packDrawing(d: DrawingRow): Promise<DrawingRow> {
+  return { id: d.id, at: d.at, rev: d.rev, png: await packValue(d.png, newSweep()) };
+}
+/** Pixels only: whatever a file says a picture is, it is read as a PNG or not at all. */
+export function unpackDrawing(d: DrawingRow): DrawingRow & { png: Blob } {
+  return { ...d, png: new Blob([fromBase64((d.png as Obj)[BIN] as string)], { type: "image/png" }) };
+}
+function readDrawing(x: unknown): DrawingRow | null {
+  if (!isObj(x) || typeof x.id !== "string" || !/^[\w-]{1,80}$/.test(x.id) || !isObj(x.png)) return null;
+  const b = x.png[BIN];
+  // How every PNG begins, in base64.
+  if (typeof b !== "string" || !b.startsWith("iVBORw0KGgo") || /[^A-Za-z0-9+/=]/.test(b)) return null;
+  return { id: x.id, at: num(x.at) ? x.at : 0, rev: typeof x.rev === "string" ? x.rev.slice(0, 80) : "", png: { [BIN]: b } };
+}
+
 /* ── making one ──────────────────────────────────────────────────────────── */
 
 export interface BackupFile {
@@ -224,6 +258,7 @@ export interface BackupFile {
   app: string;
   stores: Obj;
   frames?: FrameRow[];
+  paint?: DrawingRow[];
   /** How many saved values of each framed app were too big to go in. */
   left?: Record<string, number>;
 }
@@ -244,11 +279,14 @@ function withoutSecrets(entry: StoreEntry, value: unknown, sweep: Sweep): unknow
   return sweepValue(out, sweep);
 }
 
+/** Until 2026-12-29 Forge 3D saved its scene bare, without the { state, version } wrapper. */
+const shaped = (e: StoreEntry, v: unknown): unknown => (e.key === FORGE && isObj(v) && !isObj(v.state) ? { state: { scene: v }, version: 0 } : v);
+
 /** Every saved store, with its secrets out. `read` gives the parsed value, or undefined when there is none. */
 export function collectStores(read: (key: string) => unknown, sweep: Sweep): Obj {
   const stores: Obj = {};
   for (const e of CATALOGUE) {
-    const v = read(e.key);
+    const v = shaped(e, read(e.key));
     if (isObj(v)) stores[e.key] = withoutSecrets(e, v, sweep);
   }
   return stores;
@@ -256,7 +294,7 @@ export function collectStores(read: (key: string) => unknown, sweep: Sweep): Obj
 
 /* ── reading one ─────────────────────────────────────────────────────────── */
 
-export interface Opened { at: number | null; stores: Record<string, Obj>; frames: FrameRow[]; left: Record<string, number>; /** Stores in the file that could not be read. */ bad: number }
+export interface Opened { at: number | null; stores: Record<string, Obj>; frames: FrameRow[]; paint: DrawingRow[]; left: Record<string, number>; /** Stores in the file that could not be read. */ bad: number }
 export type OpenedRead = { ok: true; backup: Opened } | { ok: false; error: string };
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -277,7 +315,8 @@ function files(nodes: Obj): Obj {
 }
 
 /** A store's saved value with the fields of the wrong kind left out, or null when it is not one. */
-function readStore(e: StoreEntry, v: unknown): Obj | null {
+function readStore(e: StoreEntry, saved: unknown): Obj | null {
+  const v = shaped(e, saved);
   if (!isObj(v) || (!e.raw && !isObj(v.state))) return null;
   const state: Obj = { ...stateOf(e, v) };
   const list = (f: string, ok: (x: unknown) => boolean) => { const x = state[f]; if (Array.isArray(x)) state[f] = x.filter(ok); else delete state[f]; };
@@ -301,7 +340,7 @@ export function openBackup(text: string): OpenedRead {
   if (text.length <= MAX_BACKUP_BYTES) { try { p = JSON.parse(text); } catch { /* readBackup says so */ } }
   if (isObj(p) && p.format === "web-aios-backup") {
     if (p.v !== 2) return { ok: false, error: "This backup was made by a newer Web-AIOS. Update this one, then restore." };
-    return open(p.at, isObj(p.stores) ? p.stores : {}, Array.isArray(p.frames) ? p.frames : [], isObj(p.left) ? p.left : {});
+    return open(p.at, isObj(p.stores) ? p.stores : {}, Array.isArray(p.frames) ? p.frames : [], Array.isArray(p.paint) ? p.paint : [], isObj(p.left) ? p.left : {});
   }
   const old = readBackup(text);
   if (!old.ok) return old;
@@ -310,9 +349,9 @@ export function openBackup(text: string): OpenedRead {
   return open(old.at, {
     ...(state ? { [SETTINGS]: { state, version: 1 } } : {}),
     ...(old.vfs ? { [VFS]: { state: { nodes: (JSON.parse(old.vfs) as Obj).nodes }, version: 0 } } : {}),
-  }, [], {});
+  }, [], [], {});
 }
-function open(at: unknown, raw: Obj, rows: unknown[], left: Obj): OpenedRead {
+function open(at: unknown, raw: Obj, rows: unknown[], pictures: unknown[], left: Obj): OpenedRead {
   const sweep = newSweep(), stores: Record<string, Obj> = {};
   let bad = 0;
   for (const [key, v] of Object.entries(raw)) {
@@ -322,8 +361,9 @@ function open(at: unknown, raw: Obj, rows: unknown[], left: Obj): OpenedRead {
     if (ok) stores[key] = withoutSecrets(e, ok, sweep) as Obj; else bad++;
   }
   const frames = rows.map(readRow).filter((r): r is FrameRow => r !== null);
-  if (!Object.keys(stores).length && !frames.length) return { ok: false, error: "There is nothing in this backup that can be restored." };
-  return { ok: true, backup: { at: num(at) ? at : null, stores, frames, bad, left: Object.fromEntries(Object.entries(left).filter(([, n]) => num(n) && n > 0)) as Record<string, number> } };
+  const paint = [...new Map(pictures.map(readDrawing).filter((d): d is DrawingRow => d !== null).map((d) => [d.id, d])).values()].slice(0, MAX_DRAWINGS);
+  if (!Object.keys(stores).length && !frames.length && !paint.length) return { ok: false, error: "There is nothing in this backup that can be restored." };
+  return { ok: true, backup: { at: num(at) ? at : null, stores, frames, paint, bad, left: Object.fromEntries(Object.entries(left).filter(([, n]) => num(n) && n > 0)) as Record<string, number> } };
 }
 
 /* ── what it holds, in words ─────────────────────────────────────────────── */
@@ -332,19 +372,21 @@ export interface PartInfo { id: string; label: string; counts: string[]; size: n
 
 function countOf(e: StoreEntry, v: Obj): string | null {
   if (!e.count) return null;
-  const [field, one, many] = e.count, x = stateOf(e, v)?.[field];
+  const [field, one, many] = e.count, x = field.split(".").reduce<unknown>((o, k) => (isObj(o) ? o[k] : undefined), stateOf(e, v));
   const all: unknown[] = Array.isArray(x) ? x : isObj(x) ? Object.values(x) : [];
   const n = e.key === VFS ? all.filter((f) => isObj(f) && f.kind !== "dir").length : all.length;
   return n ? `${n} ${n === 1 ? one : many}` : null;
 }
 /** The parts of a backup, or of this browser, that hold something. */
-export function partsOf(stores: Record<string, unknown>, frames?: { rows: number; size: number }): PartInfo[] {
+export function partsOf(stores: Record<string, unknown>, frames?: { rows: number; size: number }, paint?: { rows: number; size: number }): PartInfo[] {
+  const value = (e: StoreEntry) => shaped(e, stores[e.key]);
   return PARTS.flatMap(({ id, label }) => {
     if (id === "frames") return frames?.rows ? [{ id, label, counts: [`${frames.rows} saved item${frames.rows === 1 ? "" : "s"}`], size: frames.size }] : [];
-    const mine = CATALOGUE.filter((e) => e.part === id && isObj(stores[e.key]) && (e.raw || isObj((stores[e.key] as Obj).state)));
+    if (id === "paint") return paint?.rows ? [{ id, label, counts: [`${paint.rows} picture${paint.rows === 1 ? "" : "s"}`], size: paint.size }] : [];
+    const mine = CATALOGUE.filter((e) => e.part === id && isObj(value(e)) && (e.raw || isObj((value(e) as Obj).state)));
     if (!mine.length) return [];
     return [{
-      id, label, counts: mine.map((e) => countOf(e, stores[e.key] as Obj)).filter((c): c is string => c !== null),
+      id, label, counts: mine.map((e) => countOf(e, value(e) as Obj)).filter((c): c is string => c !== null),
       size: mine.reduce((a, e) => a + JSON.stringify(stores[e.key]).length, 0),
     }];
   });
@@ -364,6 +406,13 @@ export function planRestore(backup: Opened, chosen: ReadonlySet<string>, now: (k
   for (const e of CATALOGUE) {
     const v = backup.stores[e.key];
     if (v && chosen.has(e.part)) out[e.key] = JSON.stringify(withOwn(e.key, v, now(e.key)));
+  }
+  // An older backup has one Atlas draft and no missions. Atlas no longer looks at a draft once it
+  // has missions, so it goes in beside the ones here.
+  if (ATLAS_DRAFT in out && !(ATLAS_MISSIONS in out)) {
+    const mine = now(ATLAS_MISSIONS), have = isObj(mine) && isObj(mine.state) && Array.isArray(mine.state.missions) ? mine.state.missions.filter(isObj) : [];
+    const draft = missionsFromDraft(out[ATLAS_DRAFT]);
+    if (draft.length) out[ATLAS_MISSIONS] = JSON.stringify({ state: { missions: [...have.filter((m) => !draft.some((d) => d.id === m.id)), ...draft] }, version: 0 });
   }
   return out;
 }

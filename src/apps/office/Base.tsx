@@ -5,9 +5,9 @@ import type { AppProps } from "@/kernel/types";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { runQuery, schemaText, coerce, type Table, type ColType, type QueryResult } from "@/lib/office/basedb";
-import { tableFromGrid, tableFromResult, chartFromResult, convertColumn, uniqueName, MAX_ROWS, MAX_TABLES } from "@/lib/office/basetable";
-import { parseBase, type BaseFile, newName, FOLDER } from "@/lib/office/files";
-import { parseCsv, toCsv, gridToCells } from "@/lib/office/sheetio";
+import { tableFromGrid, tableFromResult, cellsFromResult, chartFromResult, convertColumn, uniqueName, MAX_ROWS, MAX_TABLES } from "@/lib/office/basetable";
+import { parseBase, type BaseFile, newName, FOLDER, SHEET_VERSION } from "@/lib/office/files";
+import { parseCsv, toCsv } from "@/lib/office/sheetio";
 import { SQL_SYSTEM, extractSql } from "@/lib/office/ai";
 import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, downloadBytes } from "./common";
 import { toLocalIso } from "@/lib/quickadd";
@@ -24,10 +24,11 @@ const blank = (): BaseFile => ({
   tables: [{ name: "contacts", columns: [{ name: "name", type: "text" }, { name: "email", type: "text" }, { name: "joined", type: "date" }, { name: "orders", type: "number" }], rows: [["Ann Lee", "ann@example.com", "2026-03-02", 4], ["Bo Chen", "bo@example.com", "2026-06-18", 1]] }],
   queries: [{ name: "Most orders", sql: "SELECT name, orders FROM contacts ORDER BY orders DESC" }],
 });
+const today = () => toLocalIso(Date.now()).slice(0, 10);
 const TYPES: ColType[] = ["text", "number", "date", "bool"];
 
-export default function Base({ args }: AppProps) {
-  const f = useOfficeFile("base", args, parseBase, blank);
+export default function Base({ args, win }: AppProps) {
+  const f = useOfficeFile("base", args, parseBase, blank, win);
   const ai = useAiCall();
   const [tab, setTab] = useState<{ kind: "table"; i: number } | { kind: "query" }>({ kind: "table", i: 0 });
   const [sql, setSql] = useState(f.data.queries[0]?.sql ?? "SELECT * FROM contacts");
@@ -78,7 +79,7 @@ export default function Base({ args }: AppProps) {
   const resultCsv = (res: QueryResult) => downloadBytes(`${base} query.csv`, toCsv([res.columns, ...res.rows.map((r) => r.map((v) => (v === null ? "" : String(v))))]), "text/csv");
   const startOver = () => { setPast([]); setPending(null); setTab({ kind: "table", i: 0 }); setResult(null); setNote(""); };
   const run = (q = sql) => {
-    try { setResult(runQuery(f.data.tables, q, MAX_ROWS, toLocalIso(Date.now()).slice(0, 10))); setQerr(null); }
+    try { setResult(runQuery(f.data.tables, q, MAX_ROWS, today())); setQerr(null); }
     catch (e) { setResult(null); setQerr((e as Error).message); }
   };
 
@@ -99,10 +100,9 @@ export default function Base({ args }: AppProps) {
     setNote(summary);
   };
   const toSheets = (res: QueryResult, title: string) => {
-    const grid = [res.columns, ...res.rows.map((r) => r.map((v) => (v === null ? "" : String(v))))];
     const p = newName("sheets", new Set(Object.keys(useVFS.getState().nodes)), title.replace(/[/\\]/g, "-"));
     useVFS.getState().mkdir(FOLDER.sheets);
-    useVFS.getState().write(p, JSON.stringify({ wb: { sheets: [{ name: "Query", cells: gridToCells(grid) }] }, formats: {}, colWidths: {} }), { appId: "base" });
+    useVFS.getState().write(p, JSON.stringify({ wb: { sheets: [{ name: "Query", cells: cellsFromResult(res) }] }, formats: {}, colWidths: {}, v: SHEET_VERSION }), { appId: "base" });
     bus.emit("app:open", { appId: "sheets", args: { path: p } });
   };
 

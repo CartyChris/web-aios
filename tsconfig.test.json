@@ -164,6 +164,7 @@
     "src/lib/office/sqlrun.ts",
     "src/lib/office/draw.ts",
     "src/lib/office/files.ts",
+    "src/lib/office/kinds.ts",
     "src/lib/office/ai.ts",
     "src/lib/office/sheetops.ts",
     "src/lib/bridge-cli.ts",

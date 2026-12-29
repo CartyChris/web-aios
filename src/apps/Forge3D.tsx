@@ -151,18 +151,16 @@ function toEmitter(raw: unknown): Emitter | null {
  *  the scene as it was when that one opened. The undo history sits here too: it is one scene, so
  *  Undo means the same in every window. Only the scene itself is saved, and batched storage
  *  writes what is pending when the page closes. */
-const SCENE_KEY = "webaios.forge.scene.v1";
-
 /** Before 2026-12-29 the scene was saved bare, without zustand's wrapper. */
 function bareScene(): Scene | null {
-  try { return readScene(JSON.parse(localStorage.getItem(SCENE_KEY) ?? "null"), BLANK); } catch { return null; }
+  try { return readScene(JSON.parse(localStorage.getItem("webaios.forge.scene.v1") ?? "null"), BLANK); } catch { return null; }
 }
 
 const useForge = create<{ hist: History<Scene> }>()(
   persist(
     (): { hist: History<Scene> } => ({ hist: initHistory(BLANK) }),
     {
-      name: SCENE_KEY, storage: batchedStorage(),
+      name: "webaios.forge.scene.v1", storage: batchedStorage(),
       partialize: (s) => ({ scene: s.hist.present }) as unknown as { hist: History<Scene> },
       merge: (raw, now) => {
         const scene = raw ? readScene((raw as { scene?: unknown }).scene, BLANK) : bareScene();

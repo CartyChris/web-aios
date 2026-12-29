@@ -21,6 +21,11 @@ export const NEVER: Record<string, string> = {
   "webaios.bridgesync.v1": "it records what this browser and one computer last agreed on",
   "webaios.gguf.v1": "settings that suit a model on one device can be too much for another",
   "webaios.modelcatalog.v1": "model lists are fetched again",
+  "webaios.loop.run.v1": "it is the checkpoint of an Agent Loop run, which only the browser that ran it can carry on",
+  "webaios.loop.beat.v1": "it says which open tab is running the Agent Loop",
+  "webaios.mediajobs.v1": "it lists paid videos still being made, which only the key that ordered them can fetch",
+  "webaios.browsertabs.v1": "open browser tabs belong to the windows they are in, on this device",
+  "webaios.calendar.seen": "it records when this browser last rang what was due",
   "webaios.fitnotice.v1": "it only remembers a notice this device has shown",
 };
 /** The same for databases. */

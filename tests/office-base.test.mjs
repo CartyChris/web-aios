@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { inferType, inferColumn, coerce, runQuery } from "../.test-build/office/basedb.js";
 import { FUNCTIONS } from "../.test-build/office/sqlfns.js";
 import { SQL_SYSTEM } from "../.test-build/office/ai.js";
-import { tableFromGrid, convertColumn, tableFromResult, chartFromResult } from "../.test-build/office/basetable.js";
+import { tableFromGrid, convertColumn, tableFromResult, cellsFromResult, chartFromResult } from "../.test-build/office/basetable.js";
 import { parseCsv } from "../.test-build/office/sheetio.js";
-import { parseBase } from "../.test-build/office/files.js";
+import { parseBase, parseSheetFile, SHEET_VERSION } from "../.test-build/office/files.js";
 
 test("base CSV: leading zeros, long ids, times and impossible dates stay text", () => {
   assert.equal(inferType(["01234", "90210"]), "text");
@@ -211,6 +211,13 @@ test("base: a result becomes a table that can be queried and reopened", () => {
   assert.deepEqual(parseBase(JSON.parse(JSON.stringify({ tables: [t] }))).tables[0], t);
   assert.deepEqual(tableFromResult({ columns: ["zip", "zip"], rows: [["01234", 1], ["5", "x"]] }, "", []), { name: "result", columns: col("zip zip_2"), rows: [["01234", "1"], ["5", "x"]] });
   assert.throws(() => tableFromResult({ columns: Array(65).fill("a"), rows: [] }, "x", []), /up to 64 columns/);
+});
+
+test("base: a result opened in Sheets keeps texts as texts, days as days and numbers as numbers", () => {
+  const cells = cellsFromResult({ columns: ["zip", "2026"], rows: [["01234", 5], ["=1+1", null], ["2026-03-02", true], ["Oslo", -1.5]] });
+  assert.deepEqual(cells, { A1: "zip", B1: "'2026", A2: "'01234", B2: "5", A3: "'=1+1", A4: "2026-03-02", B4: "true", A5: "Oslo", B5: "-1.5" });
+  const file = { v: SHEET_VERSION, wb: { sheets: [{ name: "Query", cells }] }, formats: {}, colWidths: {} };
+  assert.deepEqual(parseSheetFile(JSON.parse(JSON.stringify(file))).wb.sheets[0].cells, cells);
 });
 
 test("base: a result as a chart: labels, series, gaps and limits", () => {
