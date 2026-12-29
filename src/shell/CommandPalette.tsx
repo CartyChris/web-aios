@@ -145,7 +145,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: "set.glassDown", label: "Decrease glass blur", group: "Appearance", run: () => settings.set("glass", Math.max(0, settings.glass - 4)) },
       { id: "set.scaleUp", label: "Increase UI scale", group: "Appearance", run: () => settings.set("uiScale", Math.min(1.6, +(settings.uiScale + 0.1).toFixed(2))) },
       { id: "set.scaleDown", label: "Decrease UI scale", group: "Appearance", run: () => settings.set("uiScale", Math.max(0.75, +(settings.uiScale - 0.1).toFixed(2))) },
-      { id: "set.reset", label: "Reset all personalization", hint: "Restores factory defaults", group: "System", run: () => settings.reset() },
+      { id: "set.reset", label: "Reset all personalization", hint: "Asks first. Keeps AI settings and keys", group: "System", run: () => {
+        if (confirm("Reset the look, desktop icons, widgets and shortcuts to how they came? Your AI settings and keys, files and chats are kept.")) settings.reset();
+      } },
       {
         id: "sys.export",
         label: "Export everything (settings + files)",

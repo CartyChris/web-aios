@@ -331,7 +331,8 @@ export const useSettings = create<SettingsState>()(
         });
       },
 
-      reset: () => set({ ...DEFAULTS, keybinds: { ...DEFAULT_KEYBINDS } }),
+      // The AI settings stay: keys, addresses and spend are the person's own, not a look.
+      reset: () => set({ ...DEFAULTS, keybinds: { ...DEFAULT_KEYBINDS }, ai: get().ai }),
 
       exportProfile: () => {
         const s = get();
