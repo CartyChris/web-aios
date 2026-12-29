@@ -6,8 +6,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   TEMPLATES, injectBridge, readBridge, pushConsole, fixPrompt, errorCount,
-  lineDiff, diffStats, hunks, pushBuildVersion, changedPath, BRIDGE_KEY,
+  lineDiff, diffStats, hunks, pushBuildVersion, changedPath, mediaName, BRIDGE_KEY,
 } from "../.test-build/studio-kit.js";
+import { dataUrlToBytes } from "../.test-build/data-url.js";
+import { uniquePath } from "../.test-build/vfsops.js";
 import { TARGETS } from "../.test-build/scaffold.js";
 
 test("every template names a real build target", () => {
@@ -104,4 +106,17 @@ test("changedPath prefers index.html and sees removed files", () => {
   assert.equal(changedPath(A, [{ path: "a.js", content: "2" }, { path: "index.html", content: "x" }]), "a.js");
   assert.equal(changedPath(A, [{ path: "index.html", content: "x" }]), "a.js");
   assert.equal(changedPath(A, A), null);
+});
+
+test("mediaName follows what came back, and never comes out empty", () => {
+  assert.equal(mediaName("A red fox, at dawn!", "m_1", "image", "image/jpeg"), "A-red-fox-at-dawn.jpg");
+  assert.equal(mediaName("狐狸", "m_1", "image", "image/png"), "狐狸.png");
+  assert.equal(mediaName("???", "m_1", "video", "video/webm"), "m_1.webm");
+  assert.equal(mediaName("a", "m_1", "video"), "a.mp4");
+});
+
+test("a second picture from the same prompt is a second file, and downloads as real bytes", () => {
+  const first = `/media/images/${mediaName("a fox", "m_1", "image", "image/png")}`;
+  assert.equal(uniquePath(new Set([first]), first), "/media/images/a-fox copy.png");
+  assert.deepEqual([...dataUrlToBytes("data:image/png;base64,iVBORw==").bytes], [0x89, 0x50, 0x4e, 0x47]);
 });

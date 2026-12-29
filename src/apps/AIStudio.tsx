@@ -12,6 +12,8 @@ import { upgradeApp } from "@/lib/app-upgrade";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download, relTime, uid } from "@/lib/format";
+import { dataUrlToBytes } from "@/lib/data-url";
+import { uniquePath } from "@/lib/vfsops";
 import { Tabs, ErrorNote, Empty, Spinner, CopyButton } from "./_ui";
 import { TARGETS, TARGET_GROUPS, getTarget, type ProjectFile } from "@/lib/scaffold";
 import { buildPreview } from "@/lib/preview";
@@ -23,7 +25,7 @@ import { Icon } from "@/shell/icons";
 import { trackJob } from "@/kernel/jobs";
 import {
   TEMPLATES, injectBridge, readBridge, pushConsole, fixPrompt, lineDiff, diffStats, hunks,
-  changedPath, type Template, type ConsoleEntry, type BuildVersion,
+  changedPath, mediaName, type Template, type ConsoleEntry, type BuildVersion,
 } from "@/lib/studio-kit";
 import { fitProject, isUnsaved, projectName } from "@/lib/studio-session";
 
@@ -651,6 +653,16 @@ function NoPreview({ reason, target }: { reason: string; target: string }) {
 
 interface MediaItem { id: string; url: string; prompt: string; model: string; kind: "image" | "video"; at: number }
 
+/** The picture itself, not the text it travels as. */
+function downloadMedia(it: MediaItem) {
+  const data = dataUrlToBytes(it.url);
+  const a = document.createElement("a");
+  a.href = data ? URL.createObjectURL(new Blob([data.bytes.slice().buffer as ArrayBuffer], { type: data.mime })) : it.url;
+  a.download = mediaName(it.prompt, it.id, it.kind, data?.mime);
+  a.click();
+  if (data) setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 function MediaTab({ kind }: { kind: "image" | "video" }) {
   const vfs = useVFS();
   const settings = useSettings();
@@ -693,8 +705,9 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
   /** Data URLs go into the OS filesystem so every other app can reach them —
    *  that is what makes a generated image an asset rather than a screenshot. */
   const saveToFiles = (item: MediaItem) => {
-    const ext = item.kind === "image" ? "png" : "mp4";
-    const path = `/media/${item.kind}s/${item.prompt.slice(0, 32).replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-") || item.id}.${ext}`;
+    const mime = /^data:([^;,]+)/.exec(item.url)?.[1];
+    // Two pictures from one prompt are two files.
+    const path = uniquePath(new Set(Object.keys(useVFS.getState().nodes)), `/media/${item.kind}s/${mediaName(item.prompt, item.id, item.kind, mime)}`);
     vfs.write(path, item.url, { appId: "studio" });
     notifySaved({ title: `Saved to ${path}` });
   };
@@ -779,7 +792,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
                 <div className="mb-1.5 line-clamp-2 text-[10.5px] text-[var(--muted)]" title={it.prompt}>{it.prompt}</div>
                 <div className="flex flex-wrap gap-1">
                   <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => saveToFiles(it)}>Save to Files</button>
-                  <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => download(`${it.id}.${it.kind === "image" ? "png" : "mp4"}`, it.url, "")}>Download</button>
+                  <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => downloadMedia(it)}>Download</button>
                   {it.kind === "image" && (
                     <button
                       className="os-btn !px-2 !py-0.5 text-[10.5px]"
@@ -1031,6 +1044,14 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div role="status">
+        {store.removed.map(({ app }) => (
+          <div key={app.id} className="os-card mb-2 flex items-center gap-2 !p-2 text-[12px]">
+            <span className="min-w-0 flex-1 truncate">Deleted &ldquo;{app.name}&rdquo; and its history.</span>
+            <button className="os-btn min-h-[28px] text-[11px]" data-variant="primary" onClick={() => store.undoRemove(app.id)}>Undo</button>
+          </div>
+        ))}
+      </div>
       {store.apps.length === 0 ? (
         <Empty
           icon="app"
@@ -1081,7 +1102,7 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
                   <Icon name="wand" size={11} />
                   <span className="ml-1">{store.historyFor(a.id).length}</span>
                 </button>
-                <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => store.remove(a.id)}>
+                <button className="os-btn !px-2 !py-0.5 text-[10.5px]" title="Delete this app" aria-label={`Delete ${a.name}`} onClick={() => store.remove(a.id)}>
                   <Icon name="close" size={11} />
                 </button>
               </div>

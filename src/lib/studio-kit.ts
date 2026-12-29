@@ -183,6 +183,20 @@ export function hunks(d: readonly DiffLine[], context = 2): Array<DiffLine | { o
   return out;
 }
 
+/* ── generated media ─────────────────────────────────────────────────────── */
+
+const MEDIA_EXT: Record<string, string> = {
+  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "image/avif": "avif",
+  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+};
+
+/** A file name for a generated picture or video. The extension follows what came back, not what
+ *  was asked for: providers answer with JPEG or WebP as they like. */
+export function mediaName(prompt: string, id: string, kind: "image" | "video", mime?: string): string {
+  const stem = prompt.slice(0, 32).replace(/[^\p{L}\p{N}_ -]/gu, "").trim().replace(/\s+/g, "-") || id;
+  return `${stem}.${MEDIA_EXT[mime ?? ""] ?? (kind === "image" ? "png" : "mp4")}`;
+}
+
 /* ── build history ───────────────────────────────────────────────────────── */
 
 export interface BuildFile { path: string; content: string }

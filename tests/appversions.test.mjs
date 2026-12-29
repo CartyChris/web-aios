@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import {
   makeVersion, appendVersion, prune, revertTo, diffVersions, currentVersion,
   labelFor, byteSize, upgradePrompt, intentById, UPGRADE_INTENTS,
-  MAX_VERSIONS, MAX_VERSION_BYTES, looksLikeDocument, unfence, mergeFiles,
+  MAX_VERSIONS, MAX_VERSION_BYTES, looksLikeDocument, unfence, mergeFiles, takeOut, putBack,
 } from "../.test-build/appversions.js";
 
 const T0 = 1_776_254_400_000;
@@ -371,4 +371,27 @@ test("merging files replaces what the model returned and keeps the rest", () => 
 test("merging an empty reply changes nothing", () => {
   const existing = [{ path: "a.js", content: "1" }];
   assert.deepEqual(mergeFiles(existing, []), existing);
+});
+
+/* ── unfence, when the document has fences of its own ────────────────────── */
+
+test("unfence keeps a document whole when it contains fences", () => {
+  const doc = "<!doctype html>\n<html><body><pre>\n```js\nlet a = 1;\n```\n</pre><p>end</p></body></html>";
+  assert.equal(unfence(doc), doc, "a bare document was cut to its own example");
+  assert.equal(unfence("```html\n" + doc + "\n```"), doc);
+  assert.equal(unfence("Here it is:\n\n```html\n" + doc + "\n```\nEnjoy!"), doc);
+  assert.equal(unfence("```html\n" + doc + "\n```\nRun it with:\n```sh\nopen index.html\n```"), doc, "stops at the first fence after the document ends");
+  assert.equal(unfence("```html\n<html><body>cut off"), "<html><body>cut off");
+  assert.equal(unfence("```html <p>hi</p>```"), "<p>hi</p>");
+});
+
+/* ── deleting an app, and taking it back ─────────────────────────────────── */
+
+test("an app that was deleted comes back in its place with its history", () => {
+  const apps = [{ id: "a" }, { id: "b" }, { id: "c" }], versions = { a: [v("1")], b: [v("2"), v("3")] };
+  const out = takeOut(apps, versions, "b");
+  assert.deepEqual([out.apps.map((x) => x.id), Object.keys(out.versions)], [["a", "c"], ["a"]]);
+  assert.deepEqual(putBack(out.apps, out.versions, out.removed), { apps, versions });
+  assert.equal(putBack(apps, versions, out.removed).apps, apps, "never twice");
+  assert.equal(takeOut(apps, versions, "gone"), null);
 });
