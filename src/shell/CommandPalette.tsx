@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { APPS } from "@/kernel/registry";
 import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
+import { goTo } from "@/kernel/jobs";
 import { useSettings } from "@/kernel/settings";
 import { useVFS } from "@/kernel/vfs";
 import { WALLPAPERS } from "@/kernel/themes";
@@ -60,7 +61,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: app.description,
         group: "Apps",
         icon: app.icon,
-        run: () => wm.open(app.id, { title: app.name, icon: app.icon, size: app.defaultSize, singleton: app.singleton }),
+        run: () => {
+          wm.open(app.id, { title: app.name, icon: app.icon, size: app.defaultSize, singleton: app.singleton });
+          // The phone shows one app at a time and has to be told to leave its home screen.
+          bus.emit("shell:show-app", { appId: app.id });
+        },
       });
     }
 
@@ -71,7 +76,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: `Workspace ${w.workspace}`,
         group: "Windows",
         icon: w.icon,
-        run: () => { wm.setWorkspace(w.workspace); wm.restore(w.id); },
+        run: () => goTo({ appId: w.appId, windowId: w.id }),
       });
     }
 
