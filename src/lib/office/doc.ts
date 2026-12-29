@@ -20,6 +20,7 @@
    ──────────────────────────────────────────────────────────────────────────── */
 
 import { escapeXml, parseXml, all, kids, child, attr, textOf, local, type XNode } from "./xml";
+import { COMMENT_ID, commentMarks, docxCommentParts, docxComments, odtAnnotation, odtComment, type Comment } from "./comments";
 import { DEFAULT_PAGE, docxHeaderPart, docxPage, docxSection, odtPage, odtPageStyles, pageCss, type PageSetup } from "./page";
 import type { ZipEntry } from "../zip";
 
@@ -33,6 +34,8 @@ export interface Run {
   href?: string;
   /** #rrggbb */
   color?: string;
+  /** Ids of the comments on this text (Doc.comments). */
+  cm?: string[];
 }
 
 export type Align = "left" | "center" | "right" | "justify";
@@ -54,6 +57,7 @@ export interface Doc {
   blocks: Block[];
   /** Absent until someone sets the page up; DEFAULT_PAGE is what they see until then. */
   page?: PageSetup;
+  comments?: Comment[];
 }
 
 export const plain = (runs: Run[]): string => runs.map((r) => r.text).join("");
@@ -271,7 +275,7 @@ export function fromMarkdown(md: string, title = "Untitled"): Doc {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const safeHref = (h: string) => (/^(https?:|mailto:|#)/i.test(h) ? h : "#");
 
-function htmlRuns(runs: Run[]): string {
+function htmlRuns(runs: Run[], comments: boolean): string {
   return runs
     .map((r) => {
       let t = esc(r.text).replace(/\n/g, "<br>");
@@ -282,6 +286,8 @@ function htmlRuns(runs: Run[]): string {
       if (r.s) t = `<s>${t}</s>`;
       if (r.color && /^#[0-9a-f]{6}$/i.test(r.color)) t = `<span style="color:${r.color}">${t}</span>`;
       if (r.href) t = `<a href="${esc(safeHref(r.href))}">${t}</a>`;
+      // For the editor only: a page for other people does not carry the notes made on it.
+      if (comments) for (const id of r.cm ?? []) if (COMMENT_ID.test(id)) t = `<span data-comment="${id}">${t}</span>`;
       return t;
     })
     .join("");
@@ -289,18 +295,19 @@ function htmlRuns(runs: Run[]): string {
 
 export function toHtml(doc: Doc, opts: { standalone?: boolean } = {}): string {
   const al = (a?: Align) => (a && a !== "left" ? ` style="text-align:${a}"` : "");
+  const runsHtml = (runs: Run[]) => htmlRuns(runs, !opts.standalone);
   const body = doc.blocks
     .map((b) => {
       switch (b.t) {
-        case "h": return `<h${b.level}${al(b.align)}>${htmlRuns(b.runs)}</h${b.level}>`;
-        case "p": return `<p${al(b.align)}>${htmlRuns(b.runs) || "<br>"}</p>`;
-        case "quote": return `<blockquote>${htmlRuns(b.runs)}</blockquote>`;
+        case "h": return `<h${b.level}${al(b.align)}>${runsHtml(b.runs)}</h${b.level}>`;
+        case "p": return `<p${al(b.align)}>${runsHtml(b.runs) || "<br>"}</p>`;
+        case "quote": return `<blockquote>${runsHtml(b.runs)}</blockquote>`;
         case "code": return `<pre><code>${esc(b.text)}</code></pre>`;
         case "list": {
           const tag = b.ordered ? "ol" : "ul";
-          return `<${tag}>${b.items.map((it) => `<li style="margin-left:${it.level * 1.5}em">${htmlRuns(it.runs)}</li>`).join("")}</${tag}>`;
+          return `<${tag}>${b.items.map((it) => `<li style="margin-left:${it.level * 1.5}em">${runsHtml(it.runs)}</li>`).join("")}</${tag}>`;
         }
-        case "table": return `<table>${b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${htmlRuns(c)}</${i ? "td" : "th"}>`).join("")}</tr>`).join("")}</table>`;
+        case "table": return `<table>${b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${runsHtml(c)}</${i ? "td" : "th"}>`).join("")}</tr>`).join("")}</table>`;
         case "img": return /^data:image\/(png|jpeg|gif|webp);base64,/.test(b.src) || /^https?:/.test(b.src) ? `<p><img src="${esc(b.src)}" alt="${esc(b.alt)}"${b.w ? ` width="${b.w}"` : ""}${b.w && b.h ? ` height="${b.h}"` : ""}></p>` : "";
         case "hr": return "<hr>";
         case "pagebreak": return `<div style="page-break-after:always"></div>`;
@@ -327,9 +334,16 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const mediaTypes = new Set<string>();
   let relN = 0;
 
-  const runXml = (r: Run) => {
+  const marks = commentMarks(doc);
+  const noteParts = marks.list.length ? docxCommentParts(marks.list, W_NS) : [];
+  for (const n of noteParts) rels.push(`<Relationship Id="rId${n.kind}" Type="${n.kind === "comments" ? "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" : "http://schemas.microsoft.com/office/2011/relationships/commentsExtended"}" Target="${n.kind}.xml"/>`);
+
+  const runXml = (r: Run, bold = false) =>
+    (marks.before.get(r) ?? []).map((i) => `<w:commentRangeStart w:id="${i}"/>`).join("") + textXml(r, bold)
+    + (marks.after.get(r) ?? []).map((i) => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join("");
+  const textXml = (r: Run, bold: boolean) => {
     const pr = [
-      r.b ? "<w:b/>" : "", r.i ? "<w:i/>" : "", r.u || r.href ? `<w:u w:val="single"/>` : "", r.s ? "<w:strike/>" : "",
+      r.b || bold ? "<w:b/>" : "", r.i ? "<w:i/>" : "", r.u || r.href ? `<w:u w:val="single"/>` : "", r.s ? "<w:strike/>" : "",
       r.code ? `<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>` : "",
       r.href ? `<w:color w:val="0563C1"/>` : r.color && /^#[0-9a-f]{6}$/i.test(r.color) ? `<w:color w:val="${r.color.slice(1).toUpperCase()}"/>` : "",
     ].join("");
@@ -341,8 +355,8 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     return `<w:hyperlink r:id="${id}">${run}</w:hyperlink>`;
   };
   const jc = (a?: Align) => (a && a !== "left" ? `<w:jc w:val="${a === "justify" ? "both" : a}"/>` : "");
-  const para = (style: string | null, runs: Run[], extra = "") =>
-    `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ""}${extra}</w:pPr>${runs.map(runXml).join("")}</w:p>`;
+  const para = (style: string | null, runs: Run[], extra = "", bold = false) =>
+    `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ""}${extra}</w:pPr>${runs.map((r) => runXml(r, bold)).join("")}</w:p>`;
 
   const body: string[] = [];
   let imgN = 0;
@@ -362,7 +376,7 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
       case "table": {
         const w = Math.max(1, ...b.rows.map((r) => r.length));
         body.push(`<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((e) => `<w:${e} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.floor(9000 / w)}"/>`.repeat(w)}</w:tblGrid>${b.rows
-          .map((r, ri) => `<w:tr>${Array.from({ length: w }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9000 / w)}" w:type="dxa"/></w:tcPr>${para(null, (r[j] ?? []).map((x) => (ri === 0 ? { ...x, b: true } : x)))}</w:tc>`).join("")}</w:tr>`)
+          .map((r, ri) => `<w:tr>${Array.from({ length: w }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9000 / w)}" w:type="dxa"/></w:tcPr>${para(null, r[j] ?? [], "", ri === 0)}</w:tc>`).join("")}</w:tr>`)
           .join("")}</w:tbl>`);
         break;
       }
@@ -391,12 +405,13 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const when = opts.when ?? "2026-01-01T00:00:00Z";
 
   return [
-    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...mediaTypes].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${lines.map((k) => `<Override PartName="/word/${k}1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k}+xml"/>`).join("")}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
+    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...mediaTypes].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${lines.map((k) => `<Override PartName="/word/${k}1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k}+xml"/>`).join("")}${noteParts.map((n) => `<Override PartName="/${n.path}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${n.kind}+xml"/>`).join("")}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { path: "_rels/.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
     { path: "docProps/core.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(doc.title)}</dc:title><dc:creator>Web-AIOS Writer</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${when}</dcterms:created></cp:coreProperties>` },
     { path: "word/document.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${body.join("")}${docxSection(page)}</w:body></w:document>` },
     { path: "word/styles.xml", content: styles },
     { path: "word/numbering.xml", content: numbering },
+    ...noteParts.map(({ path, content }) => ({ path, content })),
     ...lines.map((k) => ({ path: `word/${k}1.xml`, content: docxHeaderPart(k, page[k], W_NS) })),
     { path: "word/_rels/document.xml.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>` },
     ...media,
@@ -446,6 +461,14 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
     return undefined;
   };
 
+  const notes = docxComments(text("word/comments.xml"), text("word/commentsExtended.xml"));
+  /** Comments whose range is open where we are, and those that have covered some text. */
+  const open = new Set<string>(), placed = new Set<string>();
+  const markRange = (n: XNode) => {
+    const id = attr(n, "id") ?? "", ln = local(n.name);
+    if (ln === "commentRangeStart" && notes.has(id)) open.add(id);
+    else if (ln === "commentRangeEnd") open.delete(id);
+  };
   const runsOf = (p: XNode): Run[] => {
     const out: Run[] = [];
     const visit = (n: XNode, href?: string) => {
@@ -453,7 +476,14 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
         const ln = local(c.name);
         if (ln === "hyperlink") { const id = attr(c, "id"); visit(c, id ? relMap.get(id) : href); continue; }
         if (WRAPPERS.has(ln) || ln === "fldSimple") { visit(c, href); continue; }
-        if (ln !== "r") continue;
+        if (ln !== "r") { markRange(c); continue; }
+        const mark = child(c, "commentReference"), markId = mark && attr(mark, "id");
+        if (markId !== undefined && notes.has(markId)) {
+          // A comment on a point has only this mark, and goes on the words before it.
+          const before = out[out.length - 1];
+          if (!placed.has(markId) && before) { before.cm = [...(before.cm ?? []), `c${markId}`]; placed.add(markId); }
+          open.delete(markId);
+        }
         const pr = child(c, "rPr");
         const on = (name: string) => { const e = pr && child(pr, name); return !!e && !["0", "false"].includes(attr(e, "val") ?? ""); };
         const u = pr && child(pr, "u");
@@ -475,6 +505,7 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
         if (font && /consolas|courier|mono/i.test(font)) run.code = true;
         if (href) run.href = href;
         if (color && /^[0-9A-F]{6}$/i.test(color) && color.toUpperCase() !== "000000" && !href) run.color = `#${color.toLowerCase()}`;
+        if (open.size) { run.cm = [...open].map((id) => `c${id}`); for (const id of open) placed.add(id); }
         out.push(run);
       }
     };
@@ -550,10 +581,11 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
       if (!marks.includes("br") || marks.includes("t")) paragraph(node);
       if (marks[0] === "t" && marks.includes("br")) blocks.push({ t: "pagebreak" });
       blocks.push(...picturesOf(node));
-    }
+    } else markRange(node);
   }
+  const comments = [...placed].map((id) => notes.get(id)!);
   const page = docxPage(body, (id) => text(inWord(relMap.get(id) ?? "")));
-  return { title, blocks, ...(page ? { page } : {}) };
+  return { title, blocks, ...(page ? { page } : {}), ...(comments.length ? { comments } : {}) };
 }
 
 /* ── .odt (OpenDocument text) ───────────────────────────────────────────── */
@@ -583,15 +615,17 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     const [b, i, u, s, code, color] = key.split("|");
     return [b && `fo:font-weight="bold"`, i && `fo:font-style="italic"`, u && `style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"`, s && `style:text-line-through-style="solid"`, code && `style:font-name="Liberation Mono" fo:font-family="'Liberation Mono'"`, color && `fo:color="${color}"`].filter(Boolean).join(" ");
   };
+  const marks = commentMarks(doc);
   const runsXml = (runs: Run[]) =>
     runs
-      .map((r) => {
-        const inner = r.text.split("\n").map((t) => escapeXml(t).replace(/ {2,}/g, (m) => ` <text:s text:c="${m.length - 1}"/>`).replace(/\t/g, "<text:tab/>")).join("<text:line-break/>");
-        const st = spanName(r);
-        const span = st ? `<text:span text:style-name="${st}">${inner}</text:span>` : inner;
-        return r.href ? `<text:a xlink:type="simple" xlink:href="${escapeXml(r.href)}">${span}</text:a>` : span;
-      })
+      .map((r) => (marks.before.get(r) ?? []).map((i) => odtAnnotation(marks.list[i], i)).join("") + textXml(r) + (marks.after.get(r) ?? []).map((i) => `<office:annotation-end office:name="c${i}"/>`).join(""))
       .join("");
+  const textXml = (r: Run) => {
+    const inner = r.text.split("\n").map((t) => escapeXml(t).replace(/ {2,}/g, (m) => ` <text:s text:c="${m.length - 1}"/>`).replace(/\t/g, "<text:tab/>")).join("<text:line-break/>");
+    const st = spanName(r);
+    const span = st ? `<text:span text:style-name="${st}">${inner}</text:span>` : inner;
+    return r.href ? `<text:a xlink:type="simple" xlink:href="${escapeXml(r.href)}">${span}</text:a>` : span;
+  };
   const paraStyle = (a?: Align) => (a && a !== "left" ? `P_${a}` : "Standard");
   const media: ZipEntry[] = [];
   const mediaParts: Array<{ path: string; type: string }> = [];
@@ -703,13 +737,27 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
     return a === "center" || a === "justify" ? { align: a } : a === "end" || a === "right" ? { align: "right" } : {};
   };
   const numbered = new Map([...all(shared, "list-style"), ...all(content, "list-style")].map((l) => [attr(l, "name") ?? "", kids(l, "list-level-style-number").some((v) => attr(v, "level") === "1")]));
-  const runsOf = (n: XNode, base: Omit<Run, "text"> = {}): Run[] => {
+  const comments: Comment[] = [];
+  /** Comments open where we are: the name that ends each, and its id here. */
+  const open = new Map<string, string>();
+  const ends = new Set(all(content, "annotation-end").map((e) => attr(e, "name")));
+  const runsOf = (n: XNode, format: Omit<Run, "text"> = {}): Run[] => {
     const out: Run[] = [];
     for (const c of n.children) {
+      const base = open.size ? { ...format, cm: [...open.values()] } : format;
       if (typeof c === "string") { if (c) out.push({ text: c, ...base }); continue; }
       const ln = local(c.name);
-      if (ln === "span") out.push(...runsOf(c, { ...base, ...(fmt.get(attr(c, "style-name") ?? "") ?? {}) }));
-      else if (ln === "a") out.push(...runsOf(c, { ...base, href: attr(c, "href") }));
+      if (ln === "annotation") {
+        const id = `c${comments.length}`, name = attr(c, "name");
+        comments.push(odtComment(c, id));
+        if (name !== undefined && ends.has(name)) open.set(name, id);
+        // A comment on a point goes on the words before it.
+        else if (out.length) out[out.length - 1] = { ...out[out.length - 1], cm: [...(out[out.length - 1].cm ?? []), id] };
+        continue;
+      }
+      if (ln === "annotation-end") { open.delete(attr(c, "name") ?? ""); continue; }
+      if (ln === "span") out.push(...runsOf(c, { ...format, ...(fmt.get(attr(c, "style-name") ?? "") ?? {}) }));
+      else if (ln === "a") out.push(...runsOf(c, { ...format, href: attr(c, "href") }));
       else if (ln === "s") out.push({ text: " ".repeat(Number(attr(c, "c") ?? 1)), ...base });
       else if (ln === "tab") out.push({ text: "\t", ...base });
       else if (ln === "line-break") out.push({ text: "\n", ...base });
@@ -770,5 +818,5 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
   };
   read(textRoot);
   const page = odtPage(shared);
-  return { title, blocks, ...(page ? { page } : {}) };
+  return { title, blocks, ...(page ? { page } : {}), ...(comments.length ? { comments } : {}) };
 }
