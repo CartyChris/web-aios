@@ -47,6 +47,8 @@ function tx<T>(stores: string[], mode: IDBTransactionMode, run: (t: IDBTransacti
     const req = run(t);
     t.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
     t.onerror = () => { db.close(); reject(t.error); };
+    // A full disk fails at commit, which ends in "abort" with no "error" before it.
+    t.onabort = () => { db.close(); reject(t.error ?? new Error("The browser stopped the save.")); };
   }));
 }
 
