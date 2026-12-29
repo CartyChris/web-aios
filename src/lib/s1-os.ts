@@ -67,7 +67,7 @@ export function emulatedDecider(signal?: AbortSignal): Decider {
       });
       // An unparseable reply becomes an empty map: every question then shows
       // up as a problem and the gate refuses, which is the honest outcome.
-      return { raw: parseEmulatedReply(res.text) ?? {}, costUsd: res.costUsd };
+      return { raw: parseEmulatedReply(res.text) ?? {}, costUsd: res.costUsd, priceUnknown: !res.priceKnown };
     },
   };
 }

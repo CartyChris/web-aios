@@ -346,6 +346,8 @@ export interface RunTotals {
   tokensIn: number;
   tokensOut: number;
   costUsd: Usd;
+  /** A model with no known price was used, so part of `costUsd` is a stand-in. */
+  priceUnknown?: true;
   ms: Millis;
 }
 

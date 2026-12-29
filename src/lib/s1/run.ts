@@ -39,8 +39,8 @@ export async function runSystemOne(o: RunOptions): Promise<RunReport> {
   const steps: TraceStep[] = [];
   const history: HistoryLine[] = [];
   let refusals = 0;
-  let cost = 0;
-  const end = (status: RunReport["status"], reason: string, handoff: Handoff | null = null): RunReport => ({ status, reason, steps, handoff, costUsd: cost });
+  let cost = 0, priceUnknown = false;
+  const end = (status: RunReport["status"], reason: string, handoff: Handoff | null = null): RunReport => ({ status, reason, steps, handoff, costUsd: cost, priceUnknown });
 
   for (let n = 1; n <= maxSteps; n++) {
     if (o.signal?.aborted) return end("cancelled", "cancelled by the user");
@@ -57,6 +57,7 @@ export async function runSystemOne(o: RunOptions): Promise<RunReport> {
     }
     const latencyMs = Math.max(0, o.now() - t0);
     cost += res.costUsd ?? 0;
+    if (res.priceUnknown && res.costUsd) priceUnknown = true;
 
     const parsed = parseAnswers(res.raw, questions);
     const decision = decide(parsed.answers, o.env.actions);

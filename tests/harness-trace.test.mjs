@@ -386,6 +386,7 @@ test("traceToMarkdown states the outcome, the totals and the span tree, and carr
   assert.ok(md.startsWith("# Run run_1"));
   assert.ok(md.includes("Report ARR for 2026Q1"));
   assert.ok(md.includes("| cost | $0.0220 |"));
+  assert.ok(traceToMarkdown({ ...run, totals: { ...run.totals, priceUnknown: true } }).includes("| cost | $0.0220 (price unknown, a cautious stand-in) |"));
   assert.ok(md.includes("| tokens in | 300 |"));
   assert.ok(md.includes("- run s0 [1000ms $0.0220 300/110tok]"));
   assert.ok(md.includes("  - llm s2 [190ms $0.0100 100/50tok]"));

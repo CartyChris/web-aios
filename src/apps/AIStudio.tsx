@@ -12,6 +12,7 @@ import { upgradeApp } from "@/lib/app-upgrade";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download, relTime, uid } from "@/lib/format";
+import { costLabel } from "@/lib/ai-cost";
 import { dataUrlToBytes } from "@/lib/data-url";
 import { uniquePath } from "@/lib/vfsops";
 import { Tabs, ErrorNote, Empty, Spinner, CopyButton } from "./_ui";
@@ -1188,7 +1189,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
       );
       if (!r.ok) setNote(r.reason);
       else {
-        setNote(`Saved as a new version (${r.changedFiles} file(s), $${r.costUsd.toFixed(4)}). The old one is under Versions.`);
+        setNote(`Saved as a new version (${r.changedFiles} file(s), ${costLabel(r)}). The old one is under Versions.`);
         const next = useUserApps.getState().get(app.id);
         if (next) onUpdated(next);
         rerun();
@@ -1265,7 +1266,7 @@ function VersionPanel({ app, onRan }: { app: UserApp; onRan: () => void }) {
     if (!r.ok) setNote(r.reason);
     else {
       setDetail("");
-      setNote(`Saved as a new version. ${r.changedFiles} file(s), $${r.costUsd.toFixed(4)}.`);
+      setNote(`Saved as a new version. ${r.changedFiles} file(s), ${costLabel(r)}.`);
       onRan();
     }
   };

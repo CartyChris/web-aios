@@ -20,7 +20,7 @@ export interface DshEventMap {
   "step/start": { step: number };
   "system/message": { text: string };
   "user/message": { text: string };
-  "assistant/message": { text: string; reasoning?: string; toolCalls?: ToolCall[]; usage?: { inputTokens: number; outputTokens: number }; costUsd?: number; model?: string };
+  "assistant/message": { text: string; reasoning?: string; toolCalls?: ToolCall[]; usage?: { inputTokens: number; outputTokens: number }; costUsd?: number; priceUnknown?: boolean; model?: string };
   /** A settled attempt that did NOT become history: error, cancellation, retry. */
   "assistant/attempt": { text: string; reason: "error" | "cancelled" | "retried"; error?: string };
   "tool/call": { callId: string; name: string; args: string };

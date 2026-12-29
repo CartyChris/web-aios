@@ -55,6 +55,7 @@ function sumTotals(list: RunTotals[]): RunTotals {
     tokensIn: a.tokensIn + t.tokensIn,
     tokensOut: a.tokensOut + t.tokensOut,
     costUsd: a.costUsd + t.costUsd,
+    ...(a.priceUnknown || t.priceUnknown ? { priceUnknown: true as const } : {}),
     ms: a.ms + t.ms,
   }), { ...ZERO_TOTALS });
 }
@@ -630,7 +631,7 @@ export function taskFromFailure(
 
 /* ── The report ──────────────────────────────────────────────────────────── */
 
-const usd = (n: number): string => `$${n.toFixed(4)}`;
+const cost = (t: RunTotals): string => `$${t.costUsd.toFixed(4)}${t.priceUnknown ? " (price unknown, a cautious stand-in)" : ""}`;
 
 export function suiteToMarkdown(r: EvalSuiteResult): string {
   const lines: string[] = [];
@@ -642,7 +643,7 @@ export function suiteToMarkdown(r: EvalSuiteResult): string {
     `${r.passed} passed · ${r.failed} failed · ${r.nonDiscriminating} non-discriminating `
     + `· ${r.rejected.length} rejected`,
   );
-  lines.push(`${usd(r.totals.costUsd)} over ${r.totals.steps} steps and ${r.totals.llmCalls} model calls.`);
+  lines.push(`${cost(r.totals)} over ${r.totals.steps} steps and ${r.totals.llmCalls} model calls.`);
   lines.push("");
 
   if (r.stale) {
@@ -658,7 +659,7 @@ export function suiteToMarkdown(r: EvalSuiteResult): string {
   for (const res of r.results) {
     lines.push(
       `| \`${res.taskId}\` | ${res.pass ? "yes" : "no"} | ${res.antiPass ? "NO" : "yes"} `
-      + `| ${res.discriminates ? "yes" : "no"} | ${res.totals.steps} | ${usd(res.totals.costUsd)} |`,
+      + `| ${res.discriminates ? "yes" : "no"} | ${res.totals.steps} | ${cost(res.totals)} |`,
     );
   }
   lines.push("");

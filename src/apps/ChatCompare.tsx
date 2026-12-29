@@ -101,7 +101,9 @@ export const usable = (c: Column) => c.state !== "failed" && c.state !== "writin
 export function ComparePicker({ picks, onChange, onClose, sent }: { picks: Pick[]; onChange: (p: Pick[]) => void; onClose: () => void; sent: string }) {
   const ai = useSettings((s) => s.ai);
   const lists = useModelCatalog((s) => s.lists);
-  const { worstUsd } = fitsBudget({ prices: picks.map((p) => modelPrice(p.provider, p.model.trim(), lists)), sent, maxTokens: ai.maxTokens, spentUsd: 0, budgetUsd: 0 });
+  const prices = picks.map((p) => modelPrice(p.provider, p.model.trim(), lists));
+  const unpriced = picks.filter((p, i) => p.model.trim() && prices[i].source === "unknown").map((p) => p.model.trim());
+  const { worstUsd } = fitsBudget({ prices, sent, maxTokens: ai.maxTokens, spentUsd: 0, budgetUsd: 0 });
   const put = (i: number, p: Pick) => onChange(picks.map((x, k) => (k === i ? p : x)));
   return (
     <div className="os-card mb-1.5 !p-2" role="group" aria-label="Models to compare">
@@ -139,7 +141,7 @@ export function ComparePicker({ picks, onChange, onClose, sent }: { picks: Pick[
         <button className="os-btn !min-h-[28px] !py-0.5 text-[11px]" onClick={() => onChange([...picks, { provider: ai.provider, model: "" }])} disabled={picks.length >= MAX_MODELS}>
           <Icon name="plus" size={10} /> Add a model
         </button>
-        <span>At most about {money(worstUsd)} for all {picks.length}, if every answer runs to its full length.</span>
+        <span>At most about {money(worstUsd)} for all {picks.length}, if every answer runs to its full length.{unpriced.length > 0 && ` The price of ${unpriced.join(" and ")} is not known, so a cautious one is counted.`}</span>
       </div>
     </div>
   );

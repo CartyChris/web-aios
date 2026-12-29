@@ -124,6 +124,7 @@ function parseIteration(v: unknown, n: number): LoopIteration | null {
     votes: (v.votes as JudgeVote[] | undefined)?.map((x) => ({ name: x.name, pass: x.pass, detail: x.detail, ...(x.p === undefined ? {} : { p: x.p }) })),
     defects: (v.defects as Defect[] | undefined)?.map((x) => ({ severity: x.severity, issue: x.issue })),
     files: extractFiles(v.action),
+    ...(v.priceUnknown === true ? { priceUnknown: true as const } : {}),
     ...(v.dropped ? { dropped: true as const } : {}),
   };
 }
@@ -174,7 +175,7 @@ export function describeStopped(cp: LoopCheckpoint): { text: string; note: strin
   const n = cp.iterations.length;
   const final = cp.phase === "final";
   return {
-    text: `This loop stopped ${final ? "before its final pass, " : ""}after round ${n} of ${cp.inputs.maxIters}. ${money(cp.spent)} spent.`,
+    text: `This loop stopped ${final ? "before its final pass, " : ""}after round ${n} of ${cp.inputs.maxIters}. ${money(cp.spent)} spent${cp.iterations.some((i) => i.priceUnknown) ? ", part of it at a price that is not known" : ""}.`,
     note: cp.busy ? `${final ? "The final pass" : `Round ${n + 1}`} was cut off while the model was working. What that cost is not known, so it is not counted here.` : null,
     action: final ? "Resume the final pass" : `Resume from round ${n + 1}`,
   };

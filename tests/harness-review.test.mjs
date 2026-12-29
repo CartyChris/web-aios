@@ -5,7 +5,7 @@ import { addRun, readSaved, summarise, RUN_CAP, REVIEW_CAP } from "../.test-buil
 import { alreadyFailed, canBecomeTest, needsSignOff, signedNote, signOff, testFromRun, toSign } from "../.test-build/harness/sign-off.js";
 import { DOD_EXPLORATORY } from "../.test-build/harness/config.js";
 import { evaluateDod } from "../.test-build/harness/dod.js";
-import { runSuite } from "../.test-build/harness/evals.js";
+import { runSuite, suiteToMarkdown } from "../.test-build/harness/evals.js";
 import { SEED_TASKS } from "../.test-build/harness/tasks.js";
 import { addPast, agentKey, historyFrom, historyLine, pastFrom, readPast, SWARM_HISTORY_CAP } from "../.test-build/harness/swarm-history.js";
 import { bidRequestFor, profilesForFormation, rankAgents, skillsFor } from "../.test-build/harness/swarm.js";
@@ -135,4 +135,13 @@ test("history is capped at 300 with the newest kept, and what is read back is ch
   assert.deepEqual(readPast(JSON.parse(JSON.stringify(past))), past);
   assert.deepEqual(readPast([null, {}, { ...past[0], costUsd: -1 }, { ...past[0], skills: [1] }, { ...past[0], at: "x" }]), []);
   assert.deepEqual(readPast("x"), []);
+});
+
+test("a run on a model with no known price says so in the list, after a reload and in the suite's report", async () => {
+  const totals = { steps: 2, costUsd: 0.01, ms: 5 };
+  const [known, unknown] = [await finished(), await finished({ runId: "r2", totals: { ...totals, priceUnknown: true } })];
+  assert.deepEqual(reload([known, unknown]).runs.map((r) => r.priceUnknown === true), [false, true]);
+  const suite = (t) => suiteToMarkdown({ suiteId: "s", fingerprint: "f", passed: 0, failed: 0, nonDiscriminating: 0, rejected: [], totals: { ...totals, llmCalls: 1, ...t }, results: [], deltas: [] });
+  assert.match(suite({ priceUnknown: true }), /\$0\.0100 \(price unknown, a cautious stand-in\) over 2 steps/);
+  assert.match(suite({}), /\$0\.0100 over 2 steps/);
 });

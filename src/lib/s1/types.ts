@@ -91,6 +91,8 @@ export interface DeciderResponse {
   costUsd?: number;
   /** True when costUsd is an estimate rather than a billed figure. */
   costEstimated?: boolean;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
   model?: string;
 }
 
@@ -151,4 +153,6 @@ export interface RunReport {
   steps: TraceStep[];
   handoff: Handoff | null;
   costUsd: number;
+  /** Part of `costUsd` is a stand-in for a model with no known price. */
+  priceUnknown: boolean;
 }

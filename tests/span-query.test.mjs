@@ -41,6 +41,11 @@ test("cost per completed task charges failures to the successes", () => {
   assert.ok(Math.abs(r.successRate - 2 / 3) < 1e-9);
 });
 
+test("a task says when the price of one of its models is not known", () => {
+  const r = costPerTask([S({ id: "a", runId: "A", costUsd: 0.1 }), S({ id: "b", runId: "B", costUsd: 0.1 }), S({ id: "c", runId: "B", costUsd: 0.2, priceUnknown: true })]);
+  assert.deepEqual(r.tasks.map((t) => [t.key, t.priceUnknown]), [["A", false], ["B", true]]);
+});
+
 test("a task whose model calls all returned nothing failed; no completions gives null, not zero", () => {
   const r = costPerTask([S({ id: "x", runId: "X", text: "  ", costUsd: 0.01 })]);
   assert.equal(r.failed, 1);

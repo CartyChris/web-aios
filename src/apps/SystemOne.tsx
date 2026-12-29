@@ -266,7 +266,7 @@ function HarnessTab(props: Shared) {
           {pending && <EscalationCard pending={pending} />}
           {report && (
             <div className={cn("rounded-lg border p-2 text-[12px]", report.status === "completed" ? "border-emerald-400/50" : "border-amber-400/50")}>
-              <span className="font-semibold">{report.status}</span> · {report.reason} · {report.steps.length} step(s) · ${report.costUsd.toFixed(6)}{report.steps.some((s) => s.costEstimated) ? " est." : ""}
+              <span className="font-semibold">{report.status}</span> · {report.reason} · {report.steps.length} step(s) · ${report.costUsd.toFixed(6)}{report.steps.some((s) => s.costEstimated) ? " est." : ""}{report.priceUnknown ? " (price unknown, a cautious stand-in)" : ""}
               {report.handoff && <div className="mt-1 text-[11px] text-[var(--muted)]">Handed off with the full state, {Object.keys(report.handoff.questions).length} questions and their probabilities (see the last step).</div>}
             </div>
           )}

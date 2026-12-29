@@ -119,3 +119,17 @@ test("a round whose output was not kept is not reported to the final pass as emp
   await runAgentLoop({ objective: "x", maxIters: 2, judge: { model: "j", finalPass: true }, resume: { iterations: its, spent: 0.02, phase: "final" } });
   assert.match(calls[0].prompt, /Attempt 1\nPlan: p\nVerifier: no\nResult: \(not kept\)/);
 });
+
+test("a round with a model of no known price says so, and so does the total", async () => {
+  const saw = [], flags = (r) => r.iterations.map((i) => i.priceUnknown === true);
+  model((r) => (r === "act" ? ART : r === "judge" ? FAIL : "step"));
+  const known = await runAgentLoop({ objective: "x", maxIters: 1 });
+  assert.deepEqual([known.priceUnknown === true, flags(known)], [false, [false]]);
+  const ask = globalThis.__ask;
+  let n = 0;
+  globalThis.__ask = async (o) => ({ ...await ask(o), priceKnown: ++n > 3 }); // the first round only
+  const r = await runAgentLoop({ objective: "x", maxIters: 2, onEvent: (e) => { if (e.type === "cost") saw.push(e.priceUnknown); } });
+  assert.deepEqual([r.priceUnknown, flags(r), new Set(saw)], [true, [true, false], new Set([true])]);
+  const on = await runAgentLoop({ objective: "x", maxIters: 3, resume: { iterations: r.iterations, spent: r.costUsd, phase: "round" } });
+  assert.equal(on.priceUnknown, true, "also after it is carried on");
+});

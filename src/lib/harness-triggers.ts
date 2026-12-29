@@ -8,6 +8,7 @@ import { useSettings } from "@/kernel/settings";
 import { useJobs } from "@/kernel/jobs";
 import { registerAiosModule } from "./aios-api";
 import { uid } from "./format";
+import { costLabel } from "./ai-cost";
 import { createDedupeLedger, decideFire, eventMatches, pathMatches, type DedupeLedger } from "./harness/triggers";
 import { DEFAULT_LOOP_CONFIG } from "./harness/config";
 import type { TriggerKind } from "./harness/types";
@@ -124,7 +125,7 @@ async function dispatch(kind: TriggerKind, signal: string, payload: unknown, onl
         ...attempt,
         id: uid("att"),
         reason: "completed",
-        detail: `${result.status} · ${result.totals.steps} steps · $${result.totals.costUsd.toFixed(4)}`,
+        detail: `${result.status} · ${result.totals.steps} steps · ${costLabel({ costUsd: result.totals.costUsd, priceKnown: !result.totals.priceUnknown })}`,
         runId: result.runId,
       });
     } catch (e) {

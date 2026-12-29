@@ -45,7 +45,8 @@ export type LoopEvent =
   | { type: "phase"; phase: string }
   | { type: "live"; text: string; reasoning?: string }
   | { type: "iteration"; iteration: LoopIteration }
-  | { type: "cost"; costUsd: number }
+  /** Both are about the whole run so far. */
+  | { type: "cost"; costUsd: number; priceUnknown: boolean }
   /** Everything a later run needs to carry on from here (AgentLoopOptions.resume). */
   | { type: "checkpoint"; iterations: LoopIteration[]; spent: number; phase: LoopPhase };
 
@@ -80,6 +81,8 @@ export interface LoopResult {
   /** Never empty. `source` says how honest it is. */
   final: { text: string; files: LoopFile[]; source: "verified" | "final-pass" | "best-attempt" | "fallback"; by?: string };
   costUsd: number;
+  /** A model with no known price was used, so part of `costUsd` is a stand-in. */
+  priceUnknown: boolean;
   stopped: "converged" | "iterations" | "price-cap" | "aborted" | "budget" | "error";
   /** What the provider said, when `stopped` is "error". */
   error?: string;
@@ -150,8 +153,7 @@ Pass only if the result actually meets the definition of done. A plausible-sound
     const name = `Jev · ${j.decider.label}`;
     try {
       const res = await j.decider.decide({ state, questions });
-      spent += res.costUsd ?? 0;
-      emit({ type: "cost", costUsd: spent });
+      charge({ costUsd: res.costUsd ?? 0, priceKnown: !res.priceUnknown });
       const parsed = parseAnswers(res.raw, questions);
       const a = parsed.answers.meets_definition_of_done;
       const q = parsed.answers.quality;
@@ -179,7 +181,12 @@ high = the definition of done is not met or it does not work; medium = works but
   let spent = opts.resume?.spent ?? 0;
   let stopped: LoopResult["stopped"] = "iterations";
   let failure: string | undefined;
-  const charge = (r: AskResult) => { spent += r.costUsd; emit({ type: "cost", costUsd: spent }); };
+  let priceUnknown = iterations.some((i) => i.priceUnknown), roundUnknown = false;
+  const charge = (r: Pick<AskResult, "costUsd" | "priceKnown">) => {
+    spent += r.costUsd;
+    if (r.priceKnown === false && r.costUsd > 0) priceUnknown = roundUnknown = true;
+    emit({ type: "cost", costUsd: spent, priceUnknown });
+  };
 
   const stopsAfter = (i: LoopIteration) => shouldStop(!!i.verdict?.pass, { stopOnPass, gauntlet: !!opts.gauntlet, round: i.n });
   const checkpoint = (phase: LoopPhase) => emit({ type: "checkpoint", iterations: [...iterations], spent, phase });
@@ -197,6 +204,7 @@ high = the definition of done is not met or it does not work; medium = works but
 
       const t0 = performance.now();
       const before = spent;
+      roundUnknown = false;
       const ctx = learnings.length ? `\n\nWhat previous attempts established:\n${learnings.map((l, i) => `${i + 1}. ${l}`).join("\n")}` : "";
 
       // PLAN — the judge can take the first plan, so a strong model sets the
@@ -277,7 +285,7 @@ high = the definition of done is not met or it does not work; medium = works but
 
       const iteration: LoopIteration = {
         n, plan: plan.text, action: action.text, verdict, learning,
-        ms: Math.round(performance.now() - t0), costUsd: spent - before,
+        ms: Math.round(performance.now() - t0), costUsd: spent - before, ...(roundUnknown ? { priceUnknown: true as const } : {}),
         planner: label(planner), actor: label(producer), rescued: action.rescued,
         votes: pendingVotes, defects: pendingDefects, bar: pendingBar, files: extractFiles(action.text),
       };
@@ -302,7 +310,7 @@ high = the definition of done is not met or it does not work; medium = works but
   }
 
   const final = await finalize();
-  return { iterations, final: { ...final, files: filesOf(final.text) }, costUsd: spent, stopped, ...(failure ? { error: failure } : {}) };
+  return { iterations, final: { ...final, files: filesOf(final.text) }, costUsd: spent, priceUnknown, stopped, ...(failure ? { error: failure } : {}) };
 
   async function finalize(): Promise<{ text: string; source: LoopResult["final"]["source"]; by?: string }> {
     const picked = pickResult(iterations);

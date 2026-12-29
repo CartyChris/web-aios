@@ -32,6 +32,8 @@ export interface RunSummary {
   pendingHuman: string[];
   steps: number;
   costUsd: number;
+  /** Part of `costUsd` is a stand-in for a model with no known price. */
+  priceUnknown?: true;
   ms: number;
   flags: string[];
   startedAt: number;
@@ -57,6 +59,7 @@ export function summarise(r: RunResult, tracePath: string, dod?: DefinitionOfDon
     pendingHuman: r.verdict?.pendingHuman ?? [],
     steps: r.totals.steps,
     costUsd: r.totals.costUsd,
+    ...(r.totals.priceUnknown ? { priceUnknown: true as const } : {}),
     ms: r.totals.ms,
     flags: r.flags.map((f) => f.code),
     startedAt: r.startedAt,
@@ -142,7 +145,7 @@ function readRun(v: unknown): RunSummary | null {
     // A review says what was decided, so the two can never disagree.
     pass: review ? review.verdict.pass : typeof v.pass === "boolean" ? v.pass : null,
     pendingHuman: review ? review.verdict.pendingHuman : strings(v.pendingHuman),
-    steps: num("steps"), costUsd: num("costUsd"), ms: num("ms"), flags: strings(v.flags), startedAt: num("startedAt"),
+    steps: num("steps"), costUsd: num("costUsd"), ...(v.priceUnknown === true ? { priceUnknown: true as const } : {}), ms: num("ms"), flags: strings(v.flags), startedAt: num("startedAt"),
     tracePath: typeof v.tracePath === "string" ? v.tracePath : "",
     ...(review ? { review } : {}),
   };

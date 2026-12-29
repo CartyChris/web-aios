@@ -233,3 +233,8 @@ test("the router zip is a stored archive with correct signatures and CRCs", () =
   assert.equal(u32(14), crc32(new TextEncoder().encode("123456789")));
   assert.deepEqual([...z.slice(z.length - 22, z.length - 18)], [0x50, 0x4b, 0x05, 0x06]);
 });
+
+test("the report says when the decider's price is not known", async () => {
+  const run = (priceUnknown) => { const d = scriptedOrderDecider(); return runSystemOne({ goal: ORDER_DESK_GOAL, env: createOrderDesk(), decider: { ...d, decide: async (r) => ({ ...await d.decide(r), costUsd: 0.01, priceUnknown }) }, now: clock() }); };
+  assert.deepEqual([(await run(true)).priceUnknown, (await run(undefined)).priceUnknown], [true, false]);
+});

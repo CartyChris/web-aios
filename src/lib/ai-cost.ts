@@ -88,8 +88,8 @@ export function unpricedNote(unpriced: number, spent: number): string | null {
 
 /** One call's cost in words. */
 export function costLabel(c: { costUsd: number; priceKnown?: boolean }): string {
-  if (c.priceKnown === false) return `price unknown, counted as ~$${c.costUsd.toFixed(4)}`;
-  return c.costUsd > 0 ? `~$${c.costUsd.toFixed(4)}` : "no cost";
+  if (!(c.costUsd > 0)) return "no cost";
+  return `${c.priceKnown === false ? "price unknown, counted as " : ""}~$${c.costUsd.toFixed(4)}`;
 }
 
 /* ── Several models at once ──────────────────────────────────────────────── */

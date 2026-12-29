@@ -83,6 +83,8 @@ test("a run belongs to another tab only while that tab is heard from", () => {
 
 test("the offer says where it stopped, what it spent and what is not known", () => {
   assert.deepEqual(describeStopped(cp()), { text: "This loop stopped after round 3 of 8. $0.42 spent.", note: null, action: "Resume from round 4" });
+  const unpriced = parse(cp({ iterations: [round(1), round(2, { priceUnknown: true }), round(3)] }));
+  assert.match(describeStopped(unpriced).text, /\$0\.42 spent, part of it at a price that is not known\./);
   assert.match(describeStopped(cp({ busy: true })).note, /^Round 4 was cut off.*not known/);
   const f = describeStopped(cp({ phase: "final", busy: true, spent: 0.0042 }));
   assert.equal(f.text, "This loop stopped before its final pass, after round 3 of 8. $0.0042 spent.");

@@ -41,6 +41,8 @@ export interface ModelReply {
   toolCalls?: ToolCall[];
   usage?: { inputTokens: number; outputTokens: number };
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
   model?: string;
 }
 export type ModelFn = (req: ModelRequest, stream?: { onDelta?: (d: string) => void; onReasoning?: (d: string) => void }) => Promise<ModelReply>;
@@ -137,6 +139,7 @@ export async function runTurn(input: string, d: TurnDeps): Promise<TurnResult> {
         ...(r.toolCalls?.length ? { toolCalls: r.toolCalls } : {}),
         ...(r.usage ? { usage: r.usage } : {}),
         ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}),
+        ...(r.priceUnknown ? { priceUnknown: true } : {}),
         ...(r.model ? { model: r.model } : {}),
       });
       const calls = r.toolCalls ?? [];

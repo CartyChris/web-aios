@@ -10,6 +10,7 @@ import { useUnpricedNote } from "@/kernel/ai-spend";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
+import { costLabel } from "@/lib/ai-cost";
 import { Markdown, CopyButton, ErrorNote, Tabs, Slider, Toggle } from "./_ui";
 import {
   floorFor, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents, skillsFor,
@@ -61,6 +62,8 @@ export interface AgentRun {
   output: string;
   ms?: number;
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
   error?: string;
   /** How the agent was started, and how many characters it inherited. */
   contextMode?: ContextMode;
@@ -292,6 +295,7 @@ export default function Swarm({}: AppProps) {
   }, []);
 
   const totalCost = useMemo(() => Object.values(runs).reduce((a, r) => a + (r.costUsd ?? 0), 0), [runs]);
+  const cost = costLabel({ costUsd: totalCost, priceKnown: !Object.values(runs).some((r) => r.priceUnknown) });
   const active = agents.filter((a) => a.enabled);
 
   const launch = useCallback(async () => {
@@ -433,7 +437,7 @@ export default function Swarm({}: AppProps) {
         results.push({ agent, text: res.text });
         upstream.push({ agentId: agent.id, agentName: agent.name, role: agent.role, text: res.text });
         prior.push({ agentId: agent.id, agentName: agent.name, role: agent.role, text: res.text });
-        setRuns((r) => ({ ...r, [agent.id]: { agentId: agent.id, status: "done", output: res.text, ms: res.ms, costUsd: res.costUsd, contextMode: mode, inheritedChars: ctx.inheritedChars } }));
+        setRuns((r) => ({ ...r, [agent.id]: { agentId: agent.id, status: "done", output: res.text, ms: res.ms, costUsd: res.costUsd, ...(res.priceKnown ? {} : { priceUnknown: true }), contextMode: mode, inheritedChars: ctx.inheritedChars } }));
         ledger.set(agent.id, { status: "done", output: res.text, costUsd: res.costUsd, ms: res.ms });
       } catch (e) {
         if ((e as Error).name === "AbortError") return;
@@ -577,7 +581,7 @@ export default function Swarm({}: AppProps) {
       "",
       `> Formation: ${FORMATIONS.find((f) => f.id === formationId)?.name ?? "custom"}`,
       `> Run: ${new Date().toISOString()}`,
-      `> Estimated cost: $${totalCost.toFixed(4)}`,
+      `> Estimated cost: ${cost}`,
       "",
       "## Question",
       "",
@@ -591,7 +595,7 @@ export default function Swarm({}: AppProps) {
       lines.push(`### ${a.name}`, "", `_${a.role}_`, "", r?.output || `_(${r?.status ?? "not run"}${r?.error ? `: ${r.error}` : ""})_`, "");
     }
     return lines.join("\n");
-  }, [question, formationId, totalCost, synthesis, active, runs]);
+  }, [question, formationId, cost, synthesis, active, runs]);
 
   return (
     <div className="flex h-full flex-col">
@@ -653,7 +657,7 @@ export default function Swarm({}: AppProps) {
                 {FORMATIONS.find((f) => f.id === formationId)?.description}
               </span>
               <div className="flex-1" />
-              {totalCost > 0 && <span className="os-chip">~${totalCost.toFixed(4)}</span>}
+              {totalCost > 0 && <span className="os-chip">{cost}</span>}
               {(synthesis || Object.keys(runs).length > 0) && (
                 <>
                   <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/swarm/${Date.now()}.md`, report(), { appId: "swarm" }); notifySaved({ title: "Report saved to Files" }); }}>
