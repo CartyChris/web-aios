@@ -63,3 +63,12 @@ test("conflict copy names", () => {
   assert.equal(conflictCopyPath("a/b.tar.gz"), "a/b.tar (from computer).gz");
   assert.equal(conflictCopyPath(".env"), ".env (from computer)");
 });
+
+test("a second conflict gets its own copy, beside the first one's", () => {
+  const copy = "a (from computer).md";
+  const base = { "a.md": { l: "2", r: "2" }, [copy]: { l: "9", r: "9" } };
+  const copyOf = (local, remote) => planSync(local, remote, base).actions.find((a) => a.kind === "conflict").copyPath;
+  assert.equal(copyOf([f("a.md", "3"), f(copy, "9")], [f("a.md", "4"), f(copy, "9")]), "a (from computer 2).md");
+  assert.equal(copyOf([f("a.md", "3")], [f("a.md", "4"), f(copy, "9")]), "a (from computer 2).md", "a copy only the computer still has");
+  assert.equal(copyOf([f("a.md", "3"), f(copy, "9"), f("a (from computer 2).md", "8")], [f("a.md", "4")]), "a (from computer 3).md");
+});
