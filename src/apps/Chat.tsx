@@ -18,12 +18,12 @@ import { Markdown, CopyButton, ErrorNote, Empty, Spinner } from "./_ui";
 import { useAsked, useReveal } from "./_asked";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
-import { useCompare, usable, ComparePicker, CompareColumns } from "./ChatCompare";
+import { useCompare, usable, ComparePicker, CompareColumns, type CompareRun } from "./ChatCompare";
 import { registerContextTarget } from "@/kernel/ctxmenu";
 import type { MenuItem } from "@/lib/ctxmenu";
 import {
   cutForRegenerate, cutForEdit, branchTurns, branchTitle, withAttachments, searchThreads, threadMarkdown, ATTACH_MAX_CHARS,
-  editSent, forkAt, showVersion, versionOf, pruneForks, addAnswers, type Forks,
+  editSent, forkAt, showVersion, versionOf, pruneForks, addAnswers, savedCompare, type Forks,
 } from "@/lib/chat-thread";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -70,6 +70,8 @@ export interface Thread {
   /** Other versions of this conversation, where a message was edited and
    *  branched (lib/chat-thread.ts). `turns` is always the one shown. */
   forks?: Forks<Turn>;
+  /** A question several models answered, until one answer is chosen. Read it with savedCompare. */
+  compare?: CompareRun;
 }
 
 export interface Persona {
@@ -111,7 +113,10 @@ interface ChatState {
   branchInPlace: (threadId: string, turnId: string, turn: Turn) => Turn[] | null;
   /** Step to another version at this message. */
   stepVersion: (threadId: string, turnId: string, step: number) => void;
-  /** Add a compared question with its answers, one of them shown. */
+  /** Save answers that wait for a choice. After the first save, only while they still wait. */
+  keepCompare: (run: CompareRun, began: boolean) => void;
+  dropCompare: (threadId: string) => void;
+  /** Add a compared question with its answers, one of them shown. They wait no longer. */
   addCompared: (threadId: string, question: Turn, answers: Turn[], chosen: number) => void;
 }
 
@@ -197,9 +202,16 @@ export const useChat = create<ChatState>()(
         set((s) => ({ threads: s.threads.map((t) => (t.id === threadId ? { ...t, ...showVersion<Turn>(t, turnId, step) } : t)) }));
       },
 
+      keepCompare: (run, began) =>
+        set((s) => ({
+          threads: s.threads.map((t) => (t.id === run.threadId && (began || t.compare?.question?.id === run.question.id) ? { ...t, compare: savedCompare<Turn>(run, t.id) ?? undefined } : t)),
+        })),
+
+      dropCompare: (threadId) => set((s) => ({ threads: s.threads.map((t) => (t.id === threadId ? { ...t, compare: undefined } : t)) })),
+
       addCompared: (threadId, question, answers, chosen) =>
         set((s) => ({
-          threads: s.threads.map((t) => (t.id === threadId ? { ...t, title: titleAfter(t, question), ...addAnswers<Turn>(t, question, answers, chosen), updatedAt: Date.now() } : t)),
+          threads: s.threads.map((t) => (t.id === threadId ? { ...t, title: titleAfter(t, question), ...addAnswers<Turn>(t, question, answers, chosen), compare: undefined, updatedAt: Date.now() } : t)),
         })),
 
       setThreadModel: (threadId, provider, model) =>
@@ -211,6 +223,7 @@ export const useChat = create<ChatState>()(
 followTabs(useChat, { own: ["activeId"], held: (id) => streaming.has(id) });
 
 const MAX_ATTACH = 5;
+const keepCompare = (run: CompareRun, began: boolean) => useChat.getState().keepCompare(run, began);
 
 export default function Chat({ args, win }: AppProps) {
   const chat = useChat();
@@ -234,7 +247,7 @@ export default function Chat({ args, win }: AppProps) {
   const [picker, setPicker] = useState<{ open: boolean; q: string }>({ open: false, q: "" });
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
-  const compare = useCompare();
+  const compare = useCompare(keepCompare);
   const unpriced = useUnpricedNote();
 
   const allPersonas = useMemo(() => [...PERSONAS, ...chat.personas], [chat.personas]);
@@ -244,7 +257,8 @@ export default function Chat({ args, win }: AppProps) {
   const effModel = thread?.model ?? settings.ai.model;
   // Answers waiting for a choice follow the thread as it stands, so it must not
   // change under them.
-  const pending = compare.run?.threadId === thread?.id ? compare.run : null;
+  const saved = useMemo(() => (thread ? savedCompare<Turn>(thread.compare, thread.id) : null), [thread]);
+  const pending = compare.run && compare.run.threadId === thread?.id ? compare.run : saved;
   const busy = answering || compare.running || pending !== null;
 
   // A thread must always exist, otherwise the composer has nowhere to write.
@@ -355,13 +369,9 @@ export default function Chat({ args, win }: AppProps) {
       } : {}),
     };
     if (compare.picks) {
-      // Another thread's answers would be lost if this comparison took their place.
-      const waiting = chat.threads.find((t) => t.id === compare.run?.threadId);
       const system = (allPersonas.find((p) => p.id === thread.personaId) ?? PERSONAS[0]).prompt;
       const history: ChatMessage[] = [...thread.turns, userTurn].filter((t) => !t.error).map((t) => ({ role: t.role, content: t.sent ?? t.content }));
-      const no = waiting
-        ? `Answers are still waiting for a choice in "${waiting.title}". Choose one there or discard them first.`
-        : compare.refuse([withPersona(system), ...history.map((m) => m.content)].join(" "));
+      const no = compare.refuse([withPersona(system), ...history.map((m) => m.content)].join(" "));
       setError(no);
       if (no) return;
       setInput("");
@@ -412,7 +422,7 @@ export default function Chat({ args, win }: AppProps) {
     chat.addCompared(thread.id, pending.question, answers, kept.indexOf(picked));
     // The next question goes to the model that was chosen.
     if (picked.provider !== effProvider || picked.model !== effModel) chat.setThreadModel(thread.id, picked.provider, picked.model);
-    compare.clear();
+    compare.clear(pending.threadId);
     if (compare.picks) compare.toggle(picked);
   }, [pending, thread, chat, compare, effProvider, effModel]);
 
@@ -420,8 +430,9 @@ export default function Chat({ args, win }: AppProps) {
     if (!pending) return;
     setInput((now) => now || pending.question.content);
     setAttached((pending.question.attachments ?? []).map((f) => f.path));
-    compare.clear();
-  }, [pending, compare]);
+    chat.dropCompare(pending.threadId);
+    compare.clear(pending.threadId);
+  }, [pending, chat, compare]);
 
   const branch = useCallback((turnId: string) => {
     if (!thread) return;

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cutForRegenerate, cutForEdit, branchTurns, historyFor, withAttachments, searchThreads, threadMarkdown, branchTitle,
-  editSent, forkAt, showVersion, versionOf, pruneForks, readForks, addAnswers, MAX_VERSIONS,
+  editSent, forkAt, showVersion, versionOf, pruneForks, readForks, addAnswers, savedCompare, MAX_VERSIONS,
 } from "../.test-build/chat-thread.js";
 
 const T = [
@@ -147,4 +147,27 @@ test("a compared question keeps the answers that were not chosen as versions", (
   assert.deepEqual(versionOf(th, 5), { at: 1, of: 3 });
   assert.equal(ids(showVersion(th, "y", 1)), "u1 a1 u2 a2 q z");
   assert.deepEqual(addAnswers({ turns: [] }, u("q"), [a("only")], 0), { turns: [u("q"), a("only")], forks: {} });
+});
+
+test("compared answers are kept until one is chosen; one still being written reads as stopped", () => {
+  const charge = { tokensIn: 10, tokensOut: 5, costUsd: 0.01, estimated: false, priceKnown: false };
+  const run = { threadId: "t", question: T[0], columns: [
+    { provider: "openai", model: "a", text: "Paid for.", reasoning: "why", state: "done", ms: 900, charge },
+    { provider: "openai", model: "b", text: "Half an ans", reasoning: "", state: "writing" },
+    { provider: "openai", model: "c", text: "", reasoning: "", state: "failed", error: "No key.", ms: 3 },
+  ] };
+  const back = savedCompare(JSON.parse(JSON.stringify(savedCompare(run, "t"))), "t");
+  assert.deepEqual(back, { ...run, columns: [run.columns[0], { ...run.columns[1], state: "stopped" }, run.columns[2]] });
+});
+
+test("saved comparisons are bounded, and damaged ones are not shown", () => {
+  const col = { provider: "p", model: "m", text: "x", reasoning: "", state: "done" };
+  const long = savedCompare({ question: T[0], columns: [{ ...col, text: "x".repeat(500_000), reasoning: "y".repeat(500_000) }] }, "t");
+  assert.ok(JSON.stringify(long).length < 130_000);
+  assert.match(long.columns[0].text, /cut off here/, "a cut answer says so");
+  assert.deepEqual(savedCompare(long, "t"), long, "and is not cut again when it is read");
+  assert.equal(savedCompare({ question: T[0], columns: Array(9).fill(col) }, "t").columns.length, 4);
+  for (const bad of [undefined, null, "x", [], {}, { question: T[0] }, { question: T[1], columns: [col] }, { question: T[0], columns: [] }, { question: T[0], columns: [null, { ...col, text: 4 }] }]) assert.equal(savedCompare(bad, "t"), null);
+  const odd = savedCompare({ question: T[0], columns: [{ ...col, state: "?", ms: "1", error: 5, charge: { costUsd: null } }] }, "t").columns[0];
+  assert.deepEqual(odd, { ...col, state: "stopped" });
 });
