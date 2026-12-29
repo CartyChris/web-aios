@@ -160,3 +160,11 @@ test("a relative import finds its file the way a bundler does, and cannot leave 
 test("files that import each other do not hang the preview", () => {
   assert.ok(buildPreview([f("src/main.ts", 'import "./a";'), f("src/a.ts", 'import "./main";')], "vite-vanilla").html);
 });
+
+test("a project whose code mentions <!--, <script and </script> still previews", () => {
+  const code = 'const open = "<!--", tag = "<script>", end = "</script>"; document.body.textContent = open + tag + end;';
+  const { html } = buildPreview([{ path: "src/main.ts", content: code }, { path: "package.json", content: "{}" }], "vite-ts");
+  const data = html.slice(html.indexOf("window.__FILES"), html.indexOf("</script>", html.indexOf("window.__FILES")));
+  assert.doesNotMatch(data, /<!--|<script|<\/script/i);
+  assert.equal(new Function("window", `${data}; return window.__FILES["src/main.ts"]`)({}), code);
+});

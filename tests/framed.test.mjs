@@ -16,6 +16,13 @@ test("the bridge is the first thing in the document, and saved text cannot break
   assert.ok(html.indexOf("<script>") < html.indexOf("<title>"));
   assert.equal(html.match(/<\/script>/g).length, 1); assert.equal(w.localStorage.getItem("a"), evil.a);
 });
+test("an app with no head, a <header>, or a script before its head still finds localStorage ready", () => {
+  const first = "<script>localStorage.getItem('n')</script>";
+  for (const app of [`<title>Notes</title>${first}<header>Notes</header>`, `<!-- <head> -->${first}`, `<!doctype html>${first}<html><head></head></html>`]) {
+    const out = F.injectHost(app, { token: "T", origin: "https://os", ls: {}, ai: false });
+    assert.ok(out.startsWith("<!doctype html><script>(function(){") && out.endsWith(app), app);
+  }
+});
 test("localStorage behaves like the real one, and every change is sent home", () => {
   const { w, sent } = frame({ seen: "1" }), s = w.localStorage;
   s.setItem("n", 5); s.plain = "x"; assert.equal(s.getItem("n"), "5"); assert.equal(s.plain, "x"); assert.equal(s.getItem("nope"), null); assert.equal(s.nope, undefined);

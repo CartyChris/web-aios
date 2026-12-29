@@ -5,24 +5,51 @@
  *    picked up immediately but the app still opens on a plane.
  *  - Static assets: stale-while-revalidate — instant, and refreshed in the
  *    background.
+ *  - The big engines (/wllama/, /linux/): cache-first, in a cache of their own that outlives a
+ *    deploy and goes when the engines themselves change.
  *  - API calls: never cached. A cached AI response or a cached proxy fetch
  *    would be actively wrong.
  */
-const VERSION = "webaios-v1";
+/* The page registers this file as /sw.js?v=<build>&e=<engines> (next.config.ts makes both), so a
+ * deploy is a new worker with caches of its own. */
+const param = (name) => new RegExp(`[?&]${name}=([\\w.-]{1,64})`).exec(self.location.search || "")?.[1] ?? "v1";
+const VERSION = `webaios-${param("v")}`;
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
-const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
+const ENGINES = `webaios-engines-${param("e")}`;
+const PRECACHE = ["/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
+const BUILT = "/_next/static/";
+
+/** Keep files of this build that are not kept yet. A name with a hash in it always means the same
+ *  file, so one the last build kept is copied over. One that fails is left for the next visit. */
+const keep = async (paths) => {
+  const c = await caches.open(ASSETS);
+  await Promise.all(paths.map(async (p) => {
+    if (await c.match(p)) return;
+    const res = (await caches.match(p)) ?? (await fetch(p).catch(() => null));
+    if (res?.ok) await c.put(p, res);
+  }));
+};
+/** The desktop and every script, style and font it names: the page loaded those before there was
+ *  a worker to see them go by. */
+const keepDesktop = async () => {
+  const res = await fetch("/", { cache: "no-cache" });
+  if (!res.ok) throw new Error(`/ answered ${res.status}`);
+  const c = await caches.open(SHELL);
+  await c.put("/", res.clone());
+  await keep([...new Set((await res.text()).match(/\/_next\/static\/[\w./~%@()[\]-]+(?:\?[\w=.-]+)?/g) ?? [])]);
+};
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(keepDesktop).then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => ![SHELL, ASSETS, ENGINES].includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -36,10 +63,10 @@ self.addEventListener("fetch", (event) => {
   // Never serve a stale model response or a stale proxied page.
   if (url.pathname.startsWith("/api/")) return;
 
-  // The 28 MB model engine never changes between builds: serve it from cache, fetch once.
-  if (url.pathname.startsWith("/wllama/")) {
+  // Tens of megabytes that rarely change: serve them from cache, fetch once.
+  if (url.pathname.startsWith("/wllama/") || url.pathname.startsWith("/linux/")) {
     event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(ASSETS).then((c) => c.put(request, copy)); }
+      if (res.ok) { const copy = res.clone(); caches.open(ENGINES).then((c) => c.put(request, copy)); }
       return res;
     })));
     return;
@@ -79,4 +106,6 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("message", (e) => {
   if (e.data === "skipWaiting") self.skipWaiting();
+  // What the page had loaded before this worker took over: parts the HTML does not name.
+  if (Array.isArray(e.data?.keep)) e.waitUntil(keep(e.data.keep.filter((p) => typeof p === "string" && p.startsWith(BUILT)).slice(0, 500)));
 });

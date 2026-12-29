@@ -361,7 +361,7 @@ export function frameVerdict(xfo: string | null, csp: string | null): { frameabl
        Web mode could make proxied requests that carry another site's cookies.
        Web mode is for reading; sign in to things in Cloud mode. */
 
-export interface JarEntry { v: string; h?: 1; e?: number }
+export interface JarEntry { v: string; h?: 1; s?: 1; e?: number }
 export type Jar = Record<string, Record<string, JarEntry>>;
 
 export function parseJar(raw: string | undefined | null): Jar {
@@ -417,6 +417,7 @@ export function applySetCookies(jar: Jar, host: string, setCookies: string[], no
     let domain = h;
     let foreign = false;
     let httpOnly = false;
+    let secure = false;
     let expires: number | undefined;
     for (const p of parts) {
       const [k, ...rest] = p.split("=");
@@ -430,6 +431,7 @@ export function applySetCookies(jar: Jar, host: string, setCookies: string[], no
         if (h === d || h.endsWith(`.${d}`)) { if (!sharedSuffix(d) && !/^[\d.]+$/.test(h)) domain = d; }
         else foreign = true;
       } else if (key === "httponly") httpOnly = true;
+      else if (key === "secure") secure = true;
       else if (key === "max-age" && /^-?\d+$/.test(val)) expires = nowSec + Number(val);
       else if (key === "expires" && expires === undefined) {
         const t = Date.parse(val);
@@ -442,7 +444,7 @@ export function applySetCookies(jar: Jar, host: string, setCookies: string[], no
       delete bucket[name];
     } else {
       delete bucket[name]; // re-insert so recency drives eviction order
-      bucket[name] = { v: value, ...(httpOnly ? { h: 1 as const } : {}), ...(expires !== undefined ? { e: expires } : {}) };
+      bucket[name] = { v: value, ...(httpOnly ? { h: 1 as const } : {}), ...(secure ? { s: 1 as const } : {}), ...(expires !== undefined ? { e: expires } : {}) };
     }
     if (Object.keys(bucket).length) {
       delete next[domain];
@@ -453,8 +455,9 @@ export function applySetCookies(jar: Jar, host: string, setCookies: string[], no
 }
 
 /** The Cookie header value to send upstream to `host`. With `jsVisibleOnly`,
- *  HttpOnly cookies are left out (used to seed the page's document.cookie). */
-export function cookieHeaderFor(jar: Jar, host: string, nowSec: number, jsVisibleOnly = false): string {
+ *  HttpOnly cookies are left out (used to seed the page's document.cookie). A Secure cookie
+ *  goes to the https address of the site only. */
+export function cookieHeaderFor(jar: Jar, host: string, nowSec: number, jsVisibleOnly = false, protocol = "https:"): string {
   const h = host.toLowerCase();
   const pairs: string[] = [];
   for (const [domain, bucket] of Object.entries(jar)) {
@@ -462,6 +465,7 @@ export function cookieHeaderFor(jar: Jar, host: string, nowSec: number, jsVisibl
     for (const [name, c] of Object.entries(bucket)) {
       if (c.e !== undefined && c.e <= nowSec) continue;
       if (jsVisibleOnly && c.h) continue;
+      if (c.s && protocol !== "https:") continue;
       pairs.push(`${name}=${c.v}`);
     }
   }

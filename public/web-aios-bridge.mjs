@@ -25,17 +25,19 @@
  * WEB_AIOS_BRIDGE_LAN=1 lifts that.
  */
 import http from "node:http";
+import https from "node:https";
+import zlib from "node:zlib";
 import net from "node:net";
 import dgram from "node:dgram";
 import dns from "node:dns/promises";
 import { execFile, spawn } from "node:child_process";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const env = process.env;
 const PORTS = (env.WEB_AIOS_BRIDGE_PORTS || "8787,8788,8789,8790,8791").split(",").map(Number);
 const TOKEN = env.WEB_AIOS_BRIDGE_TOKEN || crypto.randomBytes(16).toString("hex");
@@ -75,6 +77,8 @@ const readBody = (req, limit) => new Promise((resolve, reject) => {
   req.on("end", () => resolve(Buffer.concat(chunks)));
   req.on("error", reject);
 });
+/** The text in some bytes, or null when they are not UTF-8. A leading BOM stays, so nothing is lost. */
+const utf8 = (bytes) => { try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return null; } };
 const readJson = async (req, limit) => JSON.parse((await readBody(req, limit)).toString("utf8") || "{}");
 
 /** Refuse any path that escapes the workspace, including via "..". */
@@ -85,15 +89,29 @@ const safePath = (p) => {
 };
 
 /* Private, loopback and link-local addresses: the proxy and the relay refuse them unless
-   WEB_AIOS_BRIDGE_LAN=1, so a page cannot use this computer to reach the local network. */
+   WEB_AIOS_BRIDGE_LAN=1, so a page cannot use this computer to reach the local network.
+   The same rules as the site's own src/lib/ssrf.ts; a test holds the two together. */
+const privateV4 = ([a, b, c]) =>
+  a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+  (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19));
+/** Eight 16-bit groups of an address net.isIPv6 accepted. */
+function groupsV6(ip) {
+  const s = ip.split("%")[0].replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_m, a, b, c, d) => `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`);
+  const [head, tail] = s.split("::").map((h) => (h ? h.split(":") : []));
+  return (tail ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head).map((g) => parseInt(g, 16));
+}
 function isPrivateIp(ip) {
-  let a = ip.toLowerCase();
-  if (a.startsWith("::ffff:")) a = a.slice(7);
-  if (net.isIPv4(a)) {
-    const [x, y] = a.split(".").map(Number);
-    return x === 0 || x === 10 || x === 127 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127) || x >= 224;
-  }
-  return a === "::" || a === "::1" || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || /^ff/.test(a);
+  if (net.isIPv4(ip)) return privateV4(ip.split(".").map(Number));
+  if (!net.isIPv6(ip)) return true;
+  const g = groupsV6(ip), zero = (n) => g.slice(0, n).every((x) => x === 0);
+  const v4 = (hi, lo) => privateV4([hi >> 8, hi & 255, lo >> 8, lo & 255]);
+  if ((zero(7) && g[7] <= 1) || (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xff80) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
+  // An IPv4 address inside an IPv6 one is judged as that IPv4 address, however it is spelt.
+  if ((zero(5) && g[5] === 0xffff) || zero(6)) return v4(g[6], g[7]); // mapped, compatible
+  if (zero(4) && g[4] === 0xffff && g[5] === 0) return true; // translated
+  if (g[0] === 0x64 && g[1] === 0xff9b) return g[2] === 1 || (g.slice(2, 6).every((x) => x === 0) && v4(g[6], g[7])); // NAT64
+  if (g[0] === 0x2002) return v4(g[1], g[2]); // 6to4
+  return g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8); // Teredo, documentation
 }
 async function resolveDest(host) {
   const h = String(host).replace(/^\[|\]$/g, "");
@@ -418,13 +436,32 @@ async function passthrough(req, res, target) {
   if (r.body) Readable.fromWeb(r.body).on("error", () => res.end()).pipe(res); else res.end();
 }
 
+/** One request, sent to an address resolveDest has just checked: fetch() would look the name up
+ *  a second time, and the answer may have changed to 127.0.0.1 by then. */
+async function send(u, method, headers, body, signal) {
+  const lookup = pinnedLookup(await resolveDest(u.hostname));
+  return new Promise((resolve, reject) => {
+    const q = (u.protocol === "https:" ? https : http).request(u, { method, headers, lookup, signal, agent: false, autoSelectFamily: true, timeout: 300_000 }, resolve);
+    q.on("timeout", () => q.destroy(new Error("the site did not answer in time")));
+    q.on("error", reject);
+    q.on("close", () => reject(new Error("the site closed the connection without answering")));
+    q.end(body);
+  });
+}
+// A reply cut off by its server still gives what arrived, as fetch does.
+const gunzip = () => zlib.createGunzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH });
+const DECODERS = { gzip: gunzip, "x-gzip": gunzip, br: () => zlib.createBrotliDecompress({ finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH }), deflate: () => zlib.createInflate({ finishFlush: zlib.constants.Z_SYNC_FLUSH }) };
+
 /** The fetch proxy: follows redirects itself so each hop is checked against the LAN rule. */
 async function proxy(req, res, spec) {
   let url = String(spec.url || "");
   const method = String(spec.method || "GET").toUpperCase();
+  if (/^(CONNECT|TRACE)$/.test(method)) return json(req, res, 400, { error: `${method} is not allowed` });
   const headers = {};
-  for (const [k, v] of Object.entries(spec.headers || {})) if (typeof v === "string" && !/^(host|connection|content-length)$/i.test(k)) headers[k] = v;
-  if (!headers["user-agent"] && !headers["User-Agent"]) headers["user-agent"] = "Mozilla/5.0 (Web-AIOS bridge) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36";
+  for (const [k, v] of Object.entries(spec.headers || {})) if (typeof v === "string" && !/^(host|connection|keep-alive|upgrade|expect|te|trailer|transfer-encoding|content-length|accept-encoding)$/i.test(k)) headers[k.toLowerCase()] = v;
+  headers.accept ??= "*/*";
+  headers["accept-encoding"] = "gzip, br";
+  headers["user-agent"] ??= "Mozilla/5.0 (Web-AIOS bridge) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36";
   const body = spec.body == null ? undefined : spec.bodyEncoding === "base64" ? Buffer.from(String(spec.body), "base64") : String(spec.body);
   const ac = new AbortController();
   res.on("close", () => ac.abort());
@@ -432,37 +469,53 @@ async function proxy(req, res, spec) {
   for (let hop = 0; hop < 8; hop++) {
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") return json(req, res, 400, { error: "only http and https" });
-    await resolveDest(u.hostname);
-    r = await fetch(u, { method: hop ? "GET" : method, headers, body: hop ? undefined : body, redirect: "manual", signal: ac.signal });
-    const loc = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
+    if (u.username || u.password) return json(req, res, 400, { error: "addresses with a user name or password are not allowed" });
+    r = await send(u, hop ? "GET" : method, headers, hop ? undefined : body, ac.signal);
+    const loc = r.statusCode >= 300 && r.statusCode < 400 ? r.headers.location : null;
     if (!loc) break;
-    url = new URL(loc, u).toString();
+    r.destroy();
+    if (hop === 7) throw new Error("too many redirects");
+    const next = new URL(loc, u);
+    // As a browser does: what signs someone in at one site is not sent on to another.
+    if (next.origin !== u.origin) for (const k of Object.keys(headers)) if (/^(proxy-)?authorization$|^cookie$|(^|-)(key|token|secret)$/.test(k)) delete headers[k];
+    url = next.toString();
   }
   cors(req, res);
-  const out = { "x-upstream-status": String(r.status), "x-final-url": url };
-  const ct = r.headers.get("content-type"); if (ct) out["content-type"] = ct;
-  res.writeHead(r.status === 0 ? 502 : r.status, out);
-  if (r.body) Readable.fromWeb(r.body).on("error", () => res.end()).pipe(res); else res.end();
+  const out = { "x-upstream-status": String(r.statusCode), "x-final-url": url };
+  const ct = r.headers["content-type"]; if (ct) out["content-type"] = ct;
+  res.writeHead(r.statusCode, out);
+  const encoding = String(r.headers["content-encoding"] || "").trim().toLowerCase();
+  const decode = Object.hasOwn(DECODERS, encoding) && method !== "HEAD" && ![204, 304].includes(r.statusCode) ? [DECODERS[encoding]()] : [];
+  pipeline(r, ...decode, res, () => {});
 }
 
+const TREE_ENTRIES = 5000, TREE_DEPTH = 12;
+/** Fills `out`. Returns "entries" or "depth" when a limit cut the listing short, else null. */
 function tree(dir, out, base, depth) {
-  if (out.length >= 5000 || depth > 12) return;
+  if (depth > TREE_DEPTH) return "depth";
+  let cut = null;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === ".ai") continue;
+    if (out.length >= TREE_ENTRIES) return "entries";
     const full = path.join(dir, e.name), rel = path.relative(base, full).split(path.sep).join("/");
-    if (e.isDirectory()) { out.push({ path: rel, dir: true }); tree(full, out, base, depth + 1); }
+    if (e.isDirectory()) { out.push({ path: rel, dir: true }); cut = tree(full, out, base, depth + 1) || cut; }
     else if (e.isFile()) {
       const st = fs.statSync(full);
       const item = { path: rel, dir: false, size: st.size, mtimeMs: Math.round(st.mtimeMs) };
       if (st.size <= 5e6) item.sha = crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex").slice(0, 32);
       out.push(item);
     }
-    if (out.length >= 5000) return;
+    // A link or a device: named without a hash, so sync neither copies it nor writes through it.
+    else out.push({ path: rel, dir: false });
   }
+  return cut;
 }
 
+/* Any website can ask this, and a page looks for the bridge with it before it is paired: without
+   the token it learns only that a bridge is here. */
+const hello = () => ({ name: "web-aios-bridge", version: VERSION });
 const health = () => ({
-  version: VERSION, root: ROOT, allow: [...ALLOW],
+  ...hello(), root: ROOT, allow: [...ALLOW],
   clis: ["claude", "codex"].filter(onPath),
   agents: detectAgents(),
   pty: PTY_MODE, shell: path.basename(SHELL), platform: process.platform,
@@ -477,7 +530,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     const p = url.pathname;
 
-    if (p === "/health" || p === "/whoami") return json(req, res, 200, health());
+    if (p === "/health" || p === "/whoami") return json(req, res, 200, sameToken(req.headers["x-aurora-token"]) ? health() : hello());
 
     // Everything past this point requires the token.
     // MCP clients can usually only send Authorization: Bearer.
@@ -558,15 +611,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/read") {
-      try { return json(req, res, 200, { content: fs.readFileSync(safePath(url.searchParams.get("path")), "utf8") }); }
-      catch (e) { return json(req, res, 400, { error: e.message }); }
+      try {
+        const bytes = fs.readFileSync(safePath(url.searchParams.get("path"))), content = utf8(bytes);
+        if (content !== null) return json(req, res, 200, { content });
+        // Only a page that asked for bytes knows them from text; an older one would save the base64.
+        if (url.searchParams.get("binary") !== "1") return json(req, res, 400, { error: "not a text file (reload Web-AIOS to sync pictures and other binary files)" });
+        return json(req, res, 200, { content: bytes.toString("base64"), encoding: "base64" });
+      } catch (e) { return json(req, res, 400, { error: e.message }); }
     }
     if (p === "/write" && req.method === "POST") {
       try {
-        const { path: rel, content } = await readJson(req, 20e6);
+        const { path: rel, content, encoding } = await readJson(req, 20e6);
         const f = safePath(rel);
+        if (encoding !== undefined && encoding !== "base64") throw new Error("unknown encoding");
         fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, String(content ?? ""));
+        fs.writeFileSync(f, encoding ? Buffer.from(String(content ?? ""), "base64") : String(content ?? ""));
         return json(req, res, 200, { ok: true, path: f });
       } catch (e) { return json(req, res, 400, { error: e.message }); }
     }
@@ -580,8 +639,9 @@ const server = http.createServer(async (req, res) => {
       try {
         const dir = safePath(url.searchParams.get("path"));
         fs.mkdirSync(dir, { recursive: true });
-        const out = []; tree(dir, out, dir, 0);
-        return json(req, res, 200, { root: dir, entries: out, truncated: out.length >= 5000 });
+        const out = [], cut = tree(dir, out, dir, 0);
+        // `binary`: /read and /write here can carry bytes as base64.
+        return json(req, res, 200, { root: dir, entries: out, truncated: cut !== null, ...(cut && { cut }), binary: true });
       } catch (e) { return json(req, res, 400, { error: e.message }); }
     }
 

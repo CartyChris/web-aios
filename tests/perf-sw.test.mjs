@@ -2,7 +2,7 @@
  *
  * These pin what must never change for the installed iPhone app: a deploy reaches it (the network answer
  * beats the cached shell), it still opens offline, nothing under /api/ is ever answered from a cache, and
- * the big engine under /wllama/ is cache-first. SW_FILE=<path> runs the same checks against another copy.
+ * the big engines under /wllama/ and /linux/ are cache-first. SW_FILE=<path> runs the same checks against another copy.
  * The branch agent-perf-sw holds a worker that also asks for navigation preload, with its own extra checks.
  */
 import test from "node:test";
@@ -14,9 +14,9 @@ const file = process.env.SW_FILE ?? new URL("../public/sw.js", import.meta.url);
 const source = readFileSync(file, "utf8");
 const ORIGIN = "https://app.test";
 
-function boot({ network = async () => new Response("net", { status: 200 }), preload = false } = {}) {
-  const handlers = {}, store = new Map(), calls = { fetch: [], preloadEnabled: 0, claimed: 0 };
-  const open = (n) => { if (!store.has(n)) store.set(n, new Map()); const m = store.get(n); return { put: async (k, v) => { m.set(typeof k === "string" ? ORIGIN + k : k.url, v); }, addAll: async () => {} }; };
+function boot({ network = async () => new Response("net", { status: 200 }), preload = false, search, store = new Map() } = {}) {
+  const handlers = {}, calls = { fetch: [], preloadEnabled: 0, claimed: 0 };
+  const open = (n) => { if (!store.has(n)) store.set(n, new Map()); const m = store.get(n); return { put: async (k, v) => { m.set(typeof k === "string" ? ORIGIN + k : k.url, v); }, match: async (k) => m.get(ORIGIN + k)?.clone(), addAll: async () => {} }; };
   const caches = {
     open: async (n) => open(n),
     keys: async () => [...store.keys()],
@@ -24,13 +24,13 @@ function boot({ network = async () => new Response("net", { status: 200 }), prel
     match: async (k) => { const u = typeof k === "string" ? ORIGIN + k : k.url; for (const m of store.values()) if (m.has(u)) return m.get(u).clone(); return undefined; },
   };
   const self = {
-    location: { origin: ORIGIN },
+    location: { origin: ORIGIN, search },
     registration: preload ? { navigationPreload: { enable: async () => { calls.preloadEnabled++; } } } : {},
     clients: { claim: async () => { calls.claimed++; } },
     skipWaiting: async () => {},
     addEventListener: (t, f) => { handlers[t] = f; },
   };
-  const fetch = async (r) => { calls.fetch.push(r.url); return network(r); };
+  const fetch = async (r) => { const url = typeof r === "string" ? ORIGIN + r : r.url; calls.fetch.push(url); return network({ url }); };
   vm.runInNewContext(source, { self, caches, fetch, URL, Response });
   const event = (url, { mode = "no-cors", method = "GET", preloadResponse } = {}) => {
     const e = { request: { url: ORIGIN + url, method, mode }, preloadResponse, waits: [], answer: undefined, respondWith(p) { this.answer = p; }, waitUntil(p) { this.waits.push(p); } };
@@ -105,4 +105,58 @@ test("the big model engine under /wllama/ is cache-first and fetched once (uncha
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(await text(await sw.event("/wllama/a.wasm").answer), "engine");
   assert.equal(sw.calls.fetch.length, 1);
+});
+
+/* ── Builds. `site` is what the network serves; `visit` is one visit of the page to one build. ── */
+const page = (...files) => `<html><link href="/_next/static/css/a.css"/><script src="${files[0]}" async=""></script><script>self.__next_f.push([1,"[\\"${files.slice(1).join('\\",\\"')}\\"]"])</script></html>`;
+const C = "/_next/static/chunks/";
+async function visit(build, engines, site, store, loaded = []) {
+  let up = true;
+  const sw = boot({ search: `?v=${build}&e=${engines}`, store, network: async ({ url }) => { if (!up) throw new TypeError("offline"); const body = site[url.slice(ORIGIN.length)]; return body ? new Response(body) : new Response("", { status: 404 }); } });
+  const fire = async (type, more = {}) => { const waits = []; sw.handlers[type]({ waitUntil: (p) => waits.push(p), ...more }); await Promise.all(waits); };
+  await fire("install"); await fire("activate"); await fire("message", { data: { keep: loaded } });
+  const get = async (url, mode) => { const r = await sw.settle(sw.event(url, { mode })); await new Promise((ok) => setTimeout(ok, 5)); return r.type === "error" ? null : r.text(); };
+  return { ...sw, get, offline: () => { up = false; }, kept: () => [...store.values()].flatMap((m) => [...m.keys()]).map((u) => u.slice(ORIGIN.length)) };
+}
+const A = { "/": page(`${C}main-1.js`, `${C}desk-1.js?dpl=x`, `${C}same.js`), "/_next/static/css/a.css": "css", [`${C}main-1.js`]: "main 1", [`${C}desk-1.js?dpl=x`]: "desk 1", [`${C}same.js`]: "same", [`${C}late-1.js`]: "late 1", "/wllama/main/wllama.wasm": "engine 1", "/linux/unkernel.wasm": "kernel 1" };
+const B = { "/": page(`${C}main-2.js`, `${C}same.js`), "/_next/static/css/a.css": "css", [`${C}main-2.js`]: "main 2", "/wllama/main/wllama.wasm": "engine 2", "/linux/unkernel.wasm": "kernel 2" };
+
+test("after one visit the desktop opens offline with every script and style it names or had loaded", async () => {
+  const sw = await visit("aaa", "e1", A, new Map(), [`${C}late-1.js`, "/api/read?u=x", "https://other.test/_next/static/x.js", 7]);
+  sw.offline();
+  assert.equal(await sw.get("/", "navigate"), A["/"]);
+  for (const f of ["/_next/static/css/a.css", `${C}main-1.js`, `${C}desk-1.js?dpl=x`, `${C}same.js`, `${C}late-1.js`]) assert.equal(await sw.get(f), A[f], f);
+  assert.ok(!sw.kept().some((u) => u.includes("api") || u.includes("other.test")));
+});
+
+test("the next build takes the old one's files away, keeps what both use, and opens offline itself", async () => {
+  const store = new Map([["webaios-v1-assets", new Map([[ORIGIN + "/wllama/main/wllama.wasm", new Response("from the old worker")]])]]);
+  await visit("aa", "e1", A, store);
+  const sw = await visit("aab", "e1", B, store); // no chunk "same.js" on the network any more
+  assert.deepEqual([...store.keys()].sort(), ["webaios-aab-assets", "webaios-aab-shell"]);
+  assert.ok(!sw.kept().some((u) => /-1\.js/.test(u)), sw.kept().join(" "));
+  sw.offline();
+  assert.equal(await sw.get("/", "navigate"), B["/"]);
+  assert.equal(await sw.get(`${C}main-2.js`), "main 2");
+  assert.equal(await sw.get(`${C}same.js`), "same");
+});
+
+test("the engines outlive a deploy, and go when an engine changes", async () => {
+  const store = new Map(), files = ["/wllama/main/wllama.wasm", "/linux/unkernel.wasm"];
+  const first = await visit("aaa", "e1", A, store);
+  for (const f of files) assert.equal(await first.get(f), A[f]);
+  const deploy = await visit("bbb", "e1", B, store);
+  const before = deploy.calls.fetch.length;
+  for (const f of files) assert.equal(await deploy.get(f), A[f]);
+  assert.equal(deploy.calls.fetch.length, before, "nothing is downloaded again");
+  const upgrade = await visit("ccc", "e2", B, store);
+  for (const f of files) assert.equal(await upgrade.get(f), B[f]);
+});
+
+test("a desktop that cannot be read at install leaves the old worker in charge", async () => {
+  await assert.rejects(visit("aaa", "e1", {}, new Map()), /answered 404/);
+});
+
+test("the page registers the worker under this build's and these engines' names", () => {
+  assert.match(readFileSync(new URL("../src/app/sw-register.tsx", import.meta.url), "utf8"), /`\/sw\.js\?v=\$\{process\.env\.NEXT_PUBLIC_BUILD\}&e=\$\{process\.env\.NEXT_PUBLIC_ENGINES\}`/);
 });

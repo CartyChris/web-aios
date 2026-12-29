@@ -88,7 +88,7 @@ async function handle(req: NextRequest): Promise<Response> {
     const v = req.headers.get(k);
     if (v) headers.set(k, v);
   }
-  const cookie = cookieHeaderFor(jar, url.hostname, nowSec);
+  const cookie = cookieHeaderFor(jar, url.hostname, nowSec, false, url.protocol);
   if (cookie) headers.set("cookie", cookie);
   // The real Referer would be our own origin; the upstream site's own origin
   // is the closest honest stand-in and satisfies most hotlink checks.
@@ -100,16 +100,21 @@ async function handle(req: NextRequest): Promise<Response> {
     if (body.byteLength > MAX_UPLOAD) return fail(req, 413, "Upload exceeds the 10 MB proxy limit.");
   }
 
+  // For the answer to begin, not for all of it to arrive: a video may take as long as maxDuration.
+  const slow = new AbortController();
+  const timer = setTimeout(() => slow.abort(new Error("the site did not answer within 25 seconds")), 25_000);
   let res: Response;
   try {
     res = await pinnedFetch(url, {
       method: req.method,
       headers,
       body,
-      signal: AbortSignal.timeout(25000),
+      signal: slow.signal,
     });
   } catch (e) {
     return fail(req, 502, `Upstream request failed: ${e instanceof Error ? e.message : "unknown error"}`, target);
+  } finally {
+    clearTimeout(timer);
   }
 
   // Cookie jar: fold in whatever upstream set, on redirects too.
@@ -152,7 +157,7 @@ async function handle(req: NextRequest): Promise<Response> {
     const text = decodeText(bytes, type);
     out.set("cache-control", isHtml ? "no-store" : "public, max-age=300");
     if (isHtml) {
-      const docCookies = cookieHeaderFor(jar, url.hostname, nowSec, true);
+      const docCookies = cookieHeaderFor(jar, url.hostname, nowSec, true, url.protocol);
       out.set("content-type", "text/html; charset=utf-8");
       return new Response(rewriteHtml(text, url.href, prefix, headInjection(url.href, prefix, docCookies, res.status)), { status: res.status, headers: out });
     }

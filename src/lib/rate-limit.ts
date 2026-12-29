@@ -14,7 +14,10 @@ interface HeaderBag { get(name: string): string | null }
  *  One IPv6 customer holds a whole /64, so only its first four groups count. */
 export function callerOf(headers: HeaderBag): string {
   const ip = (headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
-  return ip.includes(":") && !ip.includes(".") ? ip.split(":").slice(0, 4).join(":") : ip;
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  // "::" stands for as many zero groups as are missing.
+  const [head, tail] = ip.split("::").map((h) => (h ? h.split(":") : []));
+  return [...head, ...(tail ? Array<string>(Math.max(0, 8 - head.length - tail.length)).fill("0") : []), ...(tail ?? [])].slice(0, 4).join(":");
 }
 
 /** Seconds to wait when this caller is over `perMinute` for `group`, or 0 to let it through. */

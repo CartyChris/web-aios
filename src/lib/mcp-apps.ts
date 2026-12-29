@@ -30,12 +30,13 @@ export function isAppResource(mime: string | undefined): boolean {
 /** The spec's default CSP when a resource declares none. */
 export const DEFAULT_APP_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'";
 
-/** The document the iframe is given: the server's HTML with a CSP meta tag
- *  placed first, so no script in it can run before the policy applies. */
+/** The document the iframe is given: the server's HTML with a CSP meta tag in front of all of it,
+ *  so no script in it can run before the policy applies. Looking for its <head> instead is how a
+ *  policy gets lost: in a comment, in <header>, or after a script. The parser puts this meta in
+ *  the head it opens itself, then folds the server's own <html> and <head> into them. */
 export function appSrcDoc(html: string, csp = DEFAULT_APP_CSP): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${csp.replace(/"/g, "&quot;")}">`;
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (h) => `${h}${meta}`);
-  return `<!doctype html><html><head>${meta}</head><body>${html}</body></html>`;
+  return `<!doctype html>${meta}${html}`;
 }
 
 export type HostAction =
