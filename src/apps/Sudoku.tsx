@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
-import { LEVELS, conflicts, generate, peers } from "@/lib/games/sudoku";
+import { LEVELS, conflicts, generate, keyMove, peers } from "@/lib/games/sudoku";
 import { Board, sfx, useAway, useKeys, useScores, useSize } from "./_games";
 import { cn } from "@/lib/cn";
 
@@ -33,13 +33,14 @@ export default function Sudoku({ win }: AppProps) {
   const submit = useScores((s) => s.submit), best = useScores((s) => s.best.sudoku ?? 0), table = useScores((s) => s.tables?.sudoku);
   const bad = useMemo(() => conflicts(g.grid), [g.grid]);
   const done = g.grid.every((v, i) => v === g.answer[i]);
+  const paused = !done && pause.paused;
   const score = Math.max(50, (g.level + 1) * 1000 - g.secs - g.hints * 100);
 
   useEffect(() => {
-    if (done || pause.paused) return;
+    if (done || paused) return;
     const t = setInterval(() => { const s = useSudoku.getState().g ?? first; save({ ...s, secs: s.secs + 1 }); }, 1000);
     return () => clearInterval(t);
-  }, [done, pause.paused, save, first]);
+  }, [done, paused, save, first]);
 
   const write = useCallback((n: Saved) => {
     setPast((p) => [...p.slice(-100), g]);
@@ -60,15 +61,14 @@ export default function Sudoku({ win }: AppProps) {
     if (i < 0) return;
     const grid = [...g.grid]; grid[i] = g.answer[i]; setAt(i); write({ ...g, grid, hints: g.hints + 1 }); sfx("good");
   };
-  const undo = () => { const p = past.at(-1); if (p) { save({ ...p, secs: g.secs, hints: g.hints }); setPast(past.slice(0, -1)); sfx("flip"); } };
+  const undo = () => { const p = past.at(-1); if (p && !done) { save({ ...p, secs: g.secs, hints: g.hints }); setPast(past.slice(0, -1)); sfx("flip"); } };
   const fresh = (level = g.level) => { save(make(level)); setPast([]); sfx("flip"); };
 
   useKeys(win, (e) => {
-    const step = { ArrowUp: -9, ArrowDown: 9, ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (step) { e.preventDefault(); setAt((a) => (a + step + 81) % 81); }
-    else if (/^[1-9]$/.test(e.key)) put(Number(e.key));
-    else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") put(0);
-    else if (e.key === "n") setPencil((p) => !p); else if (e.key === "u") undo();
+    const m = keyMove(e.key, paused);
+    if (!m) return;
+    if (m === "pause") pause.onTogglePause(); else if (m === "pencil") setPencil((p) => !p); else if (m === "undo") undo();
+    else if ("step" in m) { e.preventDefault(); setAt((a) => (a + m.step + 81) % 81); } else put(m.put);
   });
 
   const wide = w > h * 1.15, size = Math.floor(Math.min(wide ? w - 170 : w, wide ? h : h - 112, 620) / 9) * 9, same = g.grid[at];
@@ -76,12 +76,12 @@ export default function Sudoku({ win }: AppProps) {
   return (
     <Board
       title="Sudoku" score={score} best={best} table={table} status={done ? "Solved" : `${Math.floor(g.secs / 60)}:${String(g.secs % 60).padStart(2, "0")}`}
-      paused={!done && pause.paused} onTogglePause={pause.onTogglePause} onRestart={() => fresh()} newLabel="New puzzle"
-      footer="Arrows and 1 to 9, or tap. N switches to pencil marks. Faster is worth more; a hint costs 100."
+      paused={paused} onTogglePause={pause.onTogglePause} onRestart={() => fresh()} newLabel="New puzzle"
+      footer="Arrows and 1 to 9, or tap. N switches to pencil marks, P pauses. Faster is worth more; a hint costs 100."
       extra={<>
         <select className="os-input !w-auto !py-0.5 text-[11px]" aria-label="Difficulty" value={g.level} onChange={(e) => fresh(Number(e.target.value))}>{LEVELS.map((l, i) => <option key={l.id} value={i}>{l.name}</option>)}</select>
-        <button className="os-btn !py-1 text-[11px]" onClick={undo} disabled={!past.length || done}>Undo</button>
-        <button className="os-btn !py-1 text-[11px]" onClick={reveal} disabled={done}>Hint</button>
+        <button className="os-btn !py-1 text-[11px]" onClick={undo} disabled={!past.length || done || paused}>Undo</button>
+        <button className="os-btn !py-1 text-[11px]" onClick={reveal} disabled={done || paused}>Hint</button>
       </>}
     >
       <div ref={wrap} className={cn("flex h-full w-full items-center justify-center gap-4", !wide && "flex-col gap-2")}>

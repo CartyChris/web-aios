@@ -140,3 +140,22 @@ test("chess: PGN goes out and comes back, and other programs' files open", () =>
   assert.match(G.fromPgn('[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n1. e4').error, /set-up/);
   for (const bad of ["", "hello world", "{", "((((", "[", "}".repeat(5000), "(".repeat(100000)]) assert.ok(G.fromPgn(bad).error, bad.slice(0, 9));
 });
+test("sudoku: nothing can be filled in while the clock is stopped, and P starts it again", () => {
+  for (const k of ["5", "0", "Backspace", "n", "u", "ArrowUp"]) { assert.ok(D.keyMove(k, false), k); assert.equal(D.keyMove(k, true), null, k); }
+  assert.equal(D.keyMove("p", true), "pause"); assert.equal(D.keyMove("P", false), "pause");
+  assert.deepEqual([D.keyMove("ArrowDown", false), D.keyMove("7", false), D.keyMove("Delete", false), D.keyMove("x", false)], [{ step: 9 }, { put: 7 }, { put: 0 }, null]);
+});
+test("solitaire: a saved game comes back, a damaged one does not, and a win counts once", () => {
+  let t = { g: S.deal(rng(4), 3), past: [], scored: false };
+  for (let i = 0; i < 90; i++) { const h = S.hint(t.g); if (!h) break; t = S.advance(t, h === "turn" ? S.turn(t.g) : S.play(t.g, h)).table; }
+  const back = S.readTable(JSON.parse(JSON.stringify(t)));
+  assert.deepEqual(back.g, t.g); assert.deepEqual(back.past, t.past.slice(-S.KEEP)); assert.equal(back.g.draw, 3);
+  const g = JSON.parse(JSON.stringify(t.g));
+  for (const bad of [null, 3, {}, { ...g, stock: [...g.stock, 0] }, { ...g, cols: g.cols.map((c) => ({ ...c, down: 60 })) }, { ...g, home: [[5], [], [], []] }, { ...g, waste: ["1"] }, { ...g, moves: null }]) assert.equal(S.readTable({ g: bad }), null);
+  const suits = (n) => [0, 1, 2, 3].map((s) => Array.from({ length: s ? 13 : n }, (_, i) => s * 13 + i));
+  const near = { stock: [], waste: [], home: suits(12), cols: [{ cards: [12], down: 0 }, ...Array.from({ length: 6 }, () => ({ cards: [], down: 0 }))], draw: 1, moves: 9, score: 500 };
+  const last = S.play(near, { from: "c0", to: "f0", count: 1 }), one = S.advance({ g: near, past: [], scored: false }, last);
+  assert.equal(one.win, true);
+  const undone = { ...one.table, g: one.table.past.at(-1), past: [] };
+  assert.equal(S.advance(undone, last).win, false, "undo and finish again");
+});

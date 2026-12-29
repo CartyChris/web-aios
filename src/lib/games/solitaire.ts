@@ -98,3 +98,32 @@ export function hint(g: Solitaire): Move | "turn" | null {
   for (let i = 0; i < 7; i++) { const c = g.cols[i], up = c.cards.length - c.down; if (up > 0 && !c.down) { const m = bestMove(g, `c${i}`, up); if (m) return m; } }
   return g.stock.length || g.waste.length ? "turn" : null;
 }
+
+/* ── Saving ───────────────────────────────────────────────────────────────── */
+
+/** `scored`: this deal's win is in the table already. Undo after a win and the game finishes
+ *  itself again, which must not count twice. */
+export interface Table { g: Solitaire; past: Solitaire[]; scored: boolean }
+/** Undo steps kept across a reload: about 300 bytes each. */
+export const KEEP = 60;
+
+/** A saved game, or null unless it holds each of the 52 cards once, each where it may lie. */
+export function readGame(x: unknown): Solitaire | null {
+  const g = x as Partial<Solitaire> | null, list = (v: unknown): v is number[] => Array.isArray(v) && v.every((c) => Number.isInteger(c) && c >= 0 && c < 52), whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+  if (!g || typeof g !== "object" || !list(g.stock) || !list(g.waste) || !Array.isArray(g.home) || g.home.length !== 4 || !Array.isArray(g.cols) || g.cols.length !== 7) return null;
+  if (!g.home.every((h, suit) => list(h) && h.every((c, i) => c === suit * 13 + i))) return null;
+  if (!g.cols.every((c) => c && list(c.cards) && whole(c.down) && (c.cards.length ? c.down < c.cards.length : c.down === 0))) return null;
+  const all = [...g.stock, ...g.waste, ...g.home.flat(), ...g.cols.flatMap((c) => c.cards)];
+  if (all.length !== 52 || new Set(all).size !== 52 || !whole(g.moves) || !whole(g.score)) return null;
+  return { stock: g.stock, waste: g.waste, home: g.home, cols: g.cols.map((c) => ({ cards: c.cards, down: c.down })), draw: g.draw === 3 ? 3 : 1, moves: g.moves, score: g.score };
+}
+export function readTable(x: unknown): Table | null {
+  const t = (x ?? {}) as { g?: unknown; past?: unknown; scored?: unknown }, g = readGame(t.g);
+  return g && { g, past: (Array.isArray(t.past) ? t.past : []).slice(-KEEP).map(readGame).filter((p) => p !== null), scored: t.scored === true };
+}
+
+/** The table after a move. `win` is true the first time this deal is won. */
+export function advance(t: Table, next: Solitaire): { table: Table; win: boolean } {
+  const done = won(next);
+  return { table: { g: next, past: [...t.past.slice(-200), t.g], scored: t.scored || done }, win: done && !t.scored };
+}

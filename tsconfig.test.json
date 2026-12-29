@@ -73,6 +73,7 @@
     "src/lib/harness/passed.ts",
     "src/lib/mediactl.ts",
     "src/lib/media-jobs.ts",
+    "src/lib/media-deck.ts",
     "src/lib/games/chess-game.ts",
     "src/lib/asset-io.ts",
     "src/lib/forge-doc.ts",

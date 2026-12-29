@@ -95,3 +95,16 @@ test("asset studio: an import with the wrong types can still be opened", () => {
   assert.equal(new Set(a.parts.map((p) => p.id)).size, 3);
   assert.deepEqual(A.readAssets([JSON.parse(JSON.stringify(a))]), [a], "reading what was read changes nothing");
 });
+
+import * as D from "../.test-build/media-deck.js";
+test("media deck: attaching more files keeps the earlier ones playable", () => {
+  const one = D.mergeUrls({}, { a: "blob:1" }, null), two = D.mergeUrls(one.urls, { b: "blob:2" }, "a");
+  assert.deepEqual(two, { urls: { a: "blob:1", b: "blob:2" }, revoke: [] });
+  assert.deepEqual(D.mergeUrls(two.urls, { a: "blob:3", b: "blob:4" }, "a"), { urls: { a: "blob:1", b: "blob:4" }, revoke: ["blob:3", "blob:2"] });
+});
+test("media deck: a file can be in two decks, and come back after it was removed", () => {
+  const f = { name: "My song.mp3", type: "audio/mpeg", size: 9 }, id = D.trackId(f.name, f.size);
+  assert.equal(id, "tr_My_song_mp3_9", "the ids saved before still match");
+  assert.deepEqual(D.newTracks([f, f], []).map((t) => t.id), [id]);
+  assert.deepEqual(D.newTracks([f], [id]), []);
+});
