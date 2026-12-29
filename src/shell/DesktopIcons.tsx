@@ -123,7 +123,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
 
   // An item whose target no longer exists (app uninstalled, file deleted) is
   // shown as a dead icon rather than silently vanishing, so the user can
-  // choose to remove it.
+  // choose to remove it: a file put back from the trash gets its icon back.
   const resolved = useMemo(
     () => items.map((item) => ({ item, view: resolve(item) })),
     [items, resolve],
@@ -148,7 +148,12 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     if (!el) return;
     return registerContextTarget(el, ({ target }: TargetContext) => {
       const hit = (target.closest("[data-desktop-icon]") as HTMLElement | null)?.dataset.desktopIcon;
-      if (!hit) return null;
+      const dead = resolved.filter((r) => !r.view).map((r) => r.item.id);
+      const clean = dead.length
+        ? [{ id: "clean", label: dead.length > 1 ? `Remove ${dead.length} icons that open nothing` : "Remove the icon that opens nothing", icon: "ban",
+            run: () => { useSettings.getState().removeDesktopItems(dead); setSelected([]); } }]
+        : [];
+      if (!hit) return clean.length ? { id: "icons", entries: clean } : null;
       // Right-clicking outside the current selection selects that icon first,
       // which is what every file manager does and what makes "Open 3 items"
       // mean what it says.
@@ -163,11 +168,12 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
           { id: "rename", label: "Rename", icon: "name", disabled: count > 1, run: () => setRenaming(hit) },
           { id: "remove", label: count > 1 ? `Remove ${count} from desktop` : "Remove from desktop", icon: "trash", danger: true,
             run: () => { useSettings.getState().removeDesktopItems(ids); setSelected([]); } },
+          ...clean,
           { id: "tidy", label: "Tidy up", icon: "grid", run: () => useSettings.getState().tidyDesktop() },
         ],
       };
     });
-  }, [selected, activate]);
+  }, [selected, resolved, activate]);
 
   /* ── Marquee ─────────────────────────────────────────────────────────── */
   /**
