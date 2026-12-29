@@ -24,21 +24,46 @@ export interface QueryResult { columns: string[]; rows: Cell[][] }
 
 export function coerce(v: unknown, type: ColType): Cell {
   if (v === null || v === undefined || v === "") return null;
-  if (type === "number") { const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, "")); return Number.isFinite(n) ? n : null; }
+  if (type === "number") { const n = typeof v === "number" ? v : Number(String(v).replace(/,/g, "").trim() || NaN); return Number.isFinite(n) ? n : null; }
   if (type === "bool") return v === true || /^(true|yes|1|y)$/i.test(String(v));
   if (type === "date") { const s = String(v).trim(); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null; }
   return String(v);
 }
 
-/** Guess column types from sample values (for CSV import). */
-export function inferType(values: string[]): ColType {
-  const vs = values.filter((v) => v.trim() !== "").slice(0, 200);
-  if (!vs.length) return "text";
-  if (vs.every((v) => /^-?[\d,]*\.?\d+(e[+-]?\d+)?$/i.test(v.trim()))) return "number";
-  if (vs.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v.trim()))) return "date";
-  if (vs.every((v) => /^(true|false|yes|no)$/i.test(v.trim()))) return "bool";
-  return "text";
+const NUMBER = /^-?(\d+|\d{1,3}(,\d{3})+|(?=\.\d))(\.\d+)?(e[+-]?\d+)?$/i;
+
+/** Does this written number come back the same from a double? */
+export function fitsNumber(v: string): boolean {
+  const s = v.trim().replace(/,/g, ""), n = Number(s);
+  if (!Number.isFinite(n)) return false;
+  const digits = s.replace(/e.*$/i, "").replace(/[-.]/g, "").replace(/^0+/, "");
+  return digits.length <= 15 || Number.isSafeInteger(n) || String(n) === s;
 }
+
+/** A calendar date written YYYY-MM-DD. The date field cannot show 2026-02-30, so that is not one. */
+export function isDate(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  return !!m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= new Date(Date.UTC(+m[1], +m[2], 0)).getUTCDate();
+}
+
+/** The type a column's values fit without losing anything; `why` when they look like a narrower type but would. */
+export function inferColumn(values: string[]): { type: ColType; why?: string } {
+  const vs = values.map((v) => v.trim()).filter((v) => v !== "");
+  if (!vs.length) return { type: "text" };
+  if (vs.every((v) => NUMBER.test(v))) {
+    if (vs.some((v) => /^-?0\d/.test(v))) return { type: "text", why: "leading zeros" };
+    if (!vs.every(fitsNumber)) return { type: "text", why: "numbers too long to store exactly" };
+    return { type: "number" };
+  }
+  if (vs.every((v) => /^\d{4}-\d{2}-\d{2}(?!\d)/.test(v))) {
+    if (vs.every(isDate)) return { type: "date" };
+    return { type: "text", why: vs.some((v) => /^.{10}[T ]\d/.test(v)) ? "dates with a time" : "some are not plain dates" };
+  }
+  if (vs.every((v) => /^(true|false|yes|no)$/i.test(v))) return { type: "bool" };
+  return { type: "text" };
+}
+
+export const inferType = (values: string[]): ColType => inferColumn(values).type;
 
 /* ── lexing ──────────────────────────────────────────────────────────────── */
 

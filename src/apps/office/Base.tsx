@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import type { AppProps } from "@/kernel/types";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
-import { runQuery, schemaText, coerce, inferType, type Table, type ColType, type QueryResult } from "@/lib/office/basedb";
+import { runQuery, schemaText, coerce, type Table, type ColType, type QueryResult } from "@/lib/office/basedb";
+import { tableFromGrid, MAX_TABLES } from "@/lib/office/basetable";
 import { parseBase, type BaseFile, newName, FOLDER } from "@/lib/office/files";
 import { parseCsv, toCsv, gridToCells } from "@/lib/office/sheetio";
 import { SQL_SYSTEM, extractSql } from "@/lib/office/ai";
@@ -32,18 +33,21 @@ export default function Base({ args }: AppProps) {
   // Open by default where there is room; on a phone the document comes first.
   const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
   const [filter, setFilter] = useState("");
+  // What the last import or change to a whole table did, until dismissed.
+  const [note, setNote] = useState("");
   const table = tab.kind === "table" ? f.data.tables[Math.min(tab.i, f.data.tables.length - 1)] : undefined;
 
   const setTable = (i: number, t: Table) => f.update((d) => ({ ...d, tables: d.tables.map((x, k) => (k === i ? t : x)) }));
   const tIndex = tab.kind === "table" ? Math.min(tab.i, f.data.tables.length - 1) : -1;
 
+  const startOver = () => { setTab({ kind: "table", i: 0 }); setResult(null); setNote(""); };
   const run = (q = sql) => {
     try { setResult(runQuery(f.data.tables, q)); setQerr(null); }
     catch (e) { setResult(null); setQerr((e as Error).message); }
   };
 
   const addTable = () => {
-    const names = new Set(f.data.tables.map((t) => t.name));
+    const names = new Set(f.data.tables.map((t) => t.name.toLowerCase()));
     let n = f.data.tables.length + 1;
     while (names.has(`table${n}`)) n++;
     f.update((d) => ({ ...d, tables: [...d.tables, { name: `table${n}`, columns: [{ name: "name", type: "text" }, { name: "value", type: "number" }], rows: [] }] }));
@@ -54,12 +58,11 @@ export default function Base({ args }: AppProps) {
     if (!file) return;
     const grid = parseCsv(await file.text());
     if (grid.length < 1) return;
-    const header = grid[0].map((h, i) => h.trim().replace(/[^A-Za-z0-9_]/g, "_") || `col${i + 1}`);
-    const types = header.map((_, j) => inferType(grid.slice(1).map((r) => r[j] ?? "")));
-    const name = file.name.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_]/g, "_").toLowerCase() || "imported";
-    const t: Table = { name: f.data.tables.some((x) => x.name === name) ? `${name}_2` : name, columns: header.map((h, j) => ({ name: h, type: types[j] })), rows: grid.slice(1).filter((r) => r.some((x) => x.trim())).map((r) => header.map((_, j) => coerce(r[j] ?? "", types[j]))) };
+    if (f.data.tables.length >= MAX_TABLES) throw new Error(`A database holds up to ${MAX_TABLES} tables. Delete one first.`);
+    const { table: t, summary } = tableFromGrid(grid, file.name, f.data.tables);
     f.update((d) => ({ ...d, tables: [...d.tables, t] }));
     setTab({ kind: "table", i: f.data.tables.length });
+    setNote(summary);
   };
   const toSheets = (res: QueryResult, title: string) => {
     const grid = [res.columns, ...res.rows.map((r) => r.map((v) => (v === null ? "" : String(v))))];
@@ -90,7 +93,7 @@ export default function Base({ args }: AppProps) {
   return (
     <div className="flex h-full flex-col" data-office="base">
       <FileBar icon="base" name={f.name} savedAt={f.savedAt} onRename={f.rename} files={f.files} current={f.path}
-        onOpen={(p) => { f.open(p); setTab({ kind: "table", i: 0 }); setResult(null); }} onNew={() => { f.createNew(); setTab({ kind: "table", i: 0 }); }}
+        onOpen={(p) => { f.open(p); startOver(); }} onNew={() => { f.createNew(); startOver(); }}
         imports={[{ id: "csv", label: "Table from CSV", run: importCsv }]}
         exports={[
           ...(table ? [{ id: "tcsv", label: `Table "${table.name}" as CSV`, run: () => downloadBytes(`${table.name}.csv`, toCsv([table.columns.map((c) => c.name), ...table.rows.map((r) => r.map((v) => (v === null ? "" : String(v))))]), "text/csv") }] : []),
@@ -109,10 +112,16 @@ export default function Base({ args }: AppProps) {
           {f.data.queries.map((q) => <button key={q.name} className="shrink-0 truncate rounded px-2 py-1 text-left text-[11px] text-[var(--muted)] hover:bg-[var(--hover)]" onClick={() => { setTab({ kind: "query" }); setSql(q.sql); run(q.sql); }}>{q.name}</button>)}
         </nav>
         <div className="min-h-0 min-w-0 flex-1 overflow-auto p-2">
+          {note && (
+            <div className="os-card mb-2 flex items-start gap-2 !p-2 text-[12px]" data-base-note>
+              <p className="min-w-0 flex-1 break-words" role="status">{note}</p>
+              <TB label="Dismiss message" icon="close" className="!min-h-[28px] !min-w-[28px]" onClick={() => setNote("")} />
+            </div>
+          )}
           {table && (
             <div data-base-table={table.name}>
               <div className="mb-2 flex flex-wrap items-center gap-1">
-                <input className="os-input !w-40 !py-0.5 text-[12px]" defaultValue={table.name} key={table.name} aria-label="Table name" onBlur={(e) => { const n = e.target.value.replace(/[^A-Za-z0-9_]/g, "_"); if (n && !f.data.tables.some((t, k) => k !== tIndex && t.name === n)) setTable(tIndex, { ...table, name: n }); }} />
+                <input className="os-input !w-40 !py-0.5 text-[12px]" defaultValue={table.name} key={table.name} aria-label="Table name" onBlur={(e) => { const n = e.target.value.replace(/[^A-Za-z0-9_]/g, "_"); if (n && !f.data.tables.some((t, k) => k !== tIndex && t.name.toLowerCase() === n.toLowerCase())) setTable(tIndex, { ...table, name: n }); }} />
                 <TB label="Add row" icon="plus" text="Row" onClick={() => setTable(tIndex, { ...table, rows: [...table.rows, table.columns.map(() => null)] })} />
                 <TB label="Add column" icon="plus" text="Column" onClick={() => setTable(tIndex, { ...table, columns: [...table.columns, { name: `col${table.columns.length + 1}`, type: "text" }], rows: table.rows.map((r) => [...r, null]) })} />
                 <input className="os-input !w-40 !py-0.5 text-[12px]" placeholder="Filter rows" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter rows" />
