@@ -11,6 +11,7 @@ import { registerContextTarget, useCtxMenu, type TargetContext } from "@/kernel/
 import { Icon } from "./icons";
 import { cn } from "@/lib/cn";
 import { textStyleAt } from "@/lib/contrast";
+import { desktopOwnsKey } from "@/lib/desktop-keys";
 import { useBackdropLuminance } from "./useBackdropLuminance";
 import { useViewport } from "@/lib/useViewport";
 
@@ -128,6 +129,17 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     [items, resolve],
   );
 
+  /** Open items by desktop id. What opened is in front now, so the icons let go of the
+   *  keyboard: arrows and Delete must not go on moving and removing them behind it. */
+  const activate = useCallback(
+    (ids: string[]) => {
+      const found = resolved.filter((r) => r.view && ids.includes(r.item.id));
+      for (const r of found) r.view?.open();
+      if (found.length) setSelected([]);
+    },
+    [resolved],
+  );
+
   /* Re-registered whenever the selection or the resolved list changes. That is
      a WeakMap.set, so it costs nothing, and it keeps the builder reading live
      values without a ref -- mutating a ref during render is an error here. */
@@ -147,7 +159,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         id: "icons",
         entries: [
           { id: "open", label: count > 1 ? `Open ${count} items` : "Open", icon: "app",
-            run: () => ids.forEach((id) => resolved.find((r) => r.item.id === id)?.view?.open()) },
+            run: () => activate(ids) },
           { id: "rename", label: "Rename", icon: "name", disabled: count > 1, run: () => setRenaming(hit) },
           { id: "remove", label: count > 1 ? `Remove ${count} from desktop` : "Remove from desktop", icon: "trash", danger: true,
             run: () => { useSettings.getState().removeDesktopItems(ids); setSelected([]); } },
@@ -155,7 +167,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         ],
       };
     });
-  }, [selected, resolved]);
+  }, [selected, activate]);
 
   /* ── Marquee ─────────────────────────────────────────────────────────── */
   /**
@@ -291,12 +303,6 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     [backdrop, settings.wallpaperDim, viewport.w, viewport.h, topInset],
   );
 
-  /** Open one item by its desktop id. */
-  const activate = useCallback(
-    (id: string) => resolved.find((r) => r.item.id === id)?.view?.open(),
-    [resolved],
-  );
-
   const onSurfacePointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (drag) commitDrag();
@@ -311,7 +317,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         lastTap.current = { id: p.id, at: now };
         if (settings.iconActivation === "single" || isSecond) {
           if (isSecond) lastTap.current = { id: "", at: 0 }; // a triple-click is not two opens
-          activate(p.id);
+          activate([p.id]);
         }
       }
 
@@ -355,8 +361,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
   /* ── Keyboard ────────────────────────────────────────────────────────── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName);
-      if (typing || renaming) return;
+      if (renaming || !desktopOwnsKey(e.target as HTMLElement | null)) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && settings.showDesktopIcons) {
         // Only claim select-all when the desktop is what you are looking at.
@@ -370,7 +375,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       if (e.key === "Escape") { setSelected([]); return; }
       if (e.key === "Enter") {
         e.preventDefault();
-        for (const id of selected) resolved.find((r) => r.item.id === id)?.view?.open();
+        activate(selected);
         return;
       }
       if (e.key === "Backspace" || e.key === "Delete") {
@@ -396,7 +401,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, items, resolved, settings, renaming, wm.windows, wm.activeWorkspace]);
+  }, [selected, items, activate, settings, renaming, wm.windows, wm.activeWorkspace]);
 
   /* A press that lands on a widget's background still starts a marquee. The
      surface cannot hear it — the widget is a sibling above it, so nothing
@@ -405,11 +410,17 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
   useEffect(() => {
     if (!settings.showDesktopIcons) return;
     const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // A press in a window, the dock or the top bar ends the selection. A menu's does
+      // not: its items act on what is selected.
+      if (!target.closest("[data-desktop-surface], [role=menu]") && !isBareDesktopPress(target)) {
+        setSelected((s) => (s.length ? [] : s));
+        return;
+      }
       if (e.button !== 0) return;
       const host = surfaceRef.current;
       if (!host) return;
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
       // The surface handles its own presses; this is only for the layers above it.
       if (!target.closest("[data-widget-card]")) return;
       if (!isBareDesktopPress(target)) return;

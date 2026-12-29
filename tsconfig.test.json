@@ -51,6 +51,7 @@
     "src/lib/appversions.ts",
     "src/lib/swarm-plan.ts",
     "src/lib/window-open.ts",
+    "src/lib/desktop-keys.ts",
     "src/lib/contrast.ts",
     "src/lib/interest-types.ts",
     "src/lib/feeds.ts",
