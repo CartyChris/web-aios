@@ -14,7 +14,7 @@ const file = process.env.SW_FILE ?? new URL("../public/sw.js", import.meta.url);
 const source = readFileSync(file, "utf8");
 const ORIGIN = "https://app.test";
 
-function boot({ network = async () => new Response("net", { status: 200 }), preload = false, search, store = new Map() } = {}) {
+function boot({ network = async () => new Response("net", { status: 200 }), preload = false, search, store = new Map(), code = source } = {}) {
   const handlers = {}, calls = { fetch: [], preloadEnabled: 0, claimed: 0 };
   const open = (n) => { if (!store.has(n)) store.set(n, new Map()); const m = store.get(n); return { put: async (k, v) => { m.set(typeof k === "string" ? ORIGIN + k : k.url, v); }, match: async (k) => m.get(ORIGIN + k)?.clone(), addAll: async () => {} }; };
   const caches = {
@@ -31,7 +31,7 @@ function boot({ network = async () => new Response("net", { status: 200 }), prel
     addEventListener: (t, f) => { handlers[t] = f; },
   };
   const fetch = async (r) => { const url = typeof r === "string" ? ORIGIN + r : r.url; calls.fetch.push(url); return network({ url }); };
-  vm.runInNewContext(source, { self, caches, fetch, URL, Response });
+  vm.runInNewContext(code, { self, caches, fetch, URL, Response });
   const event = (url, { mode = "no-cors", method = "GET", preloadResponse } = {}) => {
     const e = { request: { url: ORIGIN + url, method, mode }, preloadResponse, waits: [], answer: undefined, respondWith(p) { this.answer = p; }, waitUntil(p) { this.waits.push(p); } };
     handlers.fetch(e); return e;
@@ -155,6 +155,28 @@ test("the engines outlive a deploy, and go when an engine changes", async () => 
 
 test("a desktop that cannot be read at install leaves the old worker in charge", async () => {
   await assert.rejects(visit("aaa", "e1", {}, new Map()), /answered 404/);
+});
+
+test("a browser with the worker of 2026-12-29 and full caches gets the new site at once, and nothing of the old one stays", async () => {
+  const code = readFileSync(new URL("./fixtures/live-2026-12-29/sw.js.txt", import.meta.url), "utf8"), store = new Map(), late = () => new Promise((ok) => setTimeout(ok, 5));
+  let site = A;
+  const was = boot({ code, store, network: async ({ url }) => { const body = site[url.slice(ORIGIN.length)]; return body ? new Response(body) : new Response("", { status: 404 }); } });
+  const ask = async (sw, url, mode) => { const t = await text(await sw.settle(sw.event(url, { mode }))); await late(); return t; };
+  await ask(was, "/", "navigate");
+  for (const f of Object.keys(A).slice(1)) await ask(was, f);
+  assert.deepEqual([...store.keys()].sort(), ["webaios-v1-assets", "webaios-v1-shell"]);
+  // The deploy. The old worker still answers the first load.
+  site = B;
+  assert.equal(await ask(was, "/", "navigate"), B["/"], "the new page, not the kept one");
+  for (const f of [`${C}main-2.js`, `${C}same.js`, "/_next/static/css/a.css"]) assert.equal(await ask(was, f), A[f] ?? B[f], f);
+  // That page registers the new worker, which takes the old one's place.
+  const now = await visit("bbb", "e1", B, store, [`${C}main-2.js`]);
+  assert.deepEqual([...store.keys()].sort(), ["webaios-bbb-assets", "webaios-bbb-shell"]);
+  assert.equal(now.calls.claimed, 1);
+  assert.ok(!now.kept().some((u) => /-1\.js/.test(u)), now.kept().join(" "));
+  now.offline();
+  assert.equal(await now.get("/", "navigate"), B["/"]);
+  assert.equal(await now.get(`${C}main-2.js`), "main 2");
 });
 
 test("the page registers the worker under this build's and these engines' names", () => {
