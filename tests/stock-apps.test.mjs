@@ -67,3 +67,23 @@ test("beats: time keeps, swing stays inside its step, files are real WAV", () =>
   assert.equal(B.readBeat({ grid: [[9, "x", 1]], bpm: 9999 }).bpm, 220); assert.deepEqual(B.readBeat({ grid: [[9, "x", 1]] }).grid[0].slice(0, 4), [2, 0, 1, 0]); assert.equal(B.readBeat("x"), null);
   for (const p of B.PRESETS) assert.ok(p.grid.length === 8 && p.grid.flat().some(Boolean), p.name);
 });
+import * as Doc from "../.test-build/paint-doc.js";
+test("paint: a window comes back to its own picture, a new one to the last, a second one starts blank", () => {
+  const saved = [{ id: "a", at: 1 }, { id: "b", at: 9 }, { id: "c", at: 5 }];
+  assert.equal(Doc.pickDrawing(saved, "a", 2), "a");
+  assert.equal(Doc.pickDrawing(saved, undefined, 0), "b");
+  assert.equal(Doc.pickDrawing(saved, undefined, 1), null);
+  assert.equal(Doc.pickDrawing(saved, "gone", 0), null, "someone else's picture is not shown in its place");
+  assert.equal(Doc.pickDrawing([], undefined, 0), null);
+});
+test("paint: the oldest pictures go first, and never one that is open", () => {
+  const saved = Array.from({ length: Doc.MAX_DRAWINGS + 3 }, (_, i) => ({ id: `d${i}`, at: i }));
+  assert.deepEqual(Doc.surplus(saved, new Set(["d1"])), ["d2", "d0"]);
+  assert.deepEqual(Doc.surplus(saved.slice(3), new Set()), []);
+});
+test("paint: only a picture that fits goes to Files, and only pictures are opened", () => {
+  assert.equal(Doc.tooBigForFiles("x".repeat(1000)), null);
+  assert.match(Doc.tooBigForFiles("x".repeat(2_300_000)), /2\.3 MB/);
+  assert.ok(Doc.isPicture("data:image/png;base64,AA"));
+  for (const no of ["data:image/svg+xml;base64,AA", "https://x.test/a.png", "data:text/html,hi", ""]) assert.equal(Doc.isPicture(no), false, no);
+});
