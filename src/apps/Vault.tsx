@@ -9,6 +9,8 @@ import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, relTime, download } from "@/lib/format";
 import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
+import { relevant } from "@/lib/recall";
+import { takeTags } from "@/lib/tasks";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
@@ -69,6 +71,8 @@ export default function Vault({}: AppProps) {
   const [kind, setKind] = useState<Memory["kind"]>("note");
   const [q, setQ] = useState("");
   const [recall, setRecall] = useState("");
+  /** How much of the vault the last answer was read from. */
+  const [looked, setLooked] = useState({ read: 0, of: 0 });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
@@ -83,8 +87,8 @@ export default function Vault({}: AppProps) {
   const capture = useCallback(() => {
     if (!input.trim()) return;
     // #tags are pulled out of the text so capture stays one keystroke.
-    const tags = [...input.matchAll(/#(\w+)/g)].map((m) => m[1]);
-    vault.add({ text: input.replace(/#\w+/g, "").trim(), kind, tags });
+    const { text, tags } = takeTags(input);
+    vault.add({ text: text || input.trim(), kind, tags });
     setInput("");
   }, [input, kind, vault]);
 
@@ -126,9 +130,8 @@ Rules:
     if (!q.trim()) return;
     setBusy("recall"); setError(null); setRecall("");
     try {
-      // Reflections first — they are the distilled layer and the most useful
-      // context per token.
-      const pool = [...vault.memories].sort((a, b) => (a.kind === "reflection" ? -1 : 1) - (b.kind === "reflection" ? -1 : 1)).slice(0, 60);
+      const pool = relevant(vault.memories, q, Date.now());
+      setLooked({ read: pool.length, of: vault.memories.length });
       const res = await ask({
         messages: [{ role: "user", content: `Question: ${q}\n\nMemory:\n${pool.map((m) => `[${m.kind}] ${m.text}`).join("\n")}` }],
         system: "Answer the question using only what the memory contains. Cite the entries you used. If the memory does not answer it, say so plainly instead of filling the gap.",
@@ -271,11 +274,11 @@ Rules:
         {tab === "recall" && (
           recall ? (
             <div className="mx-auto max-w-3xl">
-              <div className="mb-2 flex justify-end"><CopyButton text={recall} /></div>
+              <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[11px] text-[var(--muted)]">{looked.read < looked.of ? `Answered from the ${looked.read} most relevant of ${looked.of} memories.` : `Answered from all ${looked.of} memories.`}</span><CopyButton text={recall} /></div>
               <Markdown text={recall} />
             </div>
           ) : (
-            <Empty icon="search" title="Ask the vault" body="Recall searches the reflection layer first, then the raw stream, and answers only from what is stored." />
+            <Empty icon="search" title="Ask the vault" body="Recall reads the memories closest to your question, pinned and recent ones first among equals, and answers only from them." />
           )
         )}
       </div>

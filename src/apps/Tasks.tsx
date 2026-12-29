@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
-import { followTabs } from "@/kernel/follow-tabs";
+import { useTasks } from "@/kernel/tasks";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
@@ -14,96 +12,15 @@ import { bus } from "@/kernel/bus";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
 import {
   parseQuickAdd, dueBucket, matchesFilter, formatDue, tasksToIcs, toLocalIso, fromLocalIso, checklistProgress,
-  type CheckItem, type TaskFilter, type QuickAdd,
+  type CheckItem, type TaskFilter,
 } from "@/lib/quickadd";
+import { doneColumn, matchesSearch, parseTask, tagList, takeTags, type Task } from "@/lib/tasks";
+import { repeatText, type Repeat } from "@/lib/recur";
 
 /** Task Board — kanban with drag-and-drop, WIP limits and AI breakdown.
  *  Ported from DailyFlow-AI-Kanban and the WebOS task board. */
-export interface Task {
-  id: string;
-  title: string;
-  notes: string;
-  column: string;
-  priority: "low" | "med" | "high";
-  createdAt: number;
-  tags: string[];
-  /** Epoch ms. Date-only dues are the end of that local day (see src/lib/quickadd.ts). */
-  due?: number;
-  dueHasTime?: boolean;
-  checklist?: CheckItem[];
-  /** Set when archived. Archived tasks leave the board but are never deleted. */
-  archivedAt?: number;
-}
-
-export interface Column { id: string; name: string; wip: number }
-
-interface TaskState {
-  tasks: Task[];
-  columns: Column[];
-  add: (column: string, title: string) => void;
-  patch: (id: string, p: Partial<Task>) => void;
-  remove: (id: string) => void;
-  move: (id: string, column: string, beforeId?: string) => void;
-  addColumn: () => void;
-  patchColumn: (id: string, p: Partial<Column>) => void;
-  removeColumn: (id: string) => void;
-  addMany: (column: string, titles: string[]) => void;
-  addParsed: (column: string, q: QuickAdd) => void;
-  archive: (id: string) => void;
-  unarchive: (id: string) => void;
-}
-
-export const useTasks = create<TaskState>()(
-  persist(
-    (set) => ({
-      tasks: [],
-      columns: [
-        { id: "todo", name: "To do", wip: 0 },
-        { id: "doing", name: "In progress", wip: 3 },
-        { id: "done", name: "Done", wip: 0 },
-      ],
-      add: (column, title) =>
-        set((s) => ({ tasks: [...s.tasks, { id: uid("task"), title, notes: "", column, priority: "med", createdAt: Date.now(), tags: [] }] })),
-      addMany: (column, titles) =>
-        set((s) => ({
-          tasks: [...s.tasks, ...titles.map((t) => ({ id: uid("task"), title: t, notes: "", column, priority: "med" as const, createdAt: Date.now(), tags: [] }))],
-        })),
-      addParsed: (column, q) =>
-        set((s) => ({
-          tasks: [...s.tasks, {
-            id: uid("task"), title: q.title, notes: "", column, priority: q.priority ?? "med", createdAt: Date.now(), tags: [],
-            ...(q.due != null ? { due: q.due, dueHasTime: q.hasTime } : {}),
-          }],
-        })),
-      archive: (id) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, archivedAt: Date.now() } : t)) })),
-      unarchive: (id) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, archivedAt: undefined } : t)) })),
-      patch: (id, p) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...p } : t)) })),
-      remove: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
-      move: (id, column, beforeId) =>
-        set((s) => {
-          const task = s.tasks.find((t) => t.id === id);
-          if (!task) return s;
-          const rest = s.tasks.filter((t) => t.id !== id);
-          const moved = { ...task, column };
-          if (!beforeId) return { tasks: [...rest, moved] };
-          const idx = rest.findIndex((t) => t.id === beforeId);
-          if (idx === -1) return { tasks: [...rest, moved] };
-          return { tasks: [...rest.slice(0, idx), moved, ...rest.slice(idx)] };
-        }),
-      addColumn: () => set((s) => ({ columns: [...s.columns, { id: uid("col"), name: `Column ${s.columns.length + 1}`, wip: 0 }] })),
-      patchColumn: (id, p) => set((s) => ({ columns: s.columns.map((c) => (c.id === id ? { ...c, ...p } : c)) })),
-      // Deleting a column must not delete the work in it.
-      removeColumn: (id) =>
-        set((s) => {
-          const fallback = s.columns.find((c) => c.id !== id)?.id;
-          if (!fallback) return s;
-          return { columns: s.columns.filter((c) => c.id !== id), tasks: s.tasks.map((t) => (t.column === id ? { ...t, column: fallback } : t)) };
-        }),
-    }),
-    { name: "webaios.tasks.v1", storage: createJSONStorage(() => localStorage) },
-  ),
-);
-followTabs(useTasks);
+const REPEATS: Array<[Repeat, string]> = [["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Every weekday"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]];
+const repeats = (t: Pick<Task, "repeat" | "rule">) => (t.repeat && t.repeat !== "none" ? repeatText({ repeat: t.repeat, rule: t.rule, allDay: false }, (ms) => new Date(ms).toLocaleDateString()) : null);
 
 export default function Tasks({}: AppProps) {
   const store = useTasks();
@@ -114,6 +31,8 @@ export default function Tasks({}: AppProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<TaskFilter | "archive">("all");
   const [quick, setQuick] = useState("");
+  const [find, setFind] = useState("");
+  const [tag, setTag] = useState("");
   // The clock for overdue highlighting: read in an effect, never during render.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -123,21 +42,25 @@ export default function Tasks({}: AppProps) {
   const nowDate = useMemo(() => new Date(now), [now]);
   const boardRef = useRef<HTMLDivElement>(null);
 
-  const doneCol = store.columns.find((c) => c.id === "done")?.id ?? store.columns[store.columns.length - 1]?.id;
+  const doneCol = doneColumn(store.columns);
   const isDone = useCallback((t: Task) => t.column === doneCol, [doneCol]);
   const live = useMemo(() => store.tasks.filter((t) => !t.archivedAt), [store.tasks]);
   const archived = useMemo(() => store.tasks.filter((t) => t.archivedAt).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)), [store.tasks]);
+  const tags = useMemo(() => tagList(live), [live]);
+  // A tag whose last task is gone stops filtering, or the board would look empty for no visible reason.
+  const onTag = tags.some((t) => t.tag.toLowerCase() === tag.toLowerCase()) ? tag.toLowerCase() : "";
+  const found = useCallback((t: Task) => matchesSearch(t, find) && (!onTag || t.tags.some((x) => x.toLowerCase() === onTag)), [find, onTag]);
   const counts = useMemo(() => {
     const c: Record<TaskFilter, number> = { all: live.length, today: 0, upcoming: 0, overdue: 0, done: 0 };
     for (const t of live) for (const f of ["today", "upcoming", "overdue", "done"] as const) if (matchesFilter({ due: t.due, done: isDone(t) }, f, nowDate)) c[f]++;
     return c;
   }, [live, isDone, nowDate]);
-  const parsed = useMemo(() => (quick.trim() ? parseQuickAdd(quick, nowDate) : null), [quick, nowDate]);
+  const parsed = useMemo(() => (quick.trim() ? parseTask(quick, nowDate) : null), [quick, nowDate]);
 
   const quickAdd = useCallback(() => {
     if (!quick.trim() || !store.columns[0]) return;
     // Parse against the real current time, not the render clock, which may be 30 s old.
-    store.addParsed(store.columns[0].id, parseQuickAdd(quick, new Date()));
+    store.addParsed(store.columns[0].id, parseTask(quick, new Date()));
     setQuick("");
   }, [quick, store]);
 
@@ -147,7 +70,7 @@ export default function Tasks({}: AppProps) {
   }, [store, doneCol]);
 
   const setDueIn = useCallback((id: string, days: number | null) => {
-    if (days === null) { store.patch(id, { due: undefined, dueHasTime: undefined }); return; }
+    if (days === null) { store.patch(id, { due: undefined, dueHasTime: undefined, repeat: undefined, rule: undefined }); return; }
     const d = new Date();
     store.patch(id, { due: new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 23, 59, 59, 999).getTime(), dueHasTime: false });
   }, [store]);
@@ -212,8 +135,8 @@ export default function Tasks({}: AppProps) {
 
   const task = store.tasks.find((t) => t.id === selected) ?? null;
   const exportMd = useMemo(
-    () => store.columns.map((c) => `## ${c.name}\n\n${store.tasks.filter((t) => t.column === c.id).map((t) => `- [${c.id === "done" ? "x" : " "}] ${t.title}${t.notes ? `\n  ${t.notes}` : ""}`).join("\n") || "_(empty)_"}`).join("\n\n"),
-    [store.columns, store.tasks],
+    () => store.columns.map((c) => `## ${c.name}\n\n${store.tasks.filter((t) => t.column === c.id).map((t) => `- [${c.id === doneCol ? "x" : " "}] ${t.title}${t.notes ? `\n  ${t.notes}` : ""}`).join("\n") || "_(empty)_"}`).join("\n\n"),
+    [store.columns, store.tasks, doneCol],
   );
 
   return (
@@ -240,7 +163,7 @@ export default function Tasks({}: AppProps) {
           value={quick}
           onChange={(e) => setQuick(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && quickAdd()}
-          placeholder='Quick add: "tomorrow 3pm call Sam !high"'
+          placeholder='Quick add: "call Sam tomorrow 3pm #work" or "bins every friday"'
           aria-label="Quick add a task in plain words"
           className="os-input min-w-40 flex-1 !py-1 text-[12px]"
         />
@@ -248,7 +171,9 @@ export default function Tasks({}: AppProps) {
           <span className="os-chip !text-[10px]" data-testid="tasks-quick-preview">
             {parsed.title}
             {parsed.due != null && ` · ${formatDue(parsed.due, parsed.hasTime, nowDate)}`}
+            {repeats(parsed) && ` · ${repeats(parsed)}`}
             {parsed.priority && ` · ${parsed.priority}`}
+            {parsed.tags.map((t) => ` #${t}`).join("")}
           </span>
         )}
         <button className="os-btn !py-1 text-[11px]" onClick={quickAdd} disabled={!quick.trim()}>Add</button>
@@ -263,6 +188,13 @@ export default function Tasks({}: AppProps) {
         <button aria-pressed={filter === "archive"} onClick={() => setFilter("archive")} className={cn("os-btn !px-2 !py-0.5 text-[10.5px]", filter === "archive" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
           Archive <span className="tabular-nums opacity-70">{archived.length}</span>
         </button>
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && find) { e.stopPropagation(); setFind(""); } }} placeholder="Search tasks" aria-label="Search tasks" className="os-input !w-auto min-w-28 flex-1 !py-1 text-[11.5px]" />
+        {tags.length > 0 && (
+          <select value={onTag} onChange={(e) => setTag(e.target.value)} aria-label="Show one tag" className="os-input !w-auto max-w-36 !py-1 text-[11.5px]">
+            <option value="">All tags</option>
+            {tags.map((t) => <option key={t.tag} value={t.tag.toLowerCase()}>#{t.tag} ({t.count})</option>)}
+          </select>
+        )}
       </div>
 
       <div className="px-2.5 pt-2"><ErrorNote error={error} onDismiss={() => setError(null)} /></div>
@@ -271,7 +203,9 @@ export default function Tasks({}: AppProps) {
         <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
           {archived.length === 0 ? (
             <div className="py-8 text-center text-[11px] text-[var(--muted)]">Nothing archived. Deleting a task moves it here, where it can be restored.</div>
-          ) : archived.map((t) => (
+          ) : !archived.some(found) ? (
+            <div className="py-8 text-center text-[11px] text-[var(--muted)]">Nothing in the archive matches.</div>
+          ) : archived.filter(found).map((t) => (
             <div key={t.id} className="mb-1 flex items-center gap-2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] px-2 py-1.5">
               <span className="min-w-0 flex-1 truncate text-[12px]">{t.title}</span>
               <span className="shrink-0 text-[10px] text-[var(--muted)]">{store.columns.find((c) => c.id === t.column)?.name ?? t.column}</span>
@@ -283,7 +217,7 @@ export default function Tasks({}: AppProps) {
       <div ref={boardRef} className="flex min-h-0 flex-1 gap-2.5 overflow-x-auto p-2.5">
         {store.columns.map((col) => {
           const colAll = live.filter((t) => t.column === col.id);
-          const items = filter === "all" ? colAll : colAll.filter((t) => matchesFilter({ due: t.due, done: isDone(t) }, filter, nowDate));
+          const items = colAll.filter((t) => found(t) && matchesFilter({ due: t.due, done: isDone(t) }, filter, nowDate));
           const overWip = col.wip > 0 && colAll.length > col.wip;
           return (
             <div
@@ -307,6 +241,7 @@ export default function Tasks({}: AppProps) {
               </div>
 
               <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5">
+                {!items.length && colAll.length > 0 && <div className="py-2 text-center text-[11px] text-[var(--muted)]">{colAll.length} hidden by the filter</div>}
                 {items.map((t) => {
                   const bucket = isDone(t) ? "none" : dueBucket(t.due, nowDate);
                   const prog = checklistProgress(t.checklist);
@@ -331,7 +266,7 @@ export default function Tasks({}: AppProps) {
                       <span className="min-w-0 flex-1 text-[12px] leading-snug">{t.title}</span>
                     </div>
                     {t.notes && <div className="mt-1 line-clamp-2 pl-3 text-[10.5px] text-[var(--muted)]">{t.notes}</div>}
-                    {(t.due != null || prog.total > 0) && (
+                    {(t.due != null || prog.total > 0 || t.tags.length > 0) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1 pl-3 text-[10px]">
                         {t.due != null && (
                           <span
@@ -341,6 +276,8 @@ export default function Tasks({}: AppProps) {
                             <Icon name="clock" size={9} />{bucket === "overdue" ? "Overdue · " : ""}{formatDue(t.due, Boolean(t.dueHasTime), nowDate)}
                           </span>
                         )}
+                        {repeats(t) && <span className="text-[var(--muted)]">{repeats(t)}</span>}
+                        {t.tags.map((x) => <span key={x} className="text-[var(--accent)]">#{x}</span>)}
                         {prog.total > 0 && <span className="flex items-center gap-0.5 text-[var(--muted)]"><Icon name="check" size={9} />{prog.done}/{prog.total}</span>}
                       </div>
                     )}
@@ -374,14 +311,26 @@ export default function Tasks({}: AppProps) {
                 value={task.due != null ? toLocalIso(task.due) : ""}
                 onChange={(e) => {
                   const ms = fromLocalIso(e.target.value);
-                  store.patch(task.id, ms == null ? { due: undefined, dueHasTime: undefined } : { due: ms, dueHasTime: true });
+                  store.patch(task.id, ms == null ? { due: undefined, dueHasTime: undefined, repeat: undefined, rule: undefined } : { due: ms, dueHasTime: true });
                 }}
                 className="os-input !w-auto !py-0.5 text-[11px]"
               />
             </label>
+            <Words key={`due${task.id}`} label="Due date in words" placeholder="or: fri, tomorrow 5pm" read={(v) => { const q = parseQuickAdd(v, new Date()); if (q.due === null) return false; store.patch(task.id, { due: q.due, dueHasTime: q.hasTime }); return true; }} />
+            {task.due != null && (
+              <select aria-label="Repeat" className="os-input !w-auto max-w-44 !py-0.5 text-[11px]" value={task.rule ? "kept" : task.repeat ?? "none"} onChange={(e) => { const v = e.target.value; if (v !== "kept") store.patch(task.id, { repeat: v === "none" ? undefined : (v as Repeat), rule: undefined }); }}>
+                {task.rule && <option value="kept">{repeats(task)}</option>}
+                {REPEATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            )}
             {task.due != null && <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => setDueIn(task.id, null)}>Clear due</button>}
             <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => setDone(task, !isDone(task))}>{isDone(task) ? "Reopen" : "Mark done"}</button>
           </div>
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+            {task.tags.map((t) => <button key={t} className="os-btn !py-0.5 text-[11px]" aria-label={`Remove tag ${t}`} onClick={() => store.patch(task.id, { tags: task.tags.filter((x) => x !== t) })}>#{t} <Icon name="close" size={9} /></button>)}
+            <Words key={`tag${task.id}`} label="Add a tag" placeholder="Add a tag" read={(v) => { const got = takeTags(v.trim().split(/\s+/).map((w) => `#${w.replace(/^#/, "")}`).join(" ")).tags, had = task.tags.map((x) => x.toLowerCase()); if (!got.length) return false; store.patch(task.id, { tags: [...task.tags, ...got.filter((x) => !had.includes(x.toLowerCase()))].slice(0, 20) }); return true; }} />
+          </div>
+          {task.dueHasTime && !isDone(task) && <p className="mb-1.5 text-[11px] text-[var(--muted)]">Rings when it is due, while Web-AIOS is open in a tab.</p>}
           <textarea value={task.notes} onChange={(e) => store.patch(task.id, { notes: e.target.value })} rows={2} placeholder="Notes…" className="os-input resize-none text-[12px]" />
           <Checklist
             items={task.checklist ?? []}
@@ -390,6 +339,17 @@ export default function Tasks({}: AppProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/** A small field that takes something on Enter, and says when it could not read it. */
+function Words({ label, placeholder, read }: { label: string; placeholder: string; read: (v: string) => boolean }) {
+  const [v, setV] = useState(""), [bad, setBad] = useState(false);
+  return (
+    <span className="flex items-center gap-1">
+      <input value={v} aria-label={label} aria-invalid={bad} placeholder={placeholder} className="os-input !w-40 !py-0.5 text-[11px]" onChange={(e) => { setV(e.target.value); setBad(false); }} onKeyDown={(e) => { if (e.key !== "Enter" || !v.trim()) return; if (read(v)) setV(""); else setBad(true); }} />
+      {bad && <span role="status" className="text-[var(--danger)]">Not understood</span>}
+    </span>
   );
 }
 

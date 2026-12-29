@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
 import { useAlarms, newId } from "@/kernel/alarms";
-import { columns, dayKey, monthGrid, occurrences, plusDays, readIcs, writeIcs, type Event, type Occurrence, type Repeat } from "@/lib/calendar";
-import { parseQuickAdd, toLocalIso, fromLocalIso } from "@/lib/quickadd";
+import { columns, dated, dayAt, dayKey, fits, importSummary, monthGrid, occurrences, readIcs, repeatText, reshaped, writeIcs, type Event, type Occurrence, type Repeat } from "@/lib/calendar";
+import { toLocalIso, fromLocalIso } from "@/lib/quickadd";
 import { download } from "@/lib/format";
 import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
-import { useTasks } from "./Tasks";
+import { useTasks } from "@/kernel/tasks";
+import { doneColumn, parseEntry } from "@/lib/tasks";
 import { useKeys, useSize } from "./_games";
 import { motionOn } from "@/shell/motion";
 
@@ -21,7 +22,8 @@ const COLORS = ["#4cc9f0", "#80ed99", "#f9c74f", "#ff9f45", "#ff6b81", "#b388ff"
 const REPEATS: Array<[Repeat, string]> = [["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Every weekday"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]];
 const REMIND: Array<[number | null, string]> = [[null, "No reminder"], [0, "When it starts"], [5, "5 minutes before"], [15, "15 minutes before"], [60, "1 hour before"], [1440, "1 day before"]];
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const midnight = (d: Date) => dayAt(d);
+const shortDate = (ms: number) => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 const HOUR = 44;
 
 export default function Calendar({ win }: AppProps) {
@@ -35,32 +37,32 @@ export default function Calendar({ win }: AppProps) {
   const [first] = useState(() => { try { const l = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }; return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay === 1 ? 1 : 0; } catch { return 0; } });
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(t); }, []);
 
-  const days = view === "month" ? monthGrid(at.getFullYear(), at.getMonth(), first) : view === "week" ? Array.from({ length: 7 }, (_, i) => plusDays(at, i - ((at.getDay() - first + 7) % 7))) : [at];
-  const from = days[0].getTime(), to = plusDays(days[days.length - 1], 1).getTime();
-  const last = columnsOf[columnsOf.length - 1]?.id;
-  const due: Occurrence[] = tasks.filter((t) => t.due !== undefined && !t.archivedAt && t.column !== last && t.due >= from && t.due < to)
+  const days = view === "month" ? monthGrid(at.getFullYear(), at.getMonth(), first) : view === "week" ? Array.from({ length: 7 }, (_, i) => dayAt(at, i - ((at.getDay() - first + 7) % 7))) : [at];
+  const from = days[0].getTime(), to = dayAt(days[days.length - 1], 1).getTime();
+  const done = doneColumn(columnsOf);
+  const due: Occurrence[] = tasks.filter((t) => t.due !== undefined && !t.archivedAt && t.column !== done && t.due >= from && t.due < to)
       .map((t) => ({ start: t.due!, end: t.due! + (t.dueHasTime ? 1_800_000 : 0), ev: { id: `task:${t.id}`, title: t.title, start: t.due!, end: t.due!, allDay: !t.dueHasTime, repeat: "none", color: -1, remind: null } }));
   const all = [...occurrences(events, from, to), ...due].sort((a, b) => Number(b.ev.allDay) - Number(a.ev.allDay) || a.start - b.start);
-  const on = (d: Date) => { const a = d.getTime(), b = plusDays(d, 1).getTime(); return all.filter((o) => o.start < b && (o.ev.allDay ? o.end >= a : Math.max(o.end, o.start + 1) > a)); };
+  const on = (d: Date) => { const a = d.getTime(), b = dayAt(d, 1).getTime(); return all.filter((o) => o.start < b && (o.ev.allDay ? o.end >= a : Math.max(o.end, o.start + 1) > a)); };
 
   const go = (n: number) => {
-    setAt(n === 0 ? midnight(new Date()) : view === "month" ? new Date(at.getFullYear(), at.getMonth() + n, 1) : plusDays(at, n * (view === "week" ? 7 : 1)));
+    setAt(n === 0 ? midnight(new Date()) : view === "month" ? new Date(at.getFullYear(), at.getMonth() + n, 1) : dayAt(at, n * (view === "week" ? 7 : 1)));
     if (n && motionOn()) page.current?.animate([{ opacity: 0.3, transform: `translateX(${n * 26}px)` }, { opacity: 1, transform: "none" }], { duration: 170, easing: "ease-out" });
   };
   const draft = (d: Date, hour?: number): Event => { const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour ?? Math.min(22, now.getHours() + 1)).getTime(); return { id: "", title: "", start: s, end: s + 3_600_000, allDay: false, repeat: "none", color: 0, remind: 15 }; };
   const open = (o: Occurrence) => { if (o.ev.color < 0) bus.emit("app:open", { appId: "tasks" }); else setEdit(o.ev); };
-  const save = (e: Event) => { set({ events: e.id ? events.map((x) => (x.id === e.id ? e : x)) : [...events, { ...e, id: newId() }] }); setEdit(null); };
+  const save = (e: Event) => { set({ events: e.id ? events.map((x) => (x.id === e.id ? dated(reshaped(x, e)) : x)) : [...events, dated({ ...e, id: newId() })] }); setEdit(null); };
   const add = () => {
-    const q = parseQuickAdd(quick, new Date());
+    const q = parseEntry(quick, new Date());
     if (!q.title) return;
     const d = q.due === null ? at : new Date(q.due), start = q.hasTime ? d.getTime() : midnight(d).getTime();
-    set({ events: [...events, { id: newId(), title: q.title, start, end: q.hasTime ? start + 3_600_000 : start, allDay: !q.hasTime, repeat: "none", color: 0, remind: q.hasTime ? 15 : null }] });
+    set({ events: [...events, dated({ id: newId(), title: q.title, start, end: q.hasTime ? start + 3_600_000 : start, allDay: !q.hasTime, repeat: q.repeat, rule: q.rule, color: 0, remind: q.hasTime ? 15 : null })] });
     setAt(midnight(d)); setQuick("");
   };
   const bring = async (f: File) => {
     const r = readIcs(await f.text());
-    if (r.events.length) set({ events: [...events, ...r.events.map((e, i) => ({ ...e, id: `${newId()}${i}`, color: 1 }))] });
-    bus.emit("notify", { title: r.events.length ? `${r.events.length} events added` : "No events in that file", body: [r.simplified && `${r.simplified} repeat in a way this calendar cannot show, so only their first date was added.`, r.skipped && `${r.skipped} had no date.`].filter(Boolean).join(" ") || undefined, kind: r.events.length ? "success" : "warn" });
+    if (r.events.length) set({ events: [...events, ...r.events.map((e, i) => dated({ ...e, id: `${newId()}${i}`, color: 1 }))] });
+    bus.emit("notify", { ...importSummary(r), kind: r.events.length ? "success" : "warn" });
   };
   useKeys(win, (e) => { if (edit) return; const k = e.key; if (k === "ArrowLeft") go(-1); else if (k === "ArrowRight") go(1); else if (k === "t") go(0); else if (k === "m") setView("month"); else if (k === "w") setView("week"); else if (k === "d") setView("day"); else if (k === "n") { e.preventDefault(); setEdit(draft(at)); } });
 
@@ -78,7 +80,7 @@ export default function Calendar({ win }: AppProps) {
         <button className="os-btn !py-1 text-[11.5px]" data-variant="primary" onClick={() => setEdit(draft(at))}><Icon name="plus" size={11} /> Event</button>
       </div>
       <div className="flex shrink-0 gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
-        <input className="os-input min-w-0 flex-1 !py-1 text-[12px]" value={quick} onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Quick add: dentist friday 2pm" aria-label="Quick add an event in plain words" />
+        <input className="os-input min-w-0 flex-1 !py-1 text-[12px]" value={quick} onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Quick add: dentist friday 2pm, or gym every mon and thu 6pm" aria-label="Quick add an event in plain words" />
         <button className="os-btn !py-1 text-[11.5px]" onClick={() => file.current?.click()}>Import</button>
         <button className="os-btn !py-1 text-[11.5px]" disabled={!events.length} onClick={() => download("calendar.ics", writeIcs(events, new Date().toISOString().replace(/[-:]|\.\d+/g, "")), "text/calendar")}>Export</button>
         <input ref={file} type="file" accept=".ics,text/calendar" className="hidden" aria-label="Calendar file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void bring(f); }} />
@@ -132,7 +134,7 @@ function Editor({ ev, onSave, onClose, onDelete }: { ev: Event; onSave: (e: Even
   const [e, set] = useState(ev);
   const put = (p: Partial<Event>) => set({ ...e, ...p });
   const when = (k: "start" | "end", v: string) => { const t = fromLocalIso(v); if (t === null) return; if (k === "start") put({ start: t, end: t + Math.max(0, e.end - e.start) }); else put({ end: t }); };
-  const wrong = e.end < e.start;
+  const wrong = e.end < e.start, detailed = Boolean(e.rule || e.tz);
   const iso = (ms: number) => (e.allDay ? toLocalIso(ms).slice(0, 10) : toLocalIso(ms));
   return (
     <div className="absolute inset-0 z-20 grid place-items-center bg-black/40 p-3" onClick={onClose}>
@@ -142,11 +144,12 @@ function Editor({ ev, onSave, onClose, onDelete }: { ev: Event; onSave: (e: Even
         <label className="grid grid-cols-[52px_1fr] items-center gap-2">Starts<input className="os-input !py-1" type={e.allDay ? "date" : "datetime-local"} value={iso(e.start)} onChange={(x) => when("start", x.target.value)} /></label>
         <label className="grid grid-cols-[52px_1fr] items-center gap-2">Ends<input className="os-input !py-1" type={e.allDay ? "date" : "datetime-local"} value={iso(e.end)} onChange={(x) => when("end", x.target.value)} /></label>
         {wrong && <p className="text-[var(--danger)]">It ends before it starts.</p>}
-        <select className="os-input !py-1" aria-label="Repeat" value={e.repeat} onChange={(x) => put({ repeat: x.target.value as Repeat })}>{REPEATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <select className="os-input !py-1" aria-label="Repeat" value={detailed ? "kept" : e.repeat} onChange={(x) => { if (x.target.value !== "kept") put({ repeat: x.target.value as Repeat, rule: undefined, tz: undefined }); }}>{detailed && <option value="kept">{repeatText(e, shortDate)}</option>}{REPEATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        {detailed && <p className="text-[11px] text-[var(--muted)]">{repeatText(e, shortDate)}.{!fits(e) && " The start is not one of these dates, so the first one after it comes first."}</p>}
         <select className="os-input !py-1" aria-label="Reminder" value={String(e.remind)} onChange={(x) => put({ remind: x.target.value === "null" ? null : Number(x.target.value) })}>{[...REMIND, ...(REMIND.some(([v]) => v === e.remind) ? [] : [[e.remind, `${e.remind} minutes before`] as [number, string]])].map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>)}</select>
         <textarea className="os-input min-h-14" placeholder="Notes" aria-label="Notes" value={e.notes ?? ""} onChange={(x) => put({ notes: x.target.value || undefined })} />
         <div className="flex gap-1.5" role="group" aria-label="Colour">{COLORS.map((c, i) => <button key={c} type="button" aria-label={["Blue", "Green", "Yellow", "Orange", "Red", "Purple"][i]} aria-pressed={e.color === i} className="h-6 w-6 rounded-full" style={{ background: c, outline: e.color === i ? "2px solid var(--text)" : undefined, outlineOffset: 2 }} onClick={() => put({ color: i })} />)}</div>
-        <p className="text-[10.5px] text-[var(--muted)]">Reminders ring while Web-AIOS is open in a tab.</p>
+        <p className="text-[10.5px] text-[var(--muted)]">Reminders ring while Web-AIOS is open in a tab. What you missed is listed when you come back.</p>
         <div className="flex gap-1.5">
           {onDelete && <button type="button" className="os-btn" onClick={onDelete}>Delete</button>}
           <div className="flex-1" />
