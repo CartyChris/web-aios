@@ -109,6 +109,9 @@ export interface MediaJob {
   error?: string;
   /** What the provider actually drew, when it rewrote your prompt. */
   revisedPrompt?: string;
+  /** With "error": the provider did not say the job failed, we failed to ask. It may well be
+   *  running still, so the handle is worth keeping. */
+  unasked?: boolean;
 }
 
 interface GenerateArgs {
@@ -131,7 +134,7 @@ async function post(body: Record<string, unknown>, signal?: AbortSignal): Promis
     signal,
   });
   const json = (await res.json().catch(() => ({ error: `${res.status} ${res.statusText}` }))) as MediaJob & { error?: string };
-  if (!res.ok || json.error) return { status: "error", error: json.error ?? `${res.status} ${res.statusText}` };
+  if (!res.ok || json.error) return { status: "error", error: json.error ?? `${res.status} ${res.statusText}`, ...(res.ok ? {} : { unasked: true }) };
   return json;
 }
 
@@ -143,26 +146,45 @@ export function pollMedia(modelId: string, handle: string, apiKey?: string, sign
   return post({ op: "poll", modelId, handle, apiKey }, signal);
 }
 
+/** Checks in a row that may go unanswered before we stop asking: with the waits below, some
+ *  minutes of a dropped connection or a provider's bad moment. */
+const MAX_MISSES = 12;
+
 /** Poll a job to completion, reporting each attempt so the UI can say something
  *  more useful than a spinner. Video jobs run for minutes; a caller that cannot
- *  show progress will look hung. */
+ *  show progress will look hung.
+ *
+ *  The job is already paid for, so only the provider's own answer ends it. A check that got no
+ *  answer is asked again, and giving up returns `unasked` with the handle. */
 export async function awaitMedia(
   modelId: string,
   job: MediaJob,
   opts: { apiKey?: string; signal?: AbortSignal; onTick?: (seconds: number) => void; timeoutMs?: number } = {},
 ): Promise<MediaJob> {
   if (job.status !== "pending" || !job.handle) return job;
+  const handle = job.handle;
   const timeout = opts.timeoutMs ?? 10 * 60_000;
   const started = Date.now();
-  let delay = 4000;
+  let delay = 4000, misses = 0;
   while (Date.now() - started < timeout) {
-    if (opts.signal?.aborted) return { status: "error", error: "Cancelled." };
+    if (opts.signal?.aborted) return { status: "error", error: "Cancelled.", handle, unasked: true };
     await new Promise((r) => setTimeout(r, delay));
     opts.onTick?.(Math.round((Date.now() - started) / 1000));
-    const next = await pollMedia(modelId, job.handle, opts.apiKey, opts.signal);
-    if (next.status !== "pending") return next;
+    const next = await checkMedia(modelId, handle, opts.apiKey, opts.signal);
+    if (next.status === "pending") misses = 0;
+    else if (!next.unasked || ++misses >= MAX_MISSES) return next;
     // Back off gently: a Veo job is not going to finish in the first 10s.
     delay = Math.min(delay * 1.4, 15000);
   }
-  return { status: "error", error: "Timed out waiting for the provider. The job may still finish on their side." };
+  return { status: "error", error: "Still not finished after ten minutes. The job may still finish on the provider's side.", handle, unasked: true };
+}
+
+/** One check that never throws for a lost connection. Stopping it (the signal) still throws. */
+export async function checkMedia(modelId: string, handle: string, apiKey?: string, signal?: AbortSignal): Promise<MediaJob> {
+  try {
+    return { ...await pollMedia(modelId, handle, apiKey, signal), handle };
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return { status: "error", error: e instanceof Error ? e.message : "The check could not be sent.", handle, unasked: true };
+  }
 }

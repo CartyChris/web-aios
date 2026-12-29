@@ -6,17 +6,19 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
-import { EMPTY, PRESETS, STEPS, TRACKS, barLength, readBeat, stepTime, wav, type Beat } from "@/lib/beats";
+import { EMPTY, MAX_BEATS, PRESETS, STEPS, TRACKS, addBeats, barLength, beatFile, readBeat, readBeatFile, stepTime, wav, type Beat } from "@/lib/beats";
+import { download } from "@/lib/format";
 import { Icon } from "@/shell/icons";
 import { useKeys } from "./_games";
 
 /* Beats: a sixteen-step drum machine. Every sound is made here (no samples to license), and
    the same code plays live and renders the WAV, so the file is what you heard. */
 
-const useBeats = create<{ now: Beat; saved: Beat[]; set: (p: Partial<{ now: Beat; saved: Beat[] }>) => void }>()(
-  persist((set) => ({ now: PRESETS[0], saved: [], set: (p) => set(p) }), {
+interface BeatsState { now: Beat; saved: Beat[]; set: (p: Partial<{ now: Beat; saved: Beat[] }>) => void }
+const useBeats = create<BeatsState>()(
+  persist((set): BeatsState => ({ now: PRESETS[0], saved: [], set: (p) => set(p) }), {
     name: "webaios.beats.v1", storage: createJSONStorage(() => localStorage),
-    merge: (raw, now) => { const p = (raw ?? {}) as { now?: unknown; saved?: unknown }; return { ...now, now: readBeat(p.now) ?? now.now, saved: (Array.isArray(p.saved) ? p.saved : []).map(readBeat).filter((b) => b !== null).slice(0, 60) }; },
+    merge: (raw, now) => { const p = (raw ?? {}) as { now?: unknown; saved?: unknown }; return { ...now, now: readBeat(p.now) ?? now.now, saved: (Array.isArray(p.saved) ? p.saved : []).map(readBeat).filter((b) => b !== null).slice(0, MAX_BEATS) }; },
   }),
 );
 followTabs(useBeats, { own: ["now"] });
@@ -92,6 +94,22 @@ export default function Beats({ win }: AppProps) {
     bus.emit("notify", { title: "Beat saved as a WAV", body: `${bars} bars at ${beat.bpm} beats a minute.`, kind: "success" });
   };
 
+  const file = useRef<HTMLInputElement>(null);
+  const say = (title: string, kind: "success" | "error" | "warn", body?: string) => bus.emit("notify", { title, body, kind });
+  const importFile = async (f: File | undefined) => {
+    if (!f) return;
+    const found = f.size > 2_000_000 ? [] : readBeatFile(await f.text());
+    if (!found.length) { say("No beats in that file", "error", "Open a file saved here with Export."); return; }
+    const r = addBeats(useBeats.getState().saved, found);
+    set({ saved: r.saved, now: r.added[0] ?? found[0] });
+    say(`Added ${r.added.length} beat${r.added.length === 1 ? "" : "s"}`, r.full ? "warn" : "success", r.full ? `${r.full} did not fit. Delete some saved beats first.` : "They are in the Load list, under Yours.");
+  };
+  const saveBeat = () => {
+    const i = saved.findIndex((s) => s.name === beat.name);
+    if (i < 0 && saved.length >= MAX_BEATS) { say("Not saved", "error", `You have ${MAX_BEATS} saved beats, which is the most. Delete one, or export it first.`); return; }
+    set({ saved: i >= 0 ? saved.map((s, k) => (k === i ? beat : s)) : [...saved, beat] }); say(`Saved ${beat.name}`, "success");
+  };
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-2.5 py-1.5 text-[11.5px]">
@@ -122,8 +140,12 @@ export default function Beats({ win }: AppProps) {
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border)] px-2.5 py-1.5 text-[10.5px] text-[var(--muted)]">
         <input className="os-input !w-36 !py-1 text-[11.5px]" aria-label="Beat name" value={beat.name} maxLength={60} onChange={(e) => put({ name: e.target.value })} />
-        <button className="os-btn !py-1 text-[11.5px]" onClick={() => { const i = saved.findIndex((s) => s.name === beat.name); set({ saved: i >= 0 ? saved.map((s, k) => (k === i ? beat : s)) : [...saved, beat] }); bus.emit("notify", { title: `Saved ${beat.name}`, kind: "success" }); }}>Save</button>
+        <button className="os-btn !py-1 text-[11.5px]" onClick={saveBeat}>Save</button>
         {saved.some((s) => s.name === beat.name) && <button className="os-btn !py-1 text-[11.5px]" onClick={() => set({ saved: saved.filter((s) => s.name !== beat.name) })}>Delete saved</button>}
+        <button className="os-btn !py-1 text-[11.5px]" onClick={() => download(`${beat.name.replace(/[^\w -]/g, "") || "beat"}.beat.json`, beatFile([beat]), "application/json")} title="Save this beat as a file">Export</button>
+        {saved.length > 1 && <button className="os-btn !py-1 text-[11.5px]" onClick={() => download("my-beats.beat.json", beatFile(saved), "application/json")} title="Save all your beats as one file">Export all</button>}
+        <button className="os-btn !py-1 text-[11.5px]" onClick={() => file.current?.click()} title="Open beats from a file">Import</button>
+        <input ref={file} type="file" accept=".json,application/json" className="hidden" aria-label="Beats file to open" onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ""; }} />
         <span>Drag across steps to paint. Shift makes an accent. Space plays.</span>
       </div>
     </div>

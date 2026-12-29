@@ -62,3 +62,14 @@ export function conflicts(g: readonly number[]): Set<number> {
   return bad;
 }
 export const peers = (a: number, b: number) => Math.floor(a / 9) === Math.floor(b / 9) || a % 9 === b % 9 || box(a) === box(b);
+
+export type KeyMove = { step: number } | { put: number } | "pencil" | "undo" | "pause" | null;
+/** What a key does. While paused only P works: the clock is stopped, so solving on would be free. */
+export function keyMove(key: string, paused: boolean): KeyMove {
+  if (key === "p" || key === "P") return "pause";
+  if (paused) return null;
+  const step = { ArrowUp: -9, ArrowDown: 9, ArrowLeft: -1, ArrowRight: 1 }[key];
+  if (step) return { step };
+  if (/^[0-9]$/.test(key)) return { put: Number(key) };
+  return key === "Backspace" || key === "Delete" ? { put: 0 } : key === "n" ? "pencil" : key === "u" ? "undo" : null;
+}

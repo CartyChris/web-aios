@@ -89,8 +89,12 @@ export function perft(p: Pos, depth: number): number {
   return n;
 }
 
-/** The same position for the repetition rule: board, side, rights and en passant. */
-export const key = (p: Pos) => toFen(p).split(" ").slice(0, 4).join(" ");
+/** The same position for the repetition rule: board, side, rights, and en passant only where a
+ *  pawn can really take. After 1.e4 no pawn can, so that position is the same one it is later. */
+export const key = (p: Pos) => {
+  const takes = p.ep >= 0 && moves(p).some((m) => m.to === p.ep && Math.abs(p.b[m.from]) === 1);
+  return toFen(takes ? p : { ...p, ep: -1 }).split(" ").slice(0, 4).join(" ");
+};
 export type Result = "checkmate" | "stalemate" | "repetition" | "fifty" | "material" | null;
 export function result(p: Pos, seen: readonly string[] = []): Result {
   if (!moves(p).length) return inCheck(p) ? "checkmate" : "stalemate";
@@ -172,7 +176,7 @@ export function think(p: Pos, opts: { depth: number; nodes: number; seen?: reado
       let a = -MATE * 2;
       for (const m of root) {
         const n = make(p, m), noise = opts.noise ? ((opts.rand ?? (() => 0.5))() - 0.5) * opts.noise : 0;
-        const again = (opts.seen ?? []).filter((x) => x === key(n)).length;
+        const k = key(n), again = (opts.seen ?? []).filter((x) => x === k).length;
         // Noise needs every score exact, so a weak opponent searches with an open window.
         const s = (again >= 2 ? 0 : -search(n, d - 1, -MATE * 2, opts.noise ? MATE * 2 : -a, 1)) + noise;
         scored.push([s, m]);

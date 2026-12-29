@@ -38,6 +38,32 @@ export function readBeat(x: unknown): Beat | null {
   };
 }
 
+/** Beats as a file: the open one, or several together. */
+export const beatFile = (beats: readonly Beat[]): string => JSON.stringify({ format: "web-aios-beats", version: 1, beats }, null, 1);
+export const MAX_BEATS = 60;
+/** The beats in a file: ours, a bare beat, or a list of them. Empty when there are none. */
+export function readBeatFile(text: string): Beat[] {
+  let x: unknown;
+  try { x = JSON.parse(text); } catch { return []; }
+  const list = Array.isArray(x) ? x : (x as { beats?: unknown } | null)?.beats ?? [x];
+  return (Array.isArray(list) ? list : []).slice(0, MAX_BEATS).map(readBeat).filter((b): b is Beat => b !== null);
+}
+/** Saved beats go by name, so one that arrives with a taken name gets a number. `full` is how
+ *  many did not fit. */
+export function addBeats(saved: readonly Beat[], more: readonly Beat[]): { saved: Beat[]; added: Beat[]; full: number } {
+  const out = [...saved], names = new Set(saved.map((b) => b.name)), added: Beat[] = [];
+  for (const b of more) {
+    // The same beat again, from importing one file twice, is not a second beat.
+    if (out.some((s) => JSON.stringify(s) === JSON.stringify(b))) { added.push(b); continue; }
+    if (out.length >= MAX_BEATS) continue;
+    let name = b.name;
+    for (let n = 2; names.has(name); n++) name = `${b.name.slice(0, 55)} ${n}`;
+    names.add(name);
+    const one = { ...b, name }; out.push(one); added.push(one);
+  }
+  return { saved: out, added, full: more.length - added.length };
+}
+
 /** A 16-bit stereo WAV file. */
 export function wav(left: Float32Array, right: Float32Array, rate: number): Uint8Array<ArrayBuffer> {
   const n = left.length, out = new Uint8Array(new ArrayBuffer(44 + n * 4)), v = new DataView(out.buffer);

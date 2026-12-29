@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
-import { deal, play, turn, hint, bestMove, won, finishable, isRed, rankOf, suitOf, RANKS, SUITS, type Solitaire as Game, type Move, type Pile } from "@/lib/games/solitaire";
+import { deal, play, turn, hint, bestMove, won, finishable, isRed, rankOf, suitOf, RANKS, SUITS, KEEP, advance, readTable, type Solitaire as Game, type Table, type Move, type Pile } from "@/lib/games/solitaire";
 import { Board, sfx, useKeys, useScores, useSize } from "./_games";
 import { cn } from "@/lib/cn";
 
@@ -19,30 +21,41 @@ const PIP = [
 const Pip = ({ suit, size, className }: { suit: number; size: number; className?: string }) => <svg viewBox="0 0 24 24" width={size} height={size} className={className} fill="currentColor" aria-hidden><path d={PIP[suit]} /></svg>;
 const cardName = (c: number) => `${{ 0: "Ace", 10: "Jack", 11: "Queen", 12: "King" }[rankOf(c)] ?? RANKS[rankOf(c)]} of ${SUITS[suitOf(c)]}`;
 
+/** The deal in progress, with its undo steps, so a reload or a closed window does not end it. */
+const useTable = create<{ table: Table | null }>()(
+  persist((): { table: Table | null } => ({ table: null }), {
+    name: "webaios.solitaire.v1", storage: createJSONStorage(() => localStorage),
+    partialize: ({ table }) => ({ table: table && { ...table, past: table.past.slice(-KEEP) } }),
+    merge: (raw, now) => ({ ...now, table: readTable((raw as { table?: unknown } | undefined)?.table) }),
+  }),
+);
+/** Full storage throws after the state has changed: the game goes on, unsaved. */
+const put = (table: Table) => { try { useTable.setState({ table }); } catch { /* not saved */ } };
+
 interface Spot { x: number; y: number; z: number; up: boolean; pile: Pile; /** This card and the ones on top of it. */ count: number }
 
 export default function Solitaire({ win }: AppProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(wrap);
-  const [draw, setDraw] = useState<1 | 3>(1);
-  const [past, setPast] = useState<Game[]>([]);
-  const [g, setG] = useState<Game>(() => deal(Math.random));
+  const [first] = useState<Table>(() => ({ g: deal(Math.random), past: [], scored: false }));
+  const table = useTable((s) => s.table) ?? first, { g, past } = table, draw = g.draw;
   const [glow, setGlow] = useState<number[]>([]);
-  const submit = useScores((s) => s.submit), best = useScores((s) => s.best.solitaire ?? 0), table = useScores((s) => s.tables?.solitaire);
+  const submit = useScores((s) => s.submit), best = useScores((s) => s.best.solitaire ?? 0), scores = useScores((s) => s.tables?.solitaire);
   const done = won(g);
 
   const commit = useCallback((n: Game | null, sound = "place") => {
     if (!n) { sfx("bad"); return false; }
-    setPast((p) => [...p.slice(-200), g]);
-    setG(n);
+    const step = advance(table, n);
+    put(step.table);
     setGlow([]);
     sfx(sound);
-    if (won(n)) { submit("solitaire", n.score + Math.max(0, 700 - n.moves * 2)); sfx("win"); bus.emit("celebrate"); }
+    if (step.win) submit("solitaire", n.score + Math.max(0, 700 - n.moves * 2));
+    if (won(n)) { sfx("win"); bus.emit("celebrate"); }
     return true;
-  }, [g, submit]);
+  }, [table, submit]);
 
-  const fresh = (d: 1 | 3 = draw) => { setDraw(d); setPast([]); setGlow([]); setG(deal(Math.random, d)); sfx("flip"); };
-  const undo = () => { const last = past.at(-1); if (last) { setG(last); setPast(past.slice(0, -1)); sfx("flip"); } };
+  const fresh = (d: 1 | 3 = draw) => { put({ g: deal(Math.random, d), past: [], scored: false }); setGlow([]); sfx("flip"); };
+  const undo = () => { const last = past.at(-1); if (last) { put({ ...table, g: last, past: past.slice(0, -1) }); sfx("flip"); } };
   const flip = () => commit(turn(g), "flip");
   const show = () => {
     const m = hint(g);
@@ -117,9 +130,9 @@ export default function Solitaire({ win }: AppProps) {
   const slot = "absolute left-0 top-0 grid place-items-center rounded-[8%/6%] border border-dashed border-[var(--border)] text-[var(--muted)]";
   return (
     <Board
-      title="Solitaire" score={g.score} best={best} table={table} newLabel="Deal" onRestart={() => fresh()}
+      title="Solitaire" score={g.score} best={best} table={scores} newLabel="Deal" onRestart={() => fresh()}
       status={done ? "You won" : undefined}
-      footer="Click a card to send it where it fits, or drag it. Space turns cards over, U undoes, H hints."
+      footer="Click a card to send it where it fits, or drag it. Space turns cards over, U undoes, H hints. Saved as you play."
       extra={<>
         <button className="os-btn !py-1 text-[11px]" onClick={() => fresh(draw === 1 ? 3 : 1)} title="Deals a new game">Draw {draw}</button>
         <button className="os-btn !py-1 text-[11px]" onClick={undo} disabled={!past.length}>Undo</button>
