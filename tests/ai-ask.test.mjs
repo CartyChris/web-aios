@@ -5,6 +5,8 @@ import { register } from "node:module";
 
 const root = new URL("../", import.meta.url).href;
 globalThis.__ask = {};
+/** The page, as far as src/lib/leaving.ts looks at it. */
+const page = globalThis.window = new EventTarget();
 const stub = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
 const stubs = {
   react: stub("export const useState=()=>[],useRef=()=>({}),useCallback=(f)=>f"),
@@ -144,4 +146,55 @@ test("a message that costs more to send than what is left is refused before it i
 test("a long message to a model on this computer is never refused", { skip }, async () => {
   st.ai.spentUsd = 9.9999;
   assert.equal((await ask({ provider: "gguf", model: "mine", messages: [{ role: "user", content: "word ".repeat(40_000) }] })).text, "ok");
+});
+
+/* A page that leaves: the browser breaks the request off while the page still runs. */
+const brokenStream = async () => {
+  let sent = false;
+  return new Response(new ReadableStream({ pull(c) { if (sent) c.error(new TypeError("network error")); else { sent = true; c.enqueue(new TextEncoder().encode(frame({ delta: "half ".repeat(400) }))); } } }));
+};
+const bridge = { provider: "bridge", model: "claude" };
+for (const [what, fetchIt, opts] of [
+  ["a request that never got an answer", async () => { throw new TypeError("Failed to fetch"); }, {}],
+  ["an answer cut off in the middle", brokenStream, {}],
+  ["a local model's answer cut off in the middle", async () => new Response(new ReadableStream({ start(c) { c.error(new TypeError("network error")); } })), { provider: "ollama", model: "llama3.2" }],
+  ["a Bridge that was not reached", async () => { throw new TypeError("Failed to fetch"); }, bridge],
+  ["a Bridge answer cut off in the middle", async () => ({ ok: true, status: 200, json: async () => { throw new TypeError("network error"); } }), bridge],
+]) test(`${what} is a failure at once, and is held while the page leaves`, { skip }, async (t) => {
+  st.ai.keys = { bridge: "token" };
+  globalThis.fetch = fetchIt;
+  await assert.rejects(ask({ ...q, ...opts }));
+  assert.ok(spans.at(-1).endedAt, "the page stays: recorded at once");
+
+  spans.length = 0;
+  st.ai.spentUsd = 0;
+  const real = setTimeout, soon = () => new Promise((r) => real(r, 20));
+  let now = performance.now(), failed = false;
+  t.mock.method(performance, "now", () => now);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  page.dispatchEvent(new Event("beforeunload"));
+  const call = ask({ ...q, ...opts }).catch(() => { failed = true; });
+  const pass = async (ms) => { now += ms; t.mock.timers.tick(ms); await soon(); };
+  await soon();
+  await pass(2400);
+  assert.equal(failed, false);
+  assert.equal(spans.length, 1, "the span is still open");
+  assert.equal(st.ai.spentUsd, 0);
+  await pass(200);
+  await call;
+  assert.equal(failed, true, "the page stayed after all, so the failure is told");
+  assert.ok(spans.at(-1).endedAt);
+  now = -60_000;
+  page.dispatchEvent(new Event("pagehide")); // long ago, for the next test
+});
+
+test("an error that was answered, and a stop, are never held", { skip }, async () => {
+  page.dispatchEvent(new Event("pagehide"));
+  const began = Date.now();
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: "bad key" }), { status: 401 });
+  await assert.rejects(ask(q), /bad key/);
+  const ac = new AbortController();
+  globalThis.fetch = hanging(ac.signal, { delta: "word" });
+  await assert.rejects(ask({ ...q, signal: ac.signal, onDelta: () => ac.abort() }), { name: "AbortError" });
+  assert.ok(Date.now() - began < 1000);
 });

@@ -197,4 +197,5 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - DO start scripts/stub-model.mjs for anything that calls a model, and point the "lmstudio" provider at it. Never reach a real provider.
 - DON'T bend a check that fails because the app is wrong. Fix the app.
 - DO add each new pure module to `include` in tsconfig.test.json, or its tests have nothing to import.
+- KNOW that a reload breaks off requests with "Failed to fetch" while the page's code still runs. `ask()` holds such a failure for 2.5 s after `beforeunload` or `pagehide` (`holdIfLeaving`, src/lib/leaving.ts), so a run that was cut off is not saved as failed. Await it in any other fetch whose failure is saved.
 - DO decide about backups for each new saved store: in the catalogue, or in `NEVER` with a reason. A test fails otherwise.
