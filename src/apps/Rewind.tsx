@@ -104,8 +104,8 @@ export default function Rewind({}: AppProps) {
   return (
     <div className="app-split flex h-full">
       <div className="app-sidebar flex w-64 shrink-0 flex-col border-r border-[var(--border)]">
-        <div className="flex gap-1.5 p-2">
-          <button className="os-btn flex-1 !py-1 text-[11px]" data-variant="primary" onClick={() => void snapNow()} disabled={busy}><Icon name="save" size={12} className="mr-1" />Snapshot now</button>
+        <div className="flex flex-wrap gap-1.5 p-2">
+          <button className="os-btn flex-auto !py-1 text-[11px]" data-variant="primary" onClick={() => void snapNow()} disabled={busy}><Icon name="save" size={12} className="mr-1" />Snapshot now</button>
           {undo && <button className="os-btn !py-1 text-[11px]" onClick={() => void undoLast()} disabled={busy} title={undo.path ? `Put ${undo.path} back as it was` : "Put the whole OS back as it was"}>Undo restore</button>}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
