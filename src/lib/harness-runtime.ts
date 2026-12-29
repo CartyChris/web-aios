@@ -214,7 +214,11 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
     // A trace we could not store is worth saying nothing about here; the run
     // itself succeeded or failed on its own terms.
   }
-  useHarness.getState().record(result, tracePath);
+  // Kept for a signature or a correction only when it was held to a definition
+  // someone saved. A golden set is dozens of runs, half of them meant to fail,
+  // and would push out the one that is waiting for a person.
+  const harness = useHarness.getState();
+  harness.record(result, tracePath, harness.dods.some((d) => d.id === opts.dod.id) ? opts.dod : undefined);
   return result;
 }
 

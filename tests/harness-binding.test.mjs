@@ -20,7 +20,7 @@ function runtime(ai, ask) {
     "kernel/settings": { useSettings: { getState: () => settings } },
     "kernel/vfs": { useVFS: { getState: () => vfs }, vfsSaved: () => true },
     "kernel/bus": { bus: { emit: (name, s) => { if (name === "span") spans.push(s); } } },
-    "kernel/harness": { useHarness: { getState: () => ({ record: (...a) => recorded.push(a) }) } },
+    "kernel/harness": { useHarness: { getState: () => ({ dods: [{ id: "d" }], record: (...a) => recorded.push(a) }) } },
     "lib/aios-api": { registerAiosModule() {} },
     "lib/format": { uid: (p) => `${p}_${++n}` },
     "lib/useAI": { withTraceParent: (_c, f) => f(), ask: async (o) => { const r = await ask(o, spans); settings.ai.spentUsd += r.costUsd; return r; } },
@@ -65,6 +65,13 @@ test("Observatory shows one run as one task, at what it cost", async () => {
   await startRun({ objective: "one task", dod: dod(), webServices: [] });
   const t = costPerTask([...new Map(spans.map((s) => [s.id, s])).values()]);
   assert.deepEqual([t.tasks.length, +t.spentUsd.toFixed(2)], [1, 0.1]);
+});
+
+test("a run is kept for signing only when it was held to a saved definition of done", async () => {
+  const { startRun, recorded } = runtime({}, finish);
+  await startRun({ objective: "saved", dod: dod(), webServices: [] });
+  await startRun({ objective: "a golden task", dod: { ...dod(), id: "dod-g-1" }, webServices: [] });
+  assert.deepEqual(recorded.map((a) => a[2]?.id), ["d", undefined]);
 });
 
 /* ── triggers ────────────────────────────────────────────────────────────── */

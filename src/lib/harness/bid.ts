@@ -154,8 +154,8 @@ export function runAuction(
  *  cheap-looking one that has to be run twice. */
 export function updateHistory(
   h: AgentHistory,
-  verdict: DodVerdict,
-  totals: RunTotals,
+  verdict: Pick<DodVerdict, "pass">,
+  totals: Pick<RunTotals, "costUsd" | "ms">,
   skills: string[],
 ): AgentHistory {
   const runs = h.runs + 1;
