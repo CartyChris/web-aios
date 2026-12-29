@@ -128,6 +128,6 @@ export async function syncFolder(deps: SyncDeps, remote: string, base: Record<st
     }
     changed++;
   }
-  if (waiting.size) deps.log(`${waiting.size} ${waiting.size === 1 ? "picture, PDF or other binary file needs" : "pictures, PDFs and other binary files need"} Bridge 2.2 to sync. Download it on the Connect tab.`);
+  if (waiting.size) deps.log(`${waiting.size} ${waiting.size === 1 ? "picture, PDF or other binary file needs" : "pictures, PDFs and other binary files need"} Bridge 2.2 to sync. Download it on the Daemon tab, then start it again.`);
   return { base: next, changed, inSync: plan.inSync };
 }

@@ -10,7 +10,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "./follow-tabs";
 import { useSettings } from "./settings";
 import { bus } from "./bus";
-import { parsePairingHash, stripPairing, normaliseBridgeBase, bridgeRouteFor, rewriteThroughBridge } from "@/lib/bridge-link";
+import { parsePairingHash, pairingStep, stripPairing, normaliseBridgeBase, bridgeRouteFor, rewriteThroughBridge, type Pairing } from "@/lib/bridge-link";
 
 export interface BridgeAgent { id: string; name: string }
 export interface BridgeInfo {
@@ -51,6 +51,25 @@ const unreachable = () =>
     ? "Nothing answered. Start the bridge on this computer (Bridge app, Install). If it is running, allow this site to reach local devices when the browser asks; Safari may refuse http://127.0.0.1 from an https page, so use Chrome, Edge or Firefox for the bridge."
     : "Nothing answered. Start the bridge on this computer (Bridge app, Install).";
 
+/** Asks a bridge whether it is there and takes this token. Changes nothing. */
+async function probe(base: string, token: string): Promise<Partial<Pick<BridgeState, "info">> & Pick<BridgeState, "status" | "problem">> {
+  try {
+    // Without the right token /health gives the version alone, and before 2.2 it was open to
+    // all: only a route that needs the token proves it.
+    const ask = { headers: { "x-aurora-token": token }, signal: AbortSignal.timeout(5000) };
+    const info = (await (await fetch(`${base}/health`, ask)).json()) as BridgeInfo;
+    const r = await fetch(`${base}/pty`, ask);
+    if (r.status === 401) return { info, status: "stale-token", problem: "The bridge was restarted, so the old token no longer works. Click the pairing link it printed, or paste the new token." };
+    const v = info.version ?? "1.0";
+    const problem = v.startsWith("1.") ? "This bridge is older than 2.0. Download the new one on the Daemon tab for terminals, Linux networking and sync."
+      : v.localeCompare(BRIDGE_VERSION, undefined, { numeric: true }) < 0 ? `This bridge is ${v}. It keeps working, but syncing pictures, PDFs and other binary files needs ${BRIDGE_VERSION}, which also guards your local network better. Download it on the Daemon tab and start it again.`
+      : null;
+    return { info, status: "online", problem };
+  } catch {
+    return { status: "offline", problem: unreachable() };
+  }
+}
+
 export const useBridge = create<BridgeState>()(
   persist(
     (set, get) => ({
@@ -78,23 +97,9 @@ export const useBridge = create<BridgeState>()(
         const { base, token } = get();
         if (!base || !token) { set({ status: "unpaired" }); return false; }
         set({ status: get().status === "online" ? "online" : "checking" });
-        try {
-          // Without the right token /health gives the version alone, and before 2.2 it was open to
-          // all: only a route that needs the token proves it.
-          const ask = { headers: { "x-aurora-token": token }, signal: AbortSignal.timeout(5000) };
-          const info = (await (await fetch(`${base}/health`, ask)).json()) as BridgeInfo;
-          const r = await fetch(`${base}/pty`, ask);
-          if (r.status === 401) {
-            set({ info, status: "stale-token", problem: "The bridge was restarted, so the old token no longer works. Click the pairing link it printed, or paste the new token." });
-            return false;
-          }
-          const old = !info.version || info.version.localeCompare(BRIDGE_VERSION, undefined, { numeric: true }) < 0;
-          set({ info, status: "online", problem: old ? `This bridge is ${info.version ?? "older than 2.0"}; download the new one (Bridge app, Install) for terminals, Linux networking and sync.` : null });
-          return true;
-        } catch {
-          set({ status: "offline", problem: unreachable() });
-          return false;
-        }
+        const found = await probe(base, token);
+        set(found);
+        return found.status === "online";
       },
 
       scan: async () => {
@@ -152,12 +157,21 @@ export const bridgeReady = () => {
  *  paired and the provider still points at its stock local address; else plain fetch. */
 export function localModelFetch(providerId: string, baseUrl: string): ((url: string, init: RequestInit) => Promise<Response>) | undefined {
   const prefix = bridgeRouteFor(providerId, baseUrl);
-  const { base, token } = useBridge.getState();
-  if (!prefix || !base || !token) return undefined;
-  return (url, init) => {
+  const { base, token, status } = useBridge.getState();
+  // A bridge that is known to be stopped must not take the models down with it.
+  if (!prefix || !base || !token || status === "offline" || status === "stale-token") return undefined;
+  return async (url, init) => {
     const headers = new Headers(init.headers);
     headers.set("x-aurora-token", token);
-    return fetch(rewriteThroughBridge(url, base, prefix), { ...init, headers });
+    try {
+      const r = await fetch(rewriteThroughBridge(url, base, prefix), { ...init, headers });
+      if (r.status !== 401) return r;
+    } catch (e) {
+      if (init.signal?.aborted) throw e;
+    }
+    // It stopped, or was restarted with a new token, since the last check.
+    void useBridge.getState().check();
+    return fetch(url, init);
   };
 }
 
@@ -167,8 +181,22 @@ function takePairingFromHash(): boolean {
   const p = parsePairingHash(location.hash);
   if (!p) return false;
   history.replaceState(null, "", location.pathname + location.search + stripPairing(location.hash));
-  void useBridge.getState().pair(p.base, p.token);
+  void followPairingLink(p);
   return true;
+}
+async function followPairingLink(p: Pairing) {
+  const { base, token, check, pair } = useBridge.getState();
+  const step = pairingStep({ base, token }, p);
+  if (step !== "pair") {
+    const found = await probe(p.base, p.token);
+    if (found.status !== "online") {
+      bus.emit("notify", { title: "That pairing link did not work", body: `No bridge at ${p.base} accepted it. Your saved connection to ${base} was kept.`, kind: "error" });
+      void check();
+      return;
+    }
+    if (step === "ask" && !window.confirm(`Connect to the bridge at ${p.base}${found.info?.root ? ` (folder ${found.info.root})` : ""} instead of the one at ${base}? Only continue if you started it yourself: terminals, sync and local models will use it.`)) { void check(); return; }
+  }
+  await pair(p.base, p.token);
 }
 export function installBridgePairing() {
   if (pairingInstalled || typeof window === "undefined") return;
