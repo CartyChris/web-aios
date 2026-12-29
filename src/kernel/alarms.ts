@@ -8,7 +8,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "./follow-tabs";
 import { bus } from "./bus";
-import { nextRing, occurrences, type Alarm, type Event } from "@/lib/calendar";
+import { nextRing, occurrences, readEvent, type Alarm, type Event } from "@/lib/calendar";
 
 export interface Timer { id: string; label: string; /** How long it was set for. */ len: number; /** When it ends, or null while paused. */ end: number | null; /** What was left when paused. */ left: number }
 export interface Ringing { id: string; title: string; body: string; snooze: boolean }
@@ -27,7 +27,7 @@ export const useAlarms = create<Store>()(
       const p = (raw ?? {}) as Partial<Store>;
       return {
         ...now,
-        events: list<Event>(p.events, (e) => typeof e.id === "string" && Number.isFinite(e.start) && Number.isFinite(e.end)),
+        events: list<Event>(p.events, () => true).flatMap((e) => readEvent(e) ?? []),
         alarms: list<Alarm>(p.alarms, (a) => Number.isInteger(a.h) && Number.isInteger(a.m) && Array.isArray(a.days)),
         timers: list<Timer>(p.timers, (t) => Number.isFinite(t.len)),
         zones: Array.isArray(p.zones) ? p.zones.filter((z) => typeof z === "string") : now.zones,

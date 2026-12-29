@@ -157,6 +157,8 @@
     "src/lib/games/words.ts",
     "src/lib/games/starfall.ts",
     "src/lib/calendar.ts",
+    "src/lib/recur.ts",
+    "src/lib/ics.ts",
     "src/lib/weather.ts",
     "src/lib/paint.ts",
     "src/lib/beats.ts",
