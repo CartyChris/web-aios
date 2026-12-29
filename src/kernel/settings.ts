@@ -163,6 +163,7 @@ export interface AISettings {
 export const DEFAULT_KEYBINDS: Record<string, string> = {
   "palette.open": "mod+k",
   "launcher.open": "mod+space",
+  "find.open": "mod+shift+f",
   "window.close": "mod+w",
   "window.maximize": "mod+up",
   "window.minimize": "mod+down",

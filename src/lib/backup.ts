@@ -111,6 +111,7 @@ export const CATALOGUE: readonly StoreEntry[] = [
   { key: "webaios.weather.v1", part: "small", lists: ["places"] },
   { key: "webaios.loop.v1", part: "small" },
   { key: "webaios.console.v1", part: "small" },
+  { key: "webaios.find.recent.v1", part: "small", texts: ["items"] },
   { key: "webaios.calc.history.v1", part: "small", lists: ["items"] },
   { key: "webaios.terminal.history.v1", part: "small", texts: ["items"] },
   { key: "webaios.media.resume.v1", part: "small", raw: true },
