@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
 import { useAlarms, newId } from "@/kernel/alarms";
@@ -8,6 +8,7 @@ import { columns, dated, dayAt, dayKey, fits, importSummary, monthGrid, occurren
 import { toLocalIso, fromLocalIso } from "@/lib/quickadd";
 import { download } from "@/lib/format";
 import { Icon } from "@/shell/icons";
+import { useAsked } from "./_asked";
 import { cn } from "@/lib/cn";
 import { useTasks } from "@/kernel/tasks";
 import { doneColumn, parseEntry } from "@/lib/tasks";
@@ -26,7 +27,7 @@ const midnight = (d: Date) => dayAt(d);
 const shortDate = (ms: number) => new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 const HOUR = 44;
 
-export default function Calendar({ win }: AppProps) {
+export default function Calendar({ args, win }: AppProps) {
   const events = useAlarms((s) => s.events), set = useAlarms((s) => s.set), tasks = useTasks((s) => s.tasks), columnsOf = useTasks((s) => s.columns);
   const [view, setView] = useState<View>("month");
   const [at, setAt] = useState(() => midnight(new Date()));
@@ -36,6 +37,15 @@ export default function Calendar({ win }: AppProps) {
   const wrap = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null), { w } = useSize(wrap), small = w < 620;
   const [first] = useState(() => { try { const l = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }; return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay === 1 ? 1 : 0; } catch { return 0; } });
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(t); }, []);
+
+  // Open one event: { id }. One that repeats is shown on its next day.
+  useAsked({ win, args }, useCallback((id: string) => {
+    const ev = useAlarms.getState().events.find((x) => x.id === id);
+    if (!ev) return;
+    const today = midnight(new Date());
+    setAt(midnight(new Date(occurrences([ev], today.getTime(), dayAt(today, 366).getTime())[0]?.start ?? ev.start)));
+    setEdit(ev);
+  }, []), "id");
 
   const days = view === "month" ? monthGrid(at.getFullYear(), at.getMonth(), first) : view === "week" ? Array.from({ length: 7 }, (_, i) => dayAt(at, i - ((at.getDay() - first + 7) % 7))) : [at];
   const from = days[0].getTime(), to = dayAt(days[days.length - 1], 1).getTime();
@@ -50,7 +60,7 @@ export default function Calendar({ win }: AppProps) {
     if (n && motionOn()) page.current?.animate([{ opacity: 0.3, transform: `translateX(${n * 26}px)` }, { opacity: 1, transform: "none" }], { duration: 170, easing: "ease-out" });
   };
   const draft = (d: Date, hour?: number): Event => { const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour ?? Math.min(22, now.getHours() + 1)).getTime(); return { id: "", title: "", start: s, end: s + 3_600_000, allDay: false, repeat: "none", color: 0, remind: 15 }; };
-  const open = (o: Occurrence) => { if (o.ev.color < 0) bus.emit("app:open", { appId: "tasks" }); else setEdit(o.ev); };
+  const open = (o: Occurrence) => { if (o.ev.color < 0) bus.emit("app:open", { appId: "tasks", args: { id: o.ev.id.slice("task:".length) } }); else setEdit(o.ev); };
   const save = (e: Event) => { set({ events: e.id ? events.map((x) => (x.id === e.id ? dated(reshaped(x, e)) : x)) : [...events, dated({ ...e, id: newId() })] }); setEdit(null); };
   const add = () => {
     const q = parseEntry(quick, new Date());

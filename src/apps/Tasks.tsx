@@ -6,6 +6,7 @@ import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { ErrorNote, Spinner } from "./_ui";
+import { useAsked, useReveal } from "./_asked";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { bus } from "@/kernel/bus";
@@ -22,7 +23,7 @@ import { repeatText, type Repeat } from "@/lib/recur";
 const REPEATS: Array<[Repeat, string]> = [["none", "Does not repeat"], ["daily", "Every day"], ["weekdays", "Every weekday"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]];
 const repeats = (t: Pick<Task, "repeat" | "rule">) => (t.repeat && t.repeat !== "none" ? repeatText({ repeat: t.repeat, rule: t.rule, allDay: false }, (ms) => new Date(ms).toLocaleDateString()) : null);
 
-export default function Tasks({}: AppProps) {
+export default function Tasks({ args, win }: AppProps) {
   const store = useTasks();
   const [drag, setDrag] = useState<string | null>(null);
   const [goal, setGoal] = useState("");
@@ -41,6 +42,16 @@ export default function Tasks({}: AppProps) {
   }, []);
   const nowDate = useMemo(() => new Date(now), [now]);
   const boardRef = useRef<HTMLDivElement>(null);
+
+  // Open one task, whatever the board was filtered to: { id }.
+  const [, reveal] = useReveal(boardRef, "data-task-id");
+  useAsked({ win, args }, useCallback((id: string) => {
+    const t = useTasks.getState().tasks.find((x) => x.id === id);
+    if (!t) return;
+    setFilter(t.archivedAt ? "archive" : "all"); setFind(""); setTag("");
+    setSelected(id);
+    reveal(id);
+  }, [reveal]), "id");
 
   const doneCol = doneColumn(store.columns);
   const isDone = useCallback((t: Task) => t.column === doneCol, [doneCol]);

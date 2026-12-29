@@ -85,7 +85,7 @@ const SOURCES: Source[] = [
         yield {
           id: `task:${t.id}`, kind: "task", title: t.title, when: t.due ?? t.createdAt,
           text: [t.notes, ...(t.checklist ?? []).map((c) => c.text), t.tags.map((x) => `#${x}`).join(" ")].filter(Boolean).join("\n"),
-          where: t.archivedAt ? "Archived" : columns.find((c) => c.id === t.column)?.name, open: { appId: "tasks" },
+          where: t.archivedAt ? "Archived" : columns.find((c) => c.id === t.column)?.name, open: { appId: "tasks", args: { id: t.id } },
         };
       }
     },
@@ -93,7 +93,7 @@ const SOURCES: Source[] = [
   {
     stamp: () => [useAlarms.getState().events],
     *docs() {
-      for (const e of useAlarms.getState().events) yield { id: `event:${e.id}`, kind: "event", title: e.title, text: e.notes ?? "", when: e.start, where: e.repeat === "none" ? undefined : "Repeats", open: { appId: "calendar" } };
+      for (const e of useAlarms.getState().events) yield { id: `event:${e.id}`, kind: "event", title: e.title, text: e.notes ?? "", when: e.start, where: e.repeat === "none" ? undefined : "Repeats", open: { appId: "calendar", args: { id: e.id } } };
     },
   },
   {
@@ -126,7 +126,7 @@ const SOURCES: Source[] = [
     *docs() {
       for (const m of rows(saved("webaios.vault.v1").memories)) {
         const text = str(m.text), tags = (Array.isArray(m.tags) ? m.tags : []).filter((x) => typeof x === "string");
-        if (str(m.id) && text) yield { id: `memory:${str(m.id)}`, kind: "memory", title: text.length > 80 ? `${text.slice(0, 79)}…` : text, text: [text, tags.map((x) => `#${x}`).join(" ")].filter(Boolean).join("\n"), when: time(m.ts), where: str(m.kind) || undefined, open: { appId: "vault" }, quietTitle: true };
+        if (str(m.id) && text) yield { id: `memory:${str(m.id)}`, kind: "memory", title: text.length > 80 ? `${text.slice(0, 79)}…` : text, text: [text, tags.map((x) => `#${x}`).join(" ")].filter(Boolean).join("\n"), when: time(m.ts), where: str(m.kind) || undefined, open: { appId: "vault", args: { id: str(m.id) } }, quietTitle: true };
       }
     },
   },
@@ -239,13 +239,10 @@ export async function openFound(doc: SearchDoc): Promise<void> {
   const { appId, args } = doc.open;
   if (typeof args?.path === "string") { (await import("./openfile")).openFile(args.path, { appId }); return; }
   if (appId === "browser" && typeof args?.url === "string") { (await import("./webtools")).webOpen(args.url, "auto"); return; }
-  if (appId === "chat" && typeof args?.thread === "string") {
-    // Every Chat window shows the store's active conversation.
-    const { useChat } = await import("@/apps/Chat");
-    if (useChat.getState().threads.some((t) => t.id === args.thread)) useChat.getState().setActive(args.thread);
-  }
   const open = useWM.getState().windows.filter((w) => w.appId === appId && (appId !== "atlas" || w.args?.mission === args?.mission));
   // AI Studio reads which app to run from the arguments it is opened with.
   const win = appId === "studio" ? undefined : open.sort((a, b) => b.z - a.z)[0];
+  // An open window is told what to show; a new one is opened with it.
+  if (win && args) useWM.getState().setArgs(win.id, args);
   goTo({ appId, args, windowId: win?.id });
 }

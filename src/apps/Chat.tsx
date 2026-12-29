@@ -15,6 +15,7 @@ import type { ChatMessage } from "@/lib/ai-transport";
 import type { AppProps } from "@/kernel/types";
 import { relTime, uid, download } from "@/lib/format";
 import { Markdown, CopyButton, ErrorNote, Empty, Spinner } from "./_ui";
+import { useAsked, useReveal } from "./_asked";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { useCompare, usable, ComparePicker, CompareColumns } from "./ChatCompare";
@@ -211,7 +212,7 @@ followTabs(useChat, { own: ["activeId"], held: (id) => streaming.has(id) });
 
 const MAX_ATTACH = 5;
 
-export default function Chat({ args }: AppProps) {
+export default function Chat({ args, win }: AppProps) {
   const chat = useChat();
   const settings = useSettings();
   const vfs = useVFS();
@@ -476,13 +477,18 @@ export default function Chat({ args }: AppProps) {
       .slice(0, 40);
   }, [picker, vfs.nodes]);
 
+  const [foundTurn, reveal] = useReveal(scrollRef, "data-turn-id");
   const jumpTo = useCallback((threadId: string, turnId: string | null) => {
-    chat.setActive(threadId);
+    const { threads, setActive } = useChat.getState();
+    if (!threads.some((t) => t.id === threadId)) return;
+    setActive(threadId);
     if (!turnId) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      scrollRef.current?.querySelector(`[data-turn-id="${turnId}"]`)?.scrollIntoView({ block: "center" });
-    }));
-  }, [chat]);
+    // Otherwise the new conversation is scrolled to its end first.
+    atBottom.current = false;
+    reveal(turnId);
+  }, [reveal]);
+  // What was found by a search elsewhere: { thread, turn }.
+  useAsked({ win, args }, useCallback((t: string, turn: unknown) => jumpTo(t, typeof turn === "string" ? turn : null), [jumpTo]), "thread", "turn");
 
   const setModel = (p: string, m: string) => {
     if (thread && override) chat.setThreadModel(thread.id, p, m);
@@ -660,6 +666,7 @@ export default function Chat({ args }: AppProps) {
               <TurnView
                 key={turn.id}
                 turn={turn}
+                found={foundTurn === turn.id}
                 busy={busy}
                 onRetry={turn.role === "user" ? () => send(turn.content) : undefined}
                 onRegenerate={turn.role === "assistant" ? () => regenerate(turn.id) : undefined}
@@ -792,8 +799,8 @@ export default function Chat({ args }: AppProps) {
   );
 }
 
-function TurnView({ turn, streaming, busy, onRetry, onRegenerate, onEdit, onBranch, version, onVersion }: {
-  turn: Turn; streaming?: boolean; busy?: boolean;
+function TurnView({ turn, streaming, busy, found, onRetry, onRegenerate, onEdit, onBranch, version, onVersion }: {
+  turn: Turn; streaming?: boolean; busy?: boolean; found?: boolean;
   onRetry?: () => void; onRegenerate?: () => void; onEdit?: () => void; onBranch?: () => void;
   version?: { at: number; of: number } | null; onVersion?: (step: number) => void;
 }) {
@@ -822,6 +829,7 @@ function TurnView({ turn, streaming, busy, onRetry, onRegenerate, onEdit, onBran
           <div
             className={cn(
               "inline-block max-w-full rounded-[calc(var(--radius)*0.85)] px-3 py-2 text-left",
+              found && "ring-2 ring-[var(--accent)]",
               isUser ? "bg-[var(--accent2)]/16" : turn.error ? "border border-[var(--danger)] bg-[var(--danger)]/10" : "bg-white/[0.045]",
             )}
           >
