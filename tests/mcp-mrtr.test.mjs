@@ -137,3 +137,9 @@ test("rpc bodies: JSON, or the last result frame of an SSE stream", () => {
   assert.equal(parseRpcBody("application/json", ""), null);
   assert.deepEqual(unanswered([{ key: "a" }, { key: "b" }], { a: 1 }), ["b"]);
 });
+
+test("a CRLF stream with a progress message first still gives the answer", () => {
+  const stream = [{ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } }, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "42" }] } }]
+    .map((x) => `event: message\r\ndata: ${JSON.stringify(x)}\r\n\r\n`).join("");
+  assert.equal(toolResultText(parseRpcBody("text/event-stream; charset=utf-8", stream).result).text, "42");
+});

@@ -199,7 +199,9 @@ export const PROVIDERS: ProviderDef[] = [
 export const getProvider = (id: string): ProviderDef | undefined => PROVIDERS.find((p) => p.id === id);
 
 /** Rough cost model, USD per 1M tokens, used only for the on-screen budget
- *  meter. It is an estimate and is labelled as one in the UI.
+ *  meter. It is an estimate and is labelled as one in the UI. lib/ai-cost.ts decides
+ *  when this table is used: a live listing's price wins, and a model that is in
+ *  neither is "price unknown" and never takes the `default` row as its price.
  *
  *  Prices checked 2026-09-23, standard (non-batch) tier, text, short prompts:
  *   OpenAI     https://developers.openai.com/api/docs/models
@@ -251,11 +253,6 @@ export const PRICE_PER_MTOK: Record<string, { in: number; out: number }> = {
   "gemini-nano": { in: 0, out: 0 },
   default: { in: 1, out: 5 },
 };
-
-export function estimateCost(model: string, inTok: number, outTok: number): number {
-  const p = PRICE_PER_MTOK[model] ?? PRICE_PER_MTOK.default;
-  return (inTok / 1e6) * p.in + (outTok / 1e6) * p.out;
-}
 
 /** Cheap token estimate — ~4 chars/token is close enough for a budget meter and
  *  costs nothing, unlike shipping a tokenizer to the browser. */

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cutForRegenerate, cutForEdit, branchTurns, historyFor, withAttachments, searchThreads, threadMarkdown, branchTitle,
+  editSent, forkAt, showVersion, versionOf, pruneForks, readForks, addAnswers, MAX_VERSIONS,
 } from "../.test-build/chat-thread.js";
 
 const T = [
@@ -77,4 +78,73 @@ test("markdown export carries reasoning collapsed, attachments and the model ove
   assert.match(md, /_Attached: \/n\.md_/);
   assert.match(md, /<details><summary>Reasoning<\/summary>\n\nbecause\n\n<\/details>/);
   assert.ok(md.indexOf("because") < md.indexOf("answer"));
+});
+
+/* ── editing a question that has files ───────────────────────────────────── */
+
+test("editing a question with a file attached changes the question, not the file", () => {
+  const files = [{ path: "/notes.md", content: "why does the fix fail" }];
+  assert.equal(editSent({ content: "why", sent: withAttachments("why", files) }, "how"), withAttachments("how", files));
+  assert.equal(editSent({ content: "cost?", sent: withAttachments("cost?", files) }, "is $$5 or $& right?"), withAttachments("is $$5 or $& right?", files));
+  assert.equal(editSent({ content: "plain" }, "x"), undefined);
+  assert.equal(editSent({ content: "lost", sent: "FILE" }, "x"), "FILE\n\nx", "a damaged save keeps the file");
+});
+
+/* ── versions ────────────────────────────────────────────────────────────── */
+
+const ids = (th) => th.turns.map((t) => t.id).join(" ");
+const u = (id) => ({ id, role: "user", content: id });
+const a = (id) => ({ id, role: "assistant", content: id });
+const add = (th, ...t) => ({ ...th, turns: [...th.turns, ...t] });
+
+test("editing with a branch keeps both versions, and the arrows go back and forth", () => {
+  let th = add(forkAt({ turns: T }, "u2", [u("u2b")]), a("a2b"));
+  assert.equal(ids(th), "u1 a1 u2b a2b");
+  assert.deepEqual(versionOf(th, 2), { at: 1, of: 2 });
+  assert.equal(versionOf(th, 1), null);
+  assert.equal(showVersion(th, "u2b", 1), null, "nothing after the last");
+  th = showVersion(th, "u2b", -1);
+  assert.equal(ids(th), "u1 a1 u2 a2");
+  assert.deepEqual(versionOf(th, 2), { at: 0, of: 2 });
+  th = showVersion(add(th, u("u3")), "u2", 1);
+  assert.equal(ids(th), "u1 a1 u2b a2b");
+  assert.equal(ids(showVersion(th, "u2b", -1)), "u1 a1 u2 a2 u3", "what was added to a version stays with it");
+});
+
+test("the first message can be branched, and versions inside versions survive", () => {
+  let th = add(forkAt({ turns: T }, "u2", [u("u2b")]), a("a2b"));
+  th = add(forkAt(th, "u1", [u("u1b")]), a("a1b"));
+  assert.equal(ids(th), "u1b a1b");
+  assert.deepEqual(pruneForks(th.turns, th.forks), th.forks, "a hidden version's own versions are not lost");
+  th = showVersion(th, "u1b", -1);
+  assert.equal(ids(showVersion(th, "u2b", -1)), "u1 a1 u2 a2");
+});
+
+test("versions of a message that was replaced for good are dropped", () => {
+  const th = forkAt({ turns: T }, "u2", [u("u2b")]);
+  assert.deepEqual(pruneForks([u("u1"), a("a1-again")], th.forks), {});
+  assert.deepEqual(Object.keys(pruneForks([u("u1"), a("a1")], th.forks)), ["a1"]);
+});
+
+test("a full message refuses another version and loses none", () => {
+  let th = { turns: T };
+  for (let i = 1; i < MAX_VERSIONS; i++) th = forkAt(th, th.turns[2].id, [u(`v${i}`)]);
+  assert.deepEqual(versionOf(th, 2), { at: MAX_VERSIONS - 1, of: MAX_VERSIONS });
+  assert.equal(forkAt(th, th.turns[2].id, [u("one too many")]), null);
+  assert.equal(forkAt(th, "missing", []), null);
+});
+
+test("old threads and damaged saves load as threads without versions", () => {
+  assert.equal(versionOf({ turns: T }, 2), null);
+  assert.equal(showVersion({ turns: T }, "u2", 1), null);
+  for (const bad of [null, [], "x", { a1: null }, { a1: { tails: [[]], at: 0 } }, { a1: { tails: [[], []], at: 5 } }, { a1: { tails: "no", at: 0 } }]) assert.deepEqual(readForks(bad), {});
+  assert.deepEqual(readForks({ a1: { at: 0, tails: [[], [{ id: 1 }, u("ok"), null]] } }).a1.tails, [[], [u("ok")]]);
+});
+
+test("a compared question keeps the answers that were not chosen as versions", () => {
+  const th = addAnswers({ turns: T }, u("q"), [a("x"), a("y"), a("z")], 1);
+  assert.equal(ids(th), "u1 a1 u2 a2 q y");
+  assert.deepEqual(versionOf(th, 5), { at: 1, of: 3 });
+  assert.equal(ids(showVersion(th, "y", 1)), "u1 a1 u2 a2 q z");
+  assert.deepEqual(addAnswers({ turns: [] }, u("q"), [a("only")], 0), { turns: [u("q"), a("only")], forks: {} });
 });

@@ -1,0 +1,130 @@
+/* The real ask() with stand-in stores: what it charges, and the trace it leaves. */
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+const root = new URL("../", import.meta.url).href;
+globalThis.__ask = {};
+const stub = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
+const stubs = {
+  react: stub("export const useState=()=>[],useRef=()=>({}),useCallback=(f)=>f"),
+  "@/kernel/settings": stub("export const useSettings={getState:()=>globalThis.__ask.settings()}"),
+  "@/kernel/modelcatalog": stub(`import{priceFor}from${JSON.stringify(`${root}.test-build/ai-cost.js`)};export const modelPrice=(p,m)=>priceFor(p,m,globalThis.__ask.lists[p]?.models.find((x)=>x.id===m))`),
+  "@/kernel/bus": stub("export const bus={emit:(n,p)=>globalThis.__ask.spans.push({...p})}"),
+  "@/kernel/bridge": stub("export const localModelFetch=()=>undefined"),
+  "@/kernel/gguf-engine": stub("export async function* promptGguf(){yield 'ok'}"),
+  "@/lib/petmind": stub("export const assistantSteeringLine=()=>''"),
+  "./ondevice": stub("export async function* promptOnDevice(){yield 'ok'}"),
+  zustand: stub("export const create=()=>(f)=>{let s=f(()=>{},()=>s);const u=()=>s;u.getState=()=>s;u.setState=(p)=>{s={...s,...(typeof p==='function'?p(s):p)}};globalThis.__ask.unpriced=u;return u}"),
+  "zustand/middleware": stub("export const persist=(f)=>f,createJSONStorage=()=>null"),
+  "./follow-tabs": stub("export const followTabs=()=>{}"),
+};
+register(stub(`
+const stubs=${JSON.stringify(stubs)}, root=${JSON.stringify(root)};
+export async function resolve(spec, ctx, next) {
+  if (ctx.parentURL?.includes("/src/")) {
+    if (spec === "./settings") return next(stubs["@/kernel/settings"], ctx);
+    if (stubs[spec]) return next(stubs[spec], ctx);
+    if (spec === "@/kernel/ai-spend") return { url: root + "src/kernel/ai-spend.ts", format: "module-typescript", shortCircuit: true };
+    const lib = spec.startsWith("@/lib/") ? spec.slice(6) : ctx.parentURL.includes("/src/lib/") && spec.startsWith("./") ? spec.slice(2) : null;
+    if (lib) return next(root + ".test-build/" + lib + ".js", ctx);
+  }
+  const found = await next(spec, ctx);
+  return found.url.endsWith(".ts") ? { ...found, format: "module-typescript" } : found;
+}`));
+
+// Node 20 cannot load a .ts file; CI runs Node 22.
+const skip = !process.features.typescript;
+const ask = skip ? null : (await import("../src/lib/useAI.ts")).ask;
+
+let st, spans;
+beforeEach(() => {
+  spans = globalThis.__ask.spans = [];
+  globalThis.__ask.lists = {};
+  globalThis.__ask.unpriced?.setState({ usd: 0 });
+  st = { voice: "", aboutMe: "", ai: { provider: "openai", model: "gpt-6-sol", keys: {}, baseUrls: {}, temperature: 0.7, maxTokens: 100, systemPrompt: "", budgetUsd: 10, spentUsd: 0, webAccess: false } };
+  globalThis.__ask.settings = () => ({ ...st, setAI: (k, v) => { st = { ...st, ai: { ...st.ai, [k]: v } }; } });
+});
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const frame = (e) => `data: ${JSON.stringify(e)}\n\n`;
+const relay = (ms, ...ev) => async () => { await wait(ms); return new Response(ev.map(frame).join("")); };
+const done = [{ delta: "a fine answer" }, { usage: { inputTokens: 100_000, outputTokens: 10_000 } }, { done: true }]; // $0.30 at gpt-6-sol
+const q = { messages: [{ role: "user", content: "q" }] };
+/** Streams `first`, then waits for the stop button. */
+const hanging = (signal, ...first) => async () => new Response(new ReadableStream({
+  start(c) {
+    c.enqueue(new TextEncoder().encode(first.map(frame).join("")));
+    signal.addEventListener("abort", () => c.error(new DOMException("stopped", "AbortError")));
+  },
+}));
+
+test("calls one after the other, and eight side by side, all count", { skip }, async () => {
+  globalThis.fetch = relay(5, ...done);
+  await ask(q); await ask(q);
+  assert.equal(st.ai.spentUsd, 0.6);
+  await Promise.all(Array.from({ length: 8 }, () => ask(q)));
+  assert.equal(st.ai.spentUsd, 3);
+});
+
+test("a stopped answer is charged as an estimate and closes its span", { skip }, async () => {
+  const ac = new AbortController(), charges = [];
+  globalThis.fetch = hanging(ac.signal, { delta: "word ".repeat(4000) });
+  await assert.rejects(ask({ ...q, signal: ac.signal, onCharge: (c) => charges.push(c), onDelta: () => setTimeout(() => ac.abort(), 1) }), { name: "AbortError" });
+  assert.equal(st.ai.spentUsd, 0.050002); // 5000 tokens out, 1 in
+  assert.equal(charges.length, 1);
+  assert.equal(charges[0].estimated, true);
+  assert.equal(spans.length, 2);
+  assert.ok(spans[1].endedAt && /Stopped/.test(spans[1].error));
+});
+
+test("a call stopped before it was sent costs nothing", { skip }, async () => {
+  globalThis.fetch = async (_u, i) => { i.signal.throwIfAborted(); };
+  await assert.rejects(ask({ ...q, signal: AbortSignal.abort() }));
+  assert.equal(st.ai.spentUsd, 0);
+});
+
+test("a call that fails part way is charged and its span carries the error; a refused one is free", { skip }, async () => {
+  globalThis.fetch = relay(1, { delta: "half ".repeat(400) }, { error: "overloaded" });
+  await assert.rejects(ask(q), /overloaded/);
+  assert.ok(st.ai.spentUsd > 0);
+  assert.equal(spans.at(-1).error, "overloaded");
+  const before = st.ai.spentUsd;
+  globalThis.fetch = relay(1, { error: "401 bad key" });
+  await assert.rejects(ask(q), /bad key/);
+  assert.equal(st.ai.spentUsd, before);
+  assert.ok(spans.at(-1).endedAt);
+});
+
+test("input tokens sent first and output tokens sent last are both charged", { skip }, async () => {
+  globalThis.fetch = relay(1, { usage: { inputTokens: 100_000, outputTokens: 1 } }, { delta: "hi" }, { usage: { inputTokens: 0, outputTokens: 10_000 } }, { done: true });
+  await ask(q);
+  assert.equal(st.ai.spentUsd, 0.3);
+});
+
+test("a model on this computer costs nothing and runs on a spent budget", { skip }, async () => {
+  st.ai.spentUsd = 10;
+  await ask({ ...q, provider: "gguf", model: "my-model.gguf" });
+  globalThis.fetch = async () => new Response(frame({ choices: [{ delta: { content: "hi" } }], usage: { prompt_tokens: 100_000, completion_tokens: 1000 } }));
+  await ask({ ...q, provider: "ollama", model: "llama3.2" });
+  assert.equal(st.ai.spentUsd, 10);
+  await assert.rejects(ask(q), /budget/i);
+});
+
+test("the span keeps the real start time", { skip }, async () => {
+  globalThis.fetch = relay(60, ...done);
+  await ask(q);
+  const s = spans.reduce((a, b) => ({ ...a, ...b }), {});
+  assert.ok(s.endedAt - s.startedAt >= 50, `${s.endedAt - s.startedAt} ms`);
+});
+
+test("the picker's live price is what is charged, and an unknown price is said to be", { skip }, async () => {
+  globalThis.fetch = relay(1, ...done);
+  globalThis.__ask.lists = { openai: { models: [{ id: "gpt-6-sol", inUsd: 1, outUsd: 20 }] } };
+  await ask(q);
+  assert.equal(st.ai.spentUsd, 0.3); // $0.10 in + $0.20 out
+  assert.equal(globalThis.__ask.unpriced.getState().usd, 0);
+  const r = await ask({ ...q, model: "brand-new" });
+  assert.equal(r.priceKnown, false);
+  assert.equal(globalThis.__ask.unpriced.getState().usd, 0.45); // 0.1M x $3 + 0.01M x $15
+});

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSettings } from "@/kernel/settings";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { PROVIDERS, getProvider } from "@/lib/providers";
+import { priceFor } from "@/lib/ai-cost";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
 import { ModelRefreshButton, ModelRefreshStatus } from "./ModelRefresh";
@@ -45,8 +46,8 @@ const AUTO_REFRESH_AFTER_MS = 10 * 60_000;
 const fmtContext = (n?: number) =>
   !n ? "" : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
 
-const fmtPrice = (n?: number) =>
-  n === undefined ? "" : n === 0 ? "free" : n < 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(n < 10 ? 1 : 0)}`;
+const fmtPrice = (n: number) =>
+  n === 0 ? "free" : n < 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(n < 10 ? 1 : 0)}`;
 
 export function ModelPicker({ onClose }: { onClose: () => void }) {
   const s = useSettings();
@@ -186,6 +187,8 @@ function ModelResults({ providerId, query, setQuery, onClose }: {
         )}
         {filtered.map((m, i) => {
           const current = s.ai.provider === providerId && s.ai.model === m.id;
+          // What a call will be charged at, so the list and the budget never disagree.
+          const price = priceFor(providerId, m.id, m);
           return (
             <button
               key={m.id}
@@ -211,9 +214,9 @@ function ModelResults({ providerId, query, setQuery, onClose }: {
                 {m.image && <span className="os-chip !px-1.5 !py-0 !text-[11px]" title="Can generate images"><Icon name="image" size={9} /></span>}
                 {m.tools && <span className="os-chip !px-1.5 !py-0 !text-[11px]" title="Supports tool calling"><Icon name="tune" size={9} /></span>}
                 {m.context ? <span className="os-chip !px-1.5 !py-0 !text-[11px] tabular-nums" title="Context window">{fmtContext(m.context)}</span> : null}
-                {m.inUsd !== undefined && (
-                  <span className="os-chip !px-1.5 !py-0 !text-[11px] tabular-nums" title="USD per million tokens, in / out">
-                    {m.free ? "free" : `${fmtPrice(m.inUsd)}/${fmtPrice(m.outUsd)}`}
+                {price.source !== "local" && (
+                  <span className="os-chip !px-1.5 !py-0 !text-[11px] tabular-nums" title={price.source === "unknown" ? "No known price. The budget counts it at a cautious rate." : "USD per million tokens, in / out"}>
+                    {price.source === "unknown" ? "price unknown" : price.in === 0 && price.out === 0 ? "free" : `${fmtPrice(price.in)}/${fmtPrice(price.out)}`}
                   </span>
                 )}
               </div>

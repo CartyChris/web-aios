@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import {
   SUPPORTED_PROTOCOLS, LATEST_PROTOCOL, isStateless, negotiate, buildRequest,
   listTtl, isFresh, listCacheKey, revalidateHeaders, DEFAULT_LIST_TTL_MS,
+  readPages, MAX_LIST_PAGES,
 } from "../.test-build/mcp-wire.js";
 
 const client = { name: "web-aios", version: "1.0.0" };
@@ -185,4 +186,24 @@ test("an entry with an etag revalidates; one without does a plain request", () =
   assert.deepEqual(revalidateHeaders({ value: 1, etag: 'W/"x"', storedAt: 0, maxAgeMs: 1 }), { "if-none-match": 'W/"x"' });
   assert.deepEqual(revalidateHeaders({ value: 1, storedAt: 0, maxAgeMs: 1 }), {});
   assert.deepEqual(revalidateHeaders(undefined), {});
+});
+
+/* ── lists in pages ──────────────────────────────────────────────────────── */
+
+test("a list is read to its last page, in order", async () => {
+  const asked = [];
+  const pages = { "": ["a", "p2"], p2: ["b", "p3"], p3: ["c", undefined] };
+  const got = await readPages(async (cursor) => { asked.push(cursor); const [t, nextCursor] = pages[cursor ?? ""]; return { items: [t], nextCursor }; });
+  assert.deepEqual(got, { items: ["a", "b", "c"], partial: false });
+  assert.deepEqual(asked, [undefined, "p2", "p3"]);
+});
+
+test("a server that never ends its list, or breaks part way, cannot hang or empty it", async () => {
+  let n = 0;
+  assert.deepEqual(await readPages(async () => ({ items: [++n], nextCursor: "same" })), { items: [1, 2], partial: true });
+  n = 0;
+  const long = await readPages(async () => ({ items: [n], nextCursor: `c${++n}` }));
+  assert.deepEqual([long.items.length, long.partial], [MAX_LIST_PAGES, true]);
+  assert.deepEqual(await readPages(async (c) => { if (c) throw new Error("500"); return { items: ["a"], nextCursor: "p2" }; }), { items: ["a"], partial: true });
+  await assert.rejects(readPages(async () => { throw new Error("down"); }), /down/);
 });
