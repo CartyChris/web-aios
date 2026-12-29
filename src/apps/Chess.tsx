@@ -5,8 +5,11 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
-import { START, LEVELS, fromFen, toFen, make, moves, san, sq, key, inCheck, result, type ChessMove, type Pos } from "@/lib/games/chess";
-import { Board, sfx, useSize } from "./_games";
+import { LEVELS, toFen, make, moves, sq, key, inCheck, result, type ChessMove } from "@/lib/games/chess";
+import { addMove, fromPgn, replay, toPgn } from "@/lib/games/chess-game";
+import { download } from "@/lib/format";
+import { Icon } from "@/shell/icons";
+import { Board, sfx, useKeys, useSize } from "./_games";
 import { cn } from "@/lib/cn";
 
 /* Chess against the machine or a friend at the same screen. Rules and the opponent are in
@@ -23,22 +26,6 @@ const useGame = create<{ line: string[]; side: Side; level: number; set: (p: Par
     },
   }),
 );
-
-const uci = (m: ChessMove) => sq(m.from) + sq(m.to) + (m.promo ? "nbrq"[m.promo - 2] : "");
-interface Ply { pos: Pos; san: string; last: ChessMove | null; /** Which piece stands where, so it can slide instead of reappear. */ ids: number[] }
-/** Play a saved game through, or null if any move in it is not legal. */
-function replay(line: string[]): Ply[] | null {
-  const pos = fromFen(START), out: Ply[] = [{ pos, san: "", last: null, ids: [...pos.b].map((v, i) => (v ? i + 1 : 0)) }];
-  for (const u of line) {
-    const at = out[out.length - 1], m = moves(at.pos).find((x) => uci(x) === u);
-    if (!m) return null;
-    const next = make(at.pos, m), ids = [...at.ids];
-    ids[m.to] = ids[m.from]; ids[m.from] = 0;
-    if (Math.abs(at.pos.b[m.from]) === 6 && Math.abs(m.to - m.from) === 2) { const k = m.to > m.from, r = k ? m.to + 1 : m.to - 2; ids[k ? m.to - 1 : m.to + 1] = ids[r]; ids[r] = 0; }
-    out.push({ pos: next, san: san(at.pos, m), last: m, ids: ids.map((id, i) => (next.b[i] ? id : 0)) });
-  }
-  return out;
-}
 
 const NAMES = ["", "pawn", "knight", "bishop", "rook", "queen", "king"];
 const BASE = "M11 39h23v-3.500H11zM14 35.500h17l-2-4.500H16z";
@@ -62,17 +49,22 @@ function Taken({ b, c }: { b: Int8Array; c: 1 | -1 }) {
   return <div className="flex h-5 flex-wrap items-center">{lost.map((v, i) => <span key={i} className="-mr-1.5 h-5 w-5"><PieceArt v={v} /></span>)}</div>;
 }
 
-export default function Chess(_: AppProps) {
-  void _;
+export default function Chess({ win }: AppProps) {
   const { line, side, level, set } = useGame();
   const wrap = useRef<HTMLDivElement>(null), { w, h } = useSize(wrap);
   const plies = useMemo(() => replay(line)!, [line]);
-  const { pos, last, ids } = plies[plies.length - 1];
+  const { pos } = plies[plies.length - 1];
+  /** The move being looked back at, or null for the game as it stands. */
+  const [view, setView] = useState<number | null>(null);
+  const at = view === null ? line.length : Math.min(view, line.length), { pos: shown, last, ids } = plies[at];
+  const look = (n: number) => { setPick(null); setPromo(null); setTip(null); setView(n >= line.length ? null : Math.max(0, n)); };
   const [pick, setPick] = useState<number | null>(null);
   const [promo, setPromo] = useState<ChessMove[] | null>(null);
   const [flip, setFlip] = useState(false);
   const [tip, setTip] = useState<ChessMove | null>(null);
   const [busy, setBusy] = useState<"reply" | "hint" | null>(null);
+  /** What came of opening a file, and the game it replaced. */
+  const [note, setNote] = useState<{ text: string; back?: { line: string[]; side: Side } } | null>(null);
   const seen = useMemo(() => plies.map((p) => key(p.pos)), [plies]);
   const legal = useMemo(() => moves(pos), [pos]);
   const end = useMemo(() => result(pos, seen), [pos, seen]);
@@ -80,8 +72,10 @@ export default function Chess(_: AppProps) {
   const black = side === "b" !== flip;
 
   const go = (m: ChessMove) => {
+    const played = addMove(line, pos, m);
+    if (!played) { setPromo(null); return; }
     const next = make(pos, m), took = pos.b[m.to] !== 0, over = result(next, [...seen, key(next)]);
-    set({ line: [...line, uci(m)] });
+    set({ line: played });
     setPick(null); setPromo(null); setTip(null);
     sfx(over === "checkmate" ? (side === "two" || mine ? "win" : "lose") : over ? "lose" : inCheck(next) ? "good" : took ? "boom" : "place");
     if (over === "checkmate" && mine) bus.emit("celebrate");
@@ -92,6 +86,7 @@ export default function Chess(_: AppProps) {
     return found.length > 0;
   };
   const tap = (s: number) => {
+    if (view !== null) { setView(null); return; }
     if (end || !mine || busy === "reply") return;
     if (pick !== null && pick !== s && choose(pick, s)) return;
     setPick(pos.b[s] * pos.turn > 0 && pick !== s ? s : null);
@@ -127,35 +122,55 @@ export default function Chess(_: AppProps) {
     return () => { clearTimeout(t); drop(); };
   }, [mine, end, fen, drop]);
 
-  const reset = (p: Partial<{ side: Side; level: number }> = {}) => { drop(); setBusy(null); setPick(null); setPromo(null); setTip(null); set({ line: [], ...p }); sfx("flip"); };
-  const undo = () => { drop(); setBusy(null); setPick(null); setTip(null); set({ line: line.slice(0, side === "two" || !mine ? -1 : -2) }); sfx("flip"); };
+  const reset = (p: Partial<{ side: Side; level: number }> = {}) => { drop(); setBusy(null); setPick(null); setPromo(null); setTip(null); setView(null); setNote(null); set({ line: [], ...p }); sfx("flip"); };
+  const undo = () => { drop(); setBusy(null); setPick(null); setPromo(null); setTip(null); setView(null); set({ line: line.slice(0, side === "two" || !mine ? -1 : -2) }); sfx("flip"); };
+
+  // PGN, the text format other chess programs read. A game opened from a file has no opponent, or
+  // the machine would move in it at once; the game it replaced can be put back.
+  const file = useRef<HTMLInputElement>(null);
+  const savePgn = () => {
+    const d = new Date(), date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`, foe = `Computer (${LEVELS[level].name})`;
+    download("chess-game.pgn", toPgn(plies, end, { white: side === "b" ? foe : "White", black: side === "w" ? foe : "Black", date }), "application/x-chess-pgn");
+  };
+  const openPgn = async (f: File | undefined) => {
+    if (!f) return;
+    const r = f.size > 500_000 ? { error: "That file is too large. Open one game at a time." } : fromPgn(await f.text());
+    if ("error" in r) { setNote({ text: r.error }); return; }
+    const back = useGame.getState(), names = [r.white, r.black].filter((n) => n && n !== "?").join(" against ");
+    reset({ side: "two" }); set({ line: r.line }); setView(0);
+    setNote({ text: `Opened ${names || "a game"}, ${Math.ceil(r.line.length / 2)} moves. Step through it with the arrows.`, back: back.line.length ? { line: back.line, side: back.side } : undefined });
+  };
+  useKeys(win, (e) => { if (e.key === "ArrowLeft") { e.preventDefault(); look(at - 1); } else if (e.key === "ArrowRight") { e.preventDefault(); look(at + 1); } });
 
   // Dragging a piece: the element follows the pointer, and the square under it on release decides.
   const held = useRef<{ from: number; px: number; py: number; moved: boolean } | null>(null);
-  const size = Math.floor(Math.min(w > 560 ? w - 190 : w, w > 560 ? h : h - 64) / 8) * 8, cell = size / 8;
+  const size = Math.floor(Math.min(w > 560 ? w - 190 : w, w > 560 ? h : h - 100) / 8) * 8, cell = size / 8;
   const xy = (s: number) => { const f = s & 7, r = s >> 3; return { x: (black ? 7 - f : f) * cell, y: (black ? 7 - r : r) * cell }; };
   const targets = pick === null ? [] : legal.filter((m) => m.from === pick).map((m) => m.to);
-  const checked = inCheck(pos) ? pos.b.indexOf(6 * pos.turn) : -1;
-  const label = end ? { checkmate: `Checkmate, ${pos.turn === 1 ? "Black" : "White"} wins`, stalemate: "Stalemate, a draw", repetition: "Draw by repetition", fifty: "Draw, fifty moves", material: "Draw, not enough pieces" }[end] : busy === "reply" ? "Thinking" : `${pos.turn === 1 ? "White" : "Black"} to move${checked >= 0 ? ", check" : ""}`;
-  const pieces = ids.map((id, s) => ({ id, s, v: pos.b[s] })).filter((p) => p.id).sort((a, b) => a.id - b.id);
+  const checked = inCheck(shown) ? shown.b.indexOf(6 * shown.turn) : -1;
+  const label = view !== null ? `Looking back, ${at === 0 ? "the start" : `move ${Math.ceil(at / 2)}`}` : end ? { checkmate: `Checkmate, ${pos.turn === 1 ? "Black" : "White"} wins`, stalemate: "Stalemate, a draw", repetition: "Draw by repetition", fifty: "Draw, fifty moves", material: "Draw, not enough pieces" }[end] : busy === "reply" ? "Thinking" : `${pos.turn === 1 ? "White" : "Black"} to move${checked >= 0 ? ", check" : ""}`;
+  const pieces = ids.map((id, s) => ({ id, s, v: shown.b[s] })).filter((p) => p.id).sort((a, b) => a.id - b.id);
 
   return (
     <Board
       title="Chess" status={label} onRestart={() => reset()}
-      footer="Click or drag a piece. Games are saved as you play."
+      footer="Click or drag a piece. Left and right arrows look back through the game. Games are saved as you play."
       extra={<>
         <select className="os-input !w-auto !py-0.5 text-[11px]" value={side} aria-label="Who plays" onChange={(e) => reset({ side: e.target.value as Side })}><option value="w">Play White</option><option value="b">Play Black</option><option value="two">Two players</option></select>
         {side !== "two" && <select className="os-input !w-auto !py-0.5 text-[11px]" value={level} aria-label="Opponent" onChange={(e) => set({ level: Number(e.target.value) })}>{LEVELS.map((l, i) => <option key={l.id} value={i}>{l.name}</option>)}</select>}
         <button className="os-btn !py-1 text-[11px]" onClick={undo} disabled={!line.length || (side === "b" && line.length < 2)}>Undo</button>
         <button className="os-btn !py-1 text-[11px]" onClick={() => ask("hint")} disabled={!!end || !mine || !!busy}>{busy === "hint" ? "Looking" : "Hint"}</button>
         <button className="os-btn !py-1 text-[11px]" onClick={() => setFlip(!flip)} aria-pressed={flip}>Flip</button>
+        <button className="os-btn !py-1 text-[11px]" onClick={() => file.current?.click()} title="Open a game saved as PGN">Open</button>
+        <button className="os-btn !py-1 text-[11px]" onClick={savePgn} disabled={!line.length} title="Save this game as a PGN file">Save</button>
+        <input ref={file} type="file" accept=".pgn,text/plain,application/x-chess-pgn" className="hidden" aria-label="Chess game to open" onChange={(e) => { void openPgn(e.target.files?.[0]); e.target.value = ""; }} />
       </>}
     >
       <div ref={wrap} className={cn("flex h-full w-full items-center justify-center gap-3", w <= 560 && "flex-col gap-1")}>
         {size > 0 && <>
           <div className="relative shrink-0 touch-none select-none overflow-hidden rounded-[6px] shadow-lg" style={{ width: size, height: size }} role="group" aria-label="Chess board" data-chess={line.length}>
             {Array.from({ length: 64 }, (_, s) => {
-              const { x, y } = xy(s), dark = ((s >> 3) + (s & 7)) % 2 === 1, v = pos.b[s], on = targets.includes(s);
+              const { x, y } = xy(s), dark = ((s >> 3) + (s & 7)) % 2 === 1, v = shown.b[s], on = targets.includes(s);
               const tint = s === checked ? "#e5484d" : last && (last.from === s || last.to === s) ? "var(--accent)" : tip && (tip.from === s || tip.to === s) ? "#f5c04a" : null;
               return (
                 <button
@@ -164,7 +179,7 @@ export default function Chess(_: AppProps) {
                   style={{ width: cell, height: cell, transform: `translate(${x}px, ${y}px)`, background: `color-mix(in srgb, ${pick === s ? "var(--accent) 65%" : tint ? `${tint} 45%` : "transparent 0%"}, ${dark ? "#6b8299" : "#dfe7ee"})` }}
                   onPointerDown={(e) => {
                     if (e.button) return;
-                    const own = !end && mine && !busy && v * pos.turn > 0;
+                    const own = view === null && !end && mine && !busy && v * pos.turn > 0;
                     if (own && pick !== s) { setPick(s); sfx("tap"); } else tap(s);
                     if (own) { held.current = { from: s, px: e.clientX, py: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }
                   }}
@@ -192,15 +207,22 @@ export default function Chess(_: AppProps) {
               );
             })}
             {pieces.map(({ id, s, v }) => { const { x, y } = xy(s); return <div key={id} data-at={s} className="chess-piece pointer-events-none absolute left-0 top-0 p-[3%]" style={{ width: cell, height: cell, transform: `translate(${x}px, ${y}px)` }}><PieceArt v={v} /></div>; })}
+            {note && <div className="absolute inset-x-2 top-2 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-solid)] p-2 text-[11.5px] shadow-lg" role="status"><span className="min-w-[140px] flex-1">{note.text}</span>{note.back && <button className="os-btn min-h-[28px] !py-1 text-[11px]" onClick={() => { const b = note.back!; reset({ side: b.side }); set({ line: b.line }); }}>Put my game back</button>}<button className="os-btn min-h-[28px] min-w-[28px] !p-1" aria-label="Close" onClick={() => setNote(null)}><Icon name="close" size={11} /></button></div>}
             {promo && <div className="absolute inset-0 z-30 grid place-items-center bg-black/45"><div className="flex gap-1 rounded-lg bg-[var(--panel-solid)] p-2" role="group" aria-label="Promote to">{promo.map((m) => <button key={m.promo} className="os-btn !p-1" style={{ width: cell, height: cell }} aria-label={NAMES[m.promo!]} onClick={() => go(m)}><PieceArt v={m.promo! * pos.turn} /></button>)}</div></div>}
           </div>
-          <div className={cn("flex min-h-0 flex-col gap-1", w > 560 ? "w-[170px]" : "w-full flex-row items-center justify-between")} style={w > 560 ? { height: size } : undefined}>
-            <Taken b={pos.b} c={black ? 1 : -1} />
+          <div className={cn("flex min-h-0 flex-col gap-1", w > 560 ? "w-[170px]" : "w-full flex-row flex-wrap items-center justify-between")} style={w > 560 ? { height: size } : undefined}>
+            <Taken b={shown.b} c={black ? 1 : -1} />
             <ol className={cn("min-h-0 flex-1 overflow-auto rounded-lg border border-[var(--border)] p-1.5 text-[11.5px] tabular-nums", w <= 560 && "max-h-8 flex gap-2 whitespace-nowrap")} aria-label="Moves">
               {line.length === 0 && <li className="text-[var(--muted)]">Moves appear here.</li>}
-              {Array.from({ length: Math.ceil(line.length / 2) }, (_, i) => <li key={i} className="flex gap-2"><span className="w-5 text-[var(--muted)]">{i + 1}.</span><span className="w-14">{plies[i * 2 + 1].san}</span><span>{plies[i * 2 + 2]?.san}</span></li>)}
+              {Array.from({ length: Math.ceil(line.length / 2) }, (_, i) => <li key={i} className="flex gap-2"><span className="w-5 text-[var(--muted)]">{i + 1}.</span>{[i * 2 + 1, i * 2 + 2].map((n) => plies[n] && <button key={n} className={cn("min-w-12 rounded px-1 text-left hover:bg-[var(--hover)]", n === at && "bg-[var(--accent)]/16")} aria-current={n === at ? "step" : undefined} aria-label={`Move ${i + 1}, ${n % 2 ? "White" : "Black"}, ${plies[n].san}`} onClick={() => look(n)}>{plies[n].san}</button>)}</li>)}
             </ol>
-            <Taken b={pos.b} c={black ? -1 : 1} />
+            <Taken b={shown.b} c={black ? -1 : 1} />
+            <div className={cn("flex items-center gap-1", w <= 560 && "w-full justify-center")} role="group" aria-label="Step through the game">
+              <button className="os-btn min-h-[28px] flex-1 !px-1 !py-0 text-[11px]" onClick={() => look(0)} disabled={at === 0}>Start</button>
+              <button className="os-btn min-h-[28px] min-w-[28px] !px-1 !py-0" onClick={() => look(at - 1)} disabled={at === 0} aria-label="One move back"><Icon name="chevronRight" size={12} style={{ transform: "rotate(180deg)" }} /></button>
+              <button className="os-btn min-h-[28px] min-w-[28px] !px-1 !py-0" onClick={() => look(at + 1)} disabled={view === null} aria-label="One move forward"><Icon name="chevronRight" size={12} /></button>
+              <button className="os-btn min-h-[28px] flex-1 !px-1 !py-0 text-[11px]" onClick={() => setView(null)} disabled={view === null}>Now</button>
+            </div>
           </div>
         </>}
       </div>
