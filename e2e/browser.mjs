@@ -57,7 +57,7 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
     const sock = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((ok) => { sock.onopen = ok; });
     let id = 0, onLoad = null;
-    const waiting = new Map(), errors = [];
+    const waiting = new Map(), errors = [], refused = [];
     sock.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.id) {
@@ -69,12 +69,16 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
       } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
         const text = m.params.args.map((x) => x.value ?? x.description ?? "").join(" ").slice(0, 600);
         if (!NOISE.some((r) => r.test(text))) errors.push("console: " + text);
+      } else if (m.method === "Log.entryAdded") {
+        // Chrome's words for a load our own policy stopped. "ancestor" is another site that will not be framed.
+        const { text, url = "" } = m.params.entry;
+        if (/Content Security Policy/i.test(text) && !/ancestor/i.test(text)) refused.push(`${text} ${url}`.slice(0, 600));
       } else if (m.method === "Page.loadEventFired") onLoad?.();
       else if (m.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: true, ...(m.params.type === "prompt" && api.answer !== undefined ? { promptText: api.answer } : {}) });
     };
     const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, [ok, no]); sock.send(JSON.stringify({ id, method, params })); });
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-    await send("Page.enable"); await send("Runtime.enable");
+    await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
     if (mobile) await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 
@@ -104,6 +108,8 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
     const click = async (x, y) => { await mouse("mouseMoved", x, y, { button: "none", clickCount: 0 }); await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y); };
     const api = {
       send, run, until, go, pause, errors, click,
+      /** Loads the page's Content-Security-Policy stopped, in Chrome's words. */
+      refused,
       /** What a prompt() is answered with. Every dialog is accepted. */
       answer: undefined,
       /** Click the centre of the first match, with a real mouse event. */

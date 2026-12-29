@@ -3,7 +3,7 @@
 // cannot see any of those.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { launch } from "./browser.mjs";
+import { BASE, launch } from "./browser.mjs";
 
 const PHONE = { width: 402, height: 874, mobile: true };
 
@@ -46,6 +46,31 @@ for (const [name, view] of [["desktop", {}], ["phone", PHONE]]) {
   });
 }
 
+test("the page has its Content-Security-Policy, and no app needs what it refuses", { timeout: 600_000 }, async (t) => {
+  for (const path of ["/", "/vm"]) {
+    const { headers } = await fetch(new URL(path, BASE));
+    assert.match(headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/, path);
+    assert.equal(headers.get("x-frame-options"), "SAMEORIGIN", path);
+  }
+  const b = await launch();
+  t.after(() => b.close());
+  const p = await b.desktop();
+  // Proof that a refusal is seen at all: the policy allows no <object>.
+  await p.run(() => { const o = document.createElement("object"); o.data = "/icon-192.png"; document.body.append(o); setTimeout(() => o.remove(), 500); });
+  await p.pause(1000);
+  assert.ok(p.refused.some((r) => /object-src/.test(r)), `Chrome reported: ${p.refused.join(" | ") || "nothing"}`);
+  p.refused.length = 0;
+  const bad = [];
+  for (const id of await p.run(() => window.__aios.apps.map((a) => a.id))) {
+    await p.run((app) => window.__aios.open(app), id);
+    await p.until(`${id} to draw something`, surface, [id, false], 12_000).catch(() => {}); // the sweep above judges that
+    await p.pause(250);
+    for (const r of p.refused.splice(0)) bad.push(`${id}: ${r}`);
+    await p.run((app) => { const wm = window.__aios.stores.wm.getState(); for (const w of wm.windows.filter((x) => x.appId === app)) wm.close(w.id); }, id);
+  }
+  assert.deepEqual(bad, []);
+});
+
 test("a file written on the desktop is still there after a reload", { timeout: 60_000 }, async (t) => {
   const b = await launch();
   t.after(() => b.close());
@@ -59,7 +84,6 @@ test("a file written on the desktop is still there after a reload", { timeout: 6
 });
 
 test("the image optimizer endpoint is off", async () => {
-  const { BASE } = await import("./browser.mjs");
   const r = await fetch(new URL("/_next/image?url=%2Ficon-192.png&w=64&q=75", BASE));
   assert.ok(r.status >= 400 && r.status < 500, `answered ${r.status}`);
 });

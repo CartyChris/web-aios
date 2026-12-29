@@ -13,6 +13,37 @@ function engines(): string {
   return h.update(readFileSync(path.join(root, "public/linux/alpine.erofs"))).digest("hex").slice(0, 12);
 }
 
+/** What the desktop page may load. A srcdoc frame and a blob worker inherit it, and generated apps
+ *  run in those, so it has to allow what they use. What it adds today is that no other site can
+ *  frame the desktop and that no plugin content runs; a strict script-src has to wait until
+ *  previews have a page of their own. http: matters only to a copy run on http://localhost,
+ *  because an https page refuses it anyway. Not for /api/web, which has a policy of its own. */
+export const PAGE_CSP = [
+  // The manifest, and anything not named below.
+  "default-src 'self'",
+  // Inline: Next's own data, the boot script (layout.tsx), previews. Eval: agent tools in a worker
+  // (lib/dsh/runtime.ts), Babel in previews, and WebAssembly (wllama, unkernel, deflate). blob: and
+  // https: are a preview's linked modules, its import map to esm.sh, and any CDN an app names.
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: http: https:",
+  // style="" everywhere, and stylesheets of generated apps and of pages read through the bridge.
+  "style-src 'self' 'unsafe-inline' http: https:",
+  // Files and saved art (data:, blob:), video thumbnails, provider pictures, a wallpaper's address.
+  "img-src 'self' data: blob: http: https:",
+  "media-src 'self' data: blob: http: https:",
+  "font-src 'self' data: http: https:",
+  // Public APIs, a model address the person set (http://localhost:11434), the bridge on 127.0.0.1
+  // over http and, for Linux networking, over ws.
+  "connect-src 'self' data: blob: http: https: ws: wss:",
+  // The Browser opens any address: Web mode, YouTube and Vimeo players, Steel's live view.
+  "frame-src 'self' data: blob: http: https:",
+  // Chess (a file), the IDE, agent tools, wllama and unkernel (blob:), generated apps (data:).
+  "worker-src 'self' data: blob:",
+  "object-src 'none'",
+  // A page read through the bridge gets a <base> with its real address (lib/computer-page.ts).
+  "base-uri 'self' http: https:",
+  "frame-ancestors 'self'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // The desktop shell is a single client-rendered surface; keep the server
@@ -35,6 +66,14 @@ const nextConfig: NextConfig = {
   // desktop embeds third-party frames that isolation would block.
   async headers() {
     return [
+      ...["/", "/vm"].map((source) => ({
+        source,
+        headers: [
+          { key: "Content-Security-Policy", value: PAGE_CSP },
+          // For browsers that do not know frame-ancestors.
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      })),
       {
         source: "/vm",
         headers: [
