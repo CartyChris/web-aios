@@ -1,6 +1,7 @@
 "use client";
 
 import { CUSTOMIZE_DEFAULTS, normaliseCustomize, type Customize } from "@/lib/customize";
+import { withNewBinds } from "@/lib/keyhelp";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -458,7 +459,7 @@ export const useSettings = create<SettingsState>()(
           ...current,
           ...p,
           ai: { ...current.ai, ...(p.ai ?? {}) },
-          keybinds: { ...DEFAULT_KEYBINDS, ...(p.keybinds ?? {}) },
+          keybinds: withNewBinds(DEFAULT_KEYBINDS, p.keybinds ?? {}),
           customVars: { ...(p.customVars ?? {}) },
           statusBar: p.statusBar === "translucent" ? "translucent" : "solid",
           customize: normaliseCustomize(p.customize),

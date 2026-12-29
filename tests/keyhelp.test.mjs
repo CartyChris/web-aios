@@ -1,13 +1,21 @@
 /* Settings: chord display, conflicts, and settings search. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chordKeys, normalizeChord, findConflicts, actionLabel, searchSettings } from "../.test-build/keyhelp.js";
+import { chordKeys, normalizeChord, findConflicts, withNewBinds, actionLabel, searchSettings } from "../.test-build/keyhelp.js";
 
 test("chords display per platform", () => {
   assert.deepEqual(chordKeys("mod+shift+t", true), ["Cmd", "Shift", "T"]);
   assert.deepEqual(chordKeys("mod+alt+left", false), ["Ctrl", "Alt", "Left"]);
   assert.deepEqual(chordKeys("mod+space", true), ["Cmd", "Space"]);
   assert.deepEqual(chordKeys("mod++", false), ["Ctrl", "+"]);
+});
+
+test("an action added later gets its keys only if the person does not use them already", () => {
+  const defaults = { open: "mod+o", find: "mod+shift+f" };
+  assert.deepEqual(withNewBinds(defaults, { open: "mod+p" }), { open: "mod+p", find: "mod+shift+f" });
+  assert.deepEqual(withNewBinds(defaults, { open: "shift+mod+F" }), { open: "shift+mod+F", find: "" });
+  assert.deepEqual(withNewBinds(defaults, { open: "mod+shift+f", find: "mod+shift+f" }), { open: "mod+shift+f", find: "mod+shift+f" }, "their own clash is theirs");
+  assert.deepEqual(withNewBinds(defaults, { open: "" }), { open: "", find: "mod+shift+f" }, "a shortcut taken away stays away");
 });
 
 test("conflicts ignore modifier order", () => {

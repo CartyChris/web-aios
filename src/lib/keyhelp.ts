@@ -48,6 +48,14 @@ export function findConflicts(binds: Record<string, string>): Array<{ chord: str
   return [...by.entries()].filter(([, a]) => a.length > 1).map(([chord, actions]) => ({ chord, actions: actions.sort() }));
 }
 
+/** The person's shortcuts, plus the actions added since they were saved. A new action whose keys
+ *  the person already uses starts with none: theirs must go on doing what it did. */
+export function withNewBinds(defaults: Record<string, string>, saved: Record<string, string>): Record<string, string> {
+  const taken = new Set(Object.values(saved).filter(Boolean).map(normalizeChord));
+  const added = Object.entries(defaults).filter(([action]) => !(action in saved));
+  return { ...defaults, ...saved, ...Object.fromEntries(added.map(([action, chord]) => [action, taken.has(normalizeChord(chord)) ? "" : chord])) };
+}
+
 /** "window.snapLeft" -> "Window: snap left". */
 export function actionLabel(action: string): string {
   const [group, ...rest] = action.split(".");
