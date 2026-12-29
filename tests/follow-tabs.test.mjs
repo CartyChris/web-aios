@@ -237,7 +237,7 @@ test("every saved store follows the other tabs, or says why not", () => {
     if (!/\.tsx?$/.test(f)) continue;
     const text = readFileSync(new URL(f.replaceAll("\\", "/"), src), "utf8");
     for (const s of text.matchAll(/const (\w+) = create<[\s\S]*?\n\s*persist\([\s\S]*?\n\);/g)) {
-      const name = /name: "(webaios\.[\w.]+)"/.exec(s[0])?.[1] ?? (s[0].includes("GGUF_STORE_KEY") ? "webaios.gguf.v1" : "");
+      const name = /name: "(webaios\.[\w.-]+)"/.exec(s[0])?.[1] ?? (s[0].includes("GGUF_STORE_KEY") ? "webaios.gguf.v1" : "");
       assert.ok(name, `${f}: ${s[1]} has a name`);
       found.push(name);
       assert.equal(new RegExp(`\\nfollowTabs\\(${s[1]}[,)]`).test(text), !(name in ALONE), `${name} in ${f}`);

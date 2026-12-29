@@ -1,8 +1,7 @@
 // The AI apps against a scripted model: what they send, what they show, and what is still there
 // after a window closes or the page reloads. No real provider is ever contacted.
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { launch } from "./browser.mjs";
+import { launch, test } from "./report.mjs";
 import { startModel, chooseModel, openApp, reload, press, write, says, wordsIn, count, recordRequests, eventually } from "./ai-helpers.mjs";
 
 /** A desktop with the scripted model chosen. Wide enough that the notifications at the right
@@ -234,7 +233,8 @@ test("Harness: a person sends a run back and turns it into a test that is kept",
   const before = await golden();
 
   await write(p, `${app} textarea`, "What is the area of a room of 19 by 23 metres?");
-  await press(p, `${app} button`, "Run");
+  // The first tab is called Run as well.
+  await press(p, `${app} button[data-variant="primary"]`, "Run");
   await says(p, app, /The room is 437\./);
   await says(p, app, /Finished, not decided yet[\s\S]*2 steps/);
 
@@ -298,8 +298,11 @@ test("Agent Swarm finishes with a verdict, and a poor synthesis fails it", LIMIT
 
 test("AI Studio: a build outlives a change of tab, runs in the preview, and survives a reload", LIMIT, async (t) => {
   const page = `<!doctype html><html><head><title>Tide clock</title></head><body><h1>Tide clock</h1><script>
-const box = document.querySelector("h1").getBoundingClientRect();
-console.log("heading drawn: " + (box.width > 0 && box.height > 0));
+// A frame in a process of its own runs its script before it is told its size.
+new ResizeObserver(([heading], watch) => {
+  const box = heading.target.getBoundingClientRect();
+  if (box.width > 0 && box.height > 0) { console.log("heading drawn: true"); watch.disconnect(); }
+}).observe(document.querySelector("h1"));
 </script></body></html>`;
   const { p, model } = await setUp(t, [{ when: "tide clock", reply: `Here it is.\n\n\`\`\`html\n${page}\n\`\`\`` }]);
   model.hold = () => true;

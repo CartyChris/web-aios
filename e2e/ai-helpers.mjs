@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASE } from "./browser.mjs";
+import { settled } from "./report.mjs";
 
 const STUB = fileURLToPath(new URL("../scripts/stub-model.mjs", import.meta.url));
 
@@ -121,7 +122,7 @@ export async function reload(p) {
  *  and nothing lies over it, so a covered control fails here instead of being clicked through. */
 export async function press(p, selector, name = null) {
   const want = name instanceof RegExp ? { source: name.source, flags: name.flags } : name;
-  const at = await p.until(`${name ?? selector} to be ready to press in ${selector}`, (sel, w) => {
+  const place = () => p.until(`${name ?? selector} to be ready to press in ${selector}`, (sel, w) => {
     const re = w?.source ? new RegExp(w.source, w.flags) : null;
     const named = (el) => w === null || [el.textContent.trim(), el.getAttribute("aria-label")].some((n) => n !== null && (re ? re.test(n) : n === w));
     const el = [...document.querySelectorAll(sel)].find((x) => x.getBoundingClientRect().width > 0 && named(x));
@@ -133,6 +134,9 @@ export async function press(p, selector, name = null) {
     if (!el.contains(top)) throw new Error(`It is covered by ${top?.outerHTML.slice(0, 160)}`);
     return { x, y };
   }, [selector, want]);
+  await place();
+  await settled(p);
+  const at = await place();
   await p.click(at.x, at.y);
 }
 
@@ -153,7 +157,7 @@ export async function write(p, selector, text) {
 export const says = (p, selector, re, timeout) => p.until(`${selector} to say ${re}`, (s, source, flags) => {
   const text = document.querySelector(s)?.innerText;
   if (text === undefined) throw new Error("It is not on screen.");
-  if (!new RegExp(source, flags).test(text)) throw new Error(`It says: ${text.slice(0, 700)}`);
+  if (!new RegExp(source, flags).test(text)) throw new Error(`It says: ${text.replace(/\s*\n\s*/g, " | ").slice(0, 700)}`);
   return true;
 }, [selector, re.source, re.flags], timeout);
 

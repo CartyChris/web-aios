@@ -24,12 +24,13 @@ check("typing in a document never touches the desktop icon that was selected", D
   await shiftTap(p, icon("d_chat"));
   await selected("d_chat");
   await palette(p, "Open Writer");
-  await seen(p, '[role="option"][aria-selected="true"]', "Open Writer");
+  await seen(p, PICKED, "Open Writer");
   await p.key("Enter");
-  await tap(p, ".os-writer-page");
+  // A new document has a heading, and an empty paragraph under it.
+  await tap(p, ".os-writer-page > p");
   await p.type("the kettle is onn");
   await p.key("Backspace");
-  await p.until("Writer to show the text less its last letter", () => document.querySelector(".os-writer-page").innerText.replaceAll("\u00a0", " ").trim() === "the kettle is on");
+  await p.until("Writer to show the text less its last letter", () => document.querySelector(".os-writer-page > p").textContent.replaceAll("\u00a0", " ").trim() === "the kettle is on");
   assert.ok(await p.run((css) => Boolean(document.querySelector(css)), icon("d_chat")), "the selected icon is still on the desktop");
   await p.shot("desktop-icon-writer");
 
@@ -86,7 +87,9 @@ check("after switching desktop, close and snap keys leave the window you cannot 
 /* ── Command palette ──────────────────────────────────────────────────────── */
 
 const GARDEN = "# Garden\n\nLift the crocus bulbs before the frost.\n";
-const BOX = '[role="dialog"][aria-label="Command palette"] input';
+const PALETTE = '[role="dialog"][aria-label="Command palette"]', BOX = `${PALETTE} input`;
+/** A row of the palette. The desktop's icons are options of a list too. */
+const ROW = `${PALETTE} [role="option"]`, PICKED = `${ROW}[aria-selected="true"]`;
 /** Open the palette, by its key or by the phone's button, and type into it. */
 async function palette(p, text, phone = false) {
   if (phone) await tap(p, 'button[aria-label="Command palette"]'); else await p.key("k", "ctrl");
@@ -98,7 +101,7 @@ const showsText = (p, text) => p.until(`a note showing "${text}"`, (t) => [...do
 check("the palette finds a file by the words in it, and Enter opens it", DESKTOP, async (p) => {
   await saveFiles(p, { "/notes/garden.md": GARDEN });
   await palette(p, "crocus bulbs");
-  await p.until("the result to show the line the words are on", () => [...document.querySelectorAll('[role="option"]')].some((o) => o.textContent.includes("garden.md") && o.textContent.includes("Lift the crocus bulbs")));
+  await p.until("the result to show the line the words are on", (css) => [...document.querySelectorAll(css)].some((o) => o.textContent.includes("garden.md") && o.textContent.includes("Lift the crocus bulbs")), [ROW]);
   await p.shot("desktop-palette-file");
   await p.key("Enter");
   await seen(p, '[data-window-id][aria-label="garden.md"] [data-note-editor]');
@@ -110,9 +113,9 @@ check("the palette finds a file by the words in it, and Enter opens it", DESKTOP
 check("one word that is only in a file is enough for Enter to open that file", DESKTOP, async (p) => {
   await saveFiles(p, { "/notes/garden.md": GARDEN });
   await palette(p, "crocus");
-  await seen(p, '[role="option"]');
-  await p.until("the file to be listed", () => [...document.querySelectorAll('[role="option"]')].some((o) => o.textContent.includes("garden.md")));
-  const first = await p.run(() => document.querySelector('[role="option"][aria-selected="true"]').textContent);
+  await seen(p, ROW);
+  await p.until("the file to be listed", (css) => [...document.querySelectorAll(css)].some((o) => o.textContent.includes("garden.md")), [ROW]);
+  const first = await p.run((css) => document.querySelector(css).textContent, PICKED);
   await p.shot("desktop-palette-one-word");
   assert.match(first, /garden\.md/, `Enter would open "${first}"`);
 });
@@ -123,13 +126,13 @@ check("on a phone the palette shows the app, the file and the window you pick", 
   const board = '.app-surface input[aria-label="Quick add a task in plain words"]', home = 'button[aria-label="Home"]';
 
   await palette(p, "Task Board", true);
-  await tap(p, '[role="option"]', "Open Task Board");
+  await tap(p, ROW, "Open Task Board");
   await seen(p, board);
   await p.shot("phone-palette-app");
 
   await tap(p, home);
   await palette(p, "garden", true);
-  await tap(p, '[role="option"]', "Open garden.md");
+  await tap(p, ROW, "Open garden.md");
   await seen(p, ".app-surface [data-note-editor]");
   await showsText(p, "crocus bulbs");
   await p.shot("phone-palette-file");
@@ -137,7 +140,7 @@ check("on a phone the palette shows the app, the file and the window you pick", 
   // The file is in front now, so going to the board has to change what is shown.
   await tap(p, home);
   await palette(p, "Go to Task", true);
-  await tap(p, '[role="option"]', "Go to Task Board");
+  await tap(p, ROW, "Go to Task Board");
   await seen(p, board);
 });
 

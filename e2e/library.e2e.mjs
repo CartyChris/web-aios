@@ -1,8 +1,8 @@
 // The things a person keeps: a backup, work open in two tabs, browser tabs, a picture, games and
 // beats. Each check makes something with real input, goes away or reloads, and looks for it again.
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ORIGIN, closeAll, giveFile, leaveBehind, openApp, openTab, reads, reload, reloading, savedBy, shows, start, tap } from "./library-helpers.mjs";
+import { test } from "./report.mjs";
 
 const TIME = { timeout: 120_000 };
 const noErrors = (p) => assert.deepEqual([...p.errors, ...p.net.errors], [], "no page errors");
