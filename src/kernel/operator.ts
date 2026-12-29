@@ -18,15 +18,16 @@ import { bus } from "./bus";
 import { motionOn } from "@/shell/motion";
 import { operatorCore, FRAME_KEY, type OperatorCore, type CoreTarget, type CoreResult, type CoreKey } from "@/lib/operator-dom";
 import {
-  ASK_EVERY_TIME, MAX_OPERATOR_STEPS, createLoopGuard, describeChange, describeOperatorCall, isRiskyLabel, isSecretLabel, parseKeys, scrubSecrets, SECRET_SOURCE,
+  ASK_EVERY_TIME, MAX_OPERATOR_STEPS, createLoopGuard, describeChange, describeOperatorCall, isRiskyLabel, isSecretLabel, keyRisk, parseKeys, scrubSecrets, SECRET_SOURCE,
 } from "@/lib/operator";
 import { layoutCommand } from "@/lib/operator-window";
+import { PrivateGate, shown, visibleText } from "@/lib/private-gate";
 
 /** Asks the person. `session` offers "Allow all", for agents outside the page. */
 export type Approver = (what: string) => Promise<"approve" | "deny" | "timeout">;
-export interface OperatorCaller { /** Stable for one run or one connection. */ id: string; name: string; approve?: Approver }
+export interface OperatorCaller { /** Stable for one run or one connection. */ id: string; name: string; approve?: Approver; /** Every side effect asks, even after "Allow all this session". */ askEach?: boolean }
 
-interface Grant { name: string; all: boolean; at: number; guard: ReturnType<typeof createLoopGuard>; actions: number }
+interface Grant { name: string; all: boolean; at: number; guard: ReturnType<typeof createLoopGuard>; actions: number; /** What it has read, and the addresses it was given. */ gate: PrivateGate }
 const grants = new Map<string, Grant>();
 const stopped = new Set<string>();
 const IDLE = 15 * 60_000;
@@ -61,29 +62,36 @@ function askPerson(who: string, what: string, offerAll: boolean): Promise<"appro
   });
 }
 
-async function allowed(caller: OperatorCaller, what: string, offerAll = false): Promise<{ ok: true; all: boolean } | { ok: false; text: string }> {
+async function allowed(caller: OperatorCaller, question: string, offerAll = false): Promise<{ ok: true; all: boolean } | { ok: false; text: string }> {
+  const what = visibleText(question);
   const d = caller.approve ? await caller.approve(what) : await askPerson(caller.name, what, offerAll);
   if (d === "approve" || d === "all") return { ok: true, all: d === "all" };
   return { ok: false, text: d === "timeout" ? "Nobody answered within 60 seconds, so nothing was done. Ask the user whether they are there." : "The user said no. Do not try the same thing another way; ask them what they want instead." };
 }
 
-/** Something with a side effect that is not a click: write a file, install an app. */
-export async function allowSideEffect(caller: OperatorCaller, what: string): Promise<string | null> {
+/** Something with a side effect that is not a click: write a file, install an app. `each`: ask even
+ *  after "Allow all this session", which is about the desktop, not about sending what was read. */
+export async function allowSideEffect(caller: OperatorCaller, what: string, each = caller.askEach === true): Promise<string | null> {
   if (stopped.has(caller.id)) return new OperatorStopped().message;
   const g = grants.get(caller.id);
-  if (g?.all) return null;
-  const a = await allowed(caller, what, true);
+  if (g?.all && !each) return null;
+  const a = await allowed(caller, what, !each);
   if (!a.ok) return a.text;
+  // Stop pressed while the question was up.
+  if (stopped.has(caller.id)) return new OperatorStopped().message;
   if (a.all) grantFor(caller).all = true;
   return null;
 }
 
 function grantFor(caller: OperatorCaller): Grant {
   let g = grants.get(caller.id);
-  if (!g) grants.set(caller.id, (g = { name: caller.name, all: false, at: Date.now(), guard: createLoopGuard(), actions: 0 }));
+  if (!g) grants.set(caller.id, (g = { name: caller.name, all: false, at: Date.now(), guard: createLoopGuard(), actions: 0, gate: new PrivateGate() }));
   g.at = Date.now();
   return g;
 }
+
+/** The private-data gate of an agent that has a grant. It is forgotten with the grant. */
+export const gateFor = (caller: OperatorCaller): PrivateGate => grantFor(caller).gate;
 
 /* ── The cursor, and Stop ────────────────────────────────────────────────── */
 
@@ -252,13 +260,23 @@ async function targetOf(ref: string): Promise<CoreTarget | null> {
   return t && { ...t, x: t.x + r.left, y: t.y + r.top, windowId: at.frame.closest("[data-window-id]")?.getAttribute("data-window-id") ?? null };
 }
 
+/** Where keys and scrolling go when no ref says: whatever is on top, as they would for a person. */
+function onTop(): { top?: Element; root: Element } {
+  const fw = useWM.getState().focused, top = overlays().at(-1);
+  return { top, root: top || (fw && frameEl(fw)) || document.querySelector(".app-surface") || document.body };
+}
+/** The frame that gets keys sent without a ref: that is where a person's typing would go. */
+function keyFrame(): HTMLIFrameElement | null {
+  const { top, root } = onTop(), a = document.activeElement;
+  if (a instanceof HTMLIFrameElement && root.contains(a)) return a;
+  const f = top ? null : root.querySelector(".app-surface iframe");
+  return f instanceof HTMLIFrameElement ? f : null;
+}
+const isTextField = (el: Element | null) => !!el && ((el instanceof HTMLInputElement && /^(text|search|email|url|tel|number)$/.test(el.type)) || el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable);
+
 async function act(name: string, args: Record<string, unknown>): Promise<CoreResult> {
   const c = getCore(), ref = s(args.ref), at = ref ? locate(ref) : { frame: null, ref: "" };
   if (!at) return { ok: false, reason: "That frame is gone. Take a new ui_snapshot." };
-  const fw = useWM.getState().focused;
-  // Keys and scrolling go to whatever is on top, as they would for a person.
-  const top = name === "ui_key" || name === "ui_scroll" ? overlays().at(-1) : undefined;
-  const root = top || (fw && frameEl(fw)) || document.querySelector(".app-surface") || document.body;
   const num = { x: n(args.x), y: n(args.y), dx: n(args.dx), dy: n(args.dy) };
   const call = (op: "click" | "type" | "set" | "drag", ...a: unknown[]): CoreResult | Promise<CoreResult> =>
     at.frame ? askFrame<CoreResult>(at.frame, op, a, 6000) : (c[op] as (...x: unknown[]) => CoreResult | Promise<CoreResult>)(...a);
@@ -271,15 +289,14 @@ async function act(name: string, args: Record<string, unknown>): Promise<CoreRes
       if (to && to.frame !== at.frame) return { ok: false, reason: "Cannot drag between a framed app and the desktop." };
       return call("drag", at.ref, { to: to?.ref, ...num });
     }
-    case "ui_scroll": return at.frame ? askFrame<CoreResult>(at.frame, "scroll", [s(args.direction), at.ref]) : c.scroll(s(args.direction), at.ref || undefined, root);
+    case "ui_scroll": return at.frame ? askFrame<CoreResult>(at.frame, "scroll", [s(args.direction), at.ref]) : c.scroll(s(args.direction), at.ref || undefined, onTop().root);
     case "ui_key": {
       const k = parseKeys(s(args.keys));
       if (!k.ok) return k;
       const opts = { hold: n(args.hold) };
-      // A focused frame gets the keys: that is where a person's typing would go.
-      const inner = at.frame ?? (!ref && document.activeElement instanceof HTMLIFrameElement && root.contains(document.activeElement) ? document.activeElement : !ref && !top && root.querySelector(".app-surface iframe"));
-      if (inner instanceof HTMLIFrameElement && !ref.match(/^e\d+$/)) return askFrame<CoreResult>(inner, "keys", [k.presses as CoreKey[], { ...opts, ref: at.ref || undefined }], 30_000);
-      return c.keys(k.presses, { ...opts, ref: at.ref || undefined, root });
+      const inner = at.frame ?? (ref ? null : keyFrame());
+      if (inner) return askFrame<CoreResult>(inner, "keys", [k.presses as CoreKey[], { ...opts, ref: at.ref || undefined }], 30_000);
+      return c.keys(k.presses, { ...opts, ref: at.ref || undefined, root: onTop().root });
     }
     case "ui_window": return windowAction(args);
   }
@@ -366,20 +383,22 @@ async function operate(name: string, args: Record<string, unknown>, caller: Oper
     const label = t?.label ?? "";
 
     // The question a person would want asked, before the thing happens.
-    const enters = name === "ui_key" && /\b(enter|return|space)\b/i.test(s(args.keys));
+    const at = ref ? locate(ref) : null, frame = ref ? at?.frame ?? null : name === "ui_key" ? keyFrame() : null;
     const submits = name === "ui_type" && (args.submit === true || args.submit === "true");
-    const pressing = name === "ui_click" ? label : enters ? (label || getCore().focusedLabel()) : submits ? label : "";
+    // A frame's own word for what is a text field is not taken: its keys ask more often instead.
+    const keyed = name !== "ui_key" ? null : keyRisk(s(args.keys), label || (frame ? s(await askFrame<string>(frame, "focusedLabel").catch(() => "")) : getCore().focusedLabel()), !frame && isTextField(at ? getCore().element(at.ref) : document.activeElement));
+    const pressing = name === "ui_click" || name === "ui_set" || submits ? label : "";
     const outside = win && name !== "ui_window" && name !== "ui_scroll" && ASK_EVERY_TIME.has(win.appId);
     // A control on a web page belongs to a stranger's page, not to the person's own apps: "Allow all this
     // session" covers the desktop, but buying, sending, posting, deleting and signing in on a page still ask.
-    const pageFrame = ref ? locate(ref)?.frame ?? null : null;
-    const inPage = pageFrame?.getAttribute("data-browser-frame") === "web";
-    if ((!g.all || inPage) && (outside || isRiskyLabel(pressing))) {
+    const inPage = frame?.getAttribute("data-browser-frame") === "web";
+    if ((!g.all || inPage) && (outside || keyed || isRiskyLabel(pressing))) {
+      const where = inPage ? ` on the web page "${(frame?.title ?? "").slice(0, 60)}"` : win ? ` in ${win.title}` : "";
+      const value = name === "ui_type" ? s(args.text) : name === "ui_set" ? s(args.value) : "";
       const what = outside
-        ? `${describeOperatorCall(name, args, label)} in ${win.title}, which reaches your real computer${name === "ui_type" ? `: ${s(args.text).slice(0, 200)}` : ""}`
-        : inPage
-          ? `${submits ? "Type and submit in" : "Press"} "${pressing.slice(0, 80)}" on the web page "${(pageFrame?.title ?? "").slice(0, 60)}"`
-          : `Press "${pressing.slice(0, 80)}"${win ? ` in ${win.title}` : ""}`;
+        ? `${describeOperatorCall(name, args, label)} in ${win.title}, which reaches your real computer${value ? `: ${shown(value)}` : ""}`
+        : keyed ? `${keyed.ask}${keyed.unseen ? "" : where}`
+          : `${submits ? "Type and submit in" : name === "ui_set" ? "Set" : "Press"} "${pressing}"${name === "ui_set" ? ` to "${shown(value)}"` : ""}${where}`;
       const a = await allowed(caller, what);
       if (!a.ok) return a.text;
       if (stopped.has(caller.id)) throw new OperatorStopped();
