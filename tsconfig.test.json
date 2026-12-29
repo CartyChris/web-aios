@@ -97,6 +97,7 @@
     "src/lib/vfsops.ts",
     "src/lib/notelinks.ts",
     "src/lib/shellparse.ts",
+    "src/lib/shell-run.ts",
     "src/lib/units.ts",
     "src/lib/focusstats.ts",
     "src/lib/keyhelp.ts",

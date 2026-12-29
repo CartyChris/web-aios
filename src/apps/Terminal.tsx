@@ -4,17 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "@/kernel/follow-tabs";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { registerContextTarget } from "@/kernel/ctxmenu";
-import {
-  tokenize, splitPipeline, complete, parseFlags, grepText, wcText, headText, tailText, sortText, treeText, globMatch, resolvePath,
-} from "@/lib/shellparse";
+import { complete } from "@/lib/shellparse";
+import { runLine, newShell, parseBudget, searchHistory, COMMANDS, type Result, type RunInfo, type ShellEntry, type ShellHost, type ShellState } from "@/lib/shell-run";
+import { TUNABLE, coerceTuning } from "@/lib/sysupdate";
 import { planTrash, isTrashed } from "@/lib/vfsops";
 import { useWM } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { APPS, getApp } from "@/kernel/registry";
 import { PROFILES } from "@/kernel/profiles";
+import { WALLPAPERS, type WallpaperId } from "@/kernel/themes";
 import { allThemes } from "@/kernel/customthemes";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -24,9 +25,17 @@ import { bytes } from "@/lib/format";
  *
  *  Commands reach the same stores every app uses, so `write`, `open`, `theme`
  *  and `profile` genuinely change the running system. `ask` pipes a prompt to
- *  the current model, which makes the terminal the fastest AI surface here. */
-interface Line { kind: "in" | "out" | "err" | "sys"; text: string }
-type Print = (text: string, kind?: Line["kind"]) => void;
+ *  the current model, which makes the terminal the fastest AI surface here.
+ *
+ *  The grammar is lib/shellparse.ts; expansion, redirects, scripts and every
+ *  command that only needs files and text are lib/shell-run.ts. This file lends
+ *  them the stores and draws the result. */
+interface Line { kind: "in" | "out" | "err" | "sys"; text: string; id?: symbol }
+type SetLines = (update: (l: Line[]) => Line[]) => void;
+/** A loop can print thousands of lines; only the newest are kept on screen. */
+const MAX_LINES = 2000;
+/** How much piped text goes to the model. */
+const MAX_CONTEXT = 30_000;
 
 /** Command history survives a reload — the thing a shell user misses first. */
 const useTermHistory = create<{ items: string[]; push: (l: string) => void; clear: () => void }>()(
@@ -42,345 +51,252 @@ const useTermHistory = create<{ items: string[]; push: (l: string) => void; clea
 );
 followTabs(useTermHistory);
 
-const COMMANDS = [
-  "help", "ls", "cd", "pwd", "cat", "write", "rm", "find", "du", "grep", "wc", "head", "tail", "sort", "tree",
-  "apps", "open", "close", "windows", "profile", "theme", "set", "wallpaper",
-  "ask", "ai", "model", "provider", "budget", "clear", "echo", "date", "whoami", "export", "reset", "history",
-];
+const listEntries = (): ShellEntry[] => Object.values(useVFS.getState().nodes).map((n) => ({ path: n.path, dir: n.kind === "dir", size: n.size }));
+
+/** The commands that reach the rest of the system. A throw becomes an error line. */
+async function appCommand(name: string, args: string[], stdin: string | null, signal: AbortSignal, info: RunInfo, setLines: SetLines): Promise<Result | null> {
+  const out = (text: string): Result => ({ out: text && `${text}\n`, err: "", code: 0 });
+  const note = (text: string): Result => ({ out: "", err: "", code: 0, note: text });
+  const fail = (err: string): Result => ({ out: "", err, code: 1 });
+  const settings = useSettings.getState();
+  const rest = args.join(" ");
+
+  switch (name) {
+    case "find": {
+      const hits = useVFS.getState().search(rest).filter((h) => !isTrashed(h.path));
+      if (!hits.length) return { ...out(info.screen ? "no matches" : ""), code: 1 };
+      return out(hits.map((h) => (info.screen ? `${h.path}  (${bytes(h.size)})` : h.path)).join("\n"));
+    }
+    case "du": {
+      const u = useVFS.getState().usage();
+      return out(`${u.count} files, ${bytes(u.bytes)} used in browser storage`);
+    }
+    case "history": {
+      if (args[0] === "-c") { useTermHistory.getState().clear(); return note("history cleared"); }
+      const items = [...useTermHistory.getState().items].reverse();
+      return out(items.length ? items.map((h, i) => `${String(i + 1).padStart(4)}  ${h}`).join("\n") : "(no history)");
+    }
+    case "ai": {
+      // A plain, persona-free answer that pipes well: `cat notes/x.md | ai summarize`.
+      if (!rest && stdin === null) return fail("usage: ai <prompt>   (or pipe text in: cat file | ai summarize)");
+      const res = await ask({
+        messages: [{ role: "user", content: stdin !== null ? `${rest || "Summarize this."}\n\n---\n\n${stdin.slice(0, MAX_CONTEXT)}` : rest }],
+        system: "You are answering inside a terminal. Reply in plain text with no markdown formatting, as briefly as the question allows.",
+        persona: false,
+        maxTokens: 1200,
+        signal,
+      });
+      const cut = stdin !== null && stdin.length > MAX_CONTEXT;
+      return { ...out(res.text.trim() || "(empty reply)"), ...(cut ? { note: "Only the first 30,000 characters were sent." } : {}) };
+    }
+    case "ask": {
+      if (!rest) return fail("usage: ask <prompt>");
+      if (!info.screen) return out((await ask({ messages: [{ role: "user", content: rest }], signal })).text);
+      const id = Symbol();
+      const show = (text: string) => { if (!signal.aborted) setLines((l) => l.map((x) => (x.id === id ? { ...x, text } : x))); };
+      setLines((l) => [...l, { kind: "out", text: "", id }]);
+      const res = await ask({ messages: [{ role: "user", content: rest }], onDelta: (_d, full) => show(full), signal });
+      show(res.text);
+      return out("");
+    }
+    case "apps": return out(APPS.map((a) => `${a.id.padEnd(13)} ${a.name.padEnd(18)} ${a.description}`).join("\n"));
+    case "open": {
+      const app = getApp(args[0] ?? "");
+      if (!app) return fail(`unknown app "${args[0] ?? ""}". Try \`apps\`.`);
+      const prompt = args.slice(1).join(" ");
+      useWM.getState().open(app.id, { title: app.name, icon: app.icon, size: app.defaultSize, singleton: app.singleton, args: prompt ? { prompt } : undefined });
+      return note(`opened ${app.name}`);
+    }
+    case "close": {
+      const app = getApp(args[0] ?? "");
+      if (!app) return fail(`unknown app "${args[0] ?? ""}"`);
+      useWM.getState().closeApp(app.id);
+      return note(`closed ${app.name}`);
+    }
+    case "windows": {
+      const { windows } = useWM.getState();
+      return out(windows.length ? windows.map((w) => `${w.icon} ${w.title.padEnd(24)} ws${w.workspace}  ${w.state}`).join("\n") : "no windows open");
+    }
+    case "profile":
+      if (!args[0]) return out(PROFILES.map((p) => `${p.id.padEnd(12)} ${p.name.padEnd(22)} ${p.lineage}`).join("\n"));
+      if (!PROFILES.some((p) => p.id === args[0])) return fail(`unknown profile "${args[0]}"`);
+      settings.applyProfile(args[0]);
+      return note(`applied profile ${args[0]}`);
+    case "theme":
+      if (!args[0]) return out(allThemes().map((t) => `${t.id.padEnd(12)} ${t.name}`).join("\n"));
+      if (!allThemes().some((t) => t.id === args[0])) return fail(`unknown theme "${args[0]}"`);
+      settings.applyTheme(args[0]);
+      return note(`applied theme ${args[0]}`);
+    case "wallpaper":
+      if (!args[0]) return out(WALLPAPERS.map((w) => `${w.id.padEnd(12)} ${w.name}`).join("\n"));
+      if (!WALLPAPERS.some((w) => w.id === args[0])) return fail(`unknown wallpaper "${args[0]}"`);
+      settings.set("wallpaper", args[0] as WallpaperId);
+      return note(`wallpaper: ${args[0]}`);
+    case "set": {
+      const current = settings as unknown as Record<string, unknown>;
+      const [key, ...v] = args;
+      const known = TUNABLE.find((t) => t.key === key);
+      if (key && !known) return fail(`${key} cannot be changed here. Type \`set\` to see what can.`);
+      if (!v.length) return out(TUNABLE.filter((t) => !key || t.key === key).map((t) => `${t.key.padEnd(18)} ${String(current[t.key]).padEnd(10)} ${t.label}`).join("\n"));
+      // The same allowlist and limits a system update has, so `ai` and its keys are out of reach.
+      const c = coerceTuning(key, v.join(" "));
+      if (!c) return fail(`${key} takes ${known?.kind === "boolean" ? "true or false" : known?.kind === "enum" ? known.options?.join(", ") : `a number from ${known?.min} to ${known?.max}`}`);
+      settings.patch({ [c.key]: c.value } as never);
+      return note(`${c.key} = ${String(c.value)}`);
+    }
+    case "model":
+      if (!args[0]) return out(`model = ${settings.ai.model}`);
+      settings.setAI("model", args[0]);
+      return note(`model = ${args[0]}`);
+    case "provider":
+      if (!args[0]) return out(`provider = ${settings.ai.provider}`);
+      settings.setAI("provider", args[0]);
+      return note(`provider = ${args[0]}`);
+    case "budget": {
+      const { spentUsd, budgetUsd } = settings.ai;
+      // An older version could save a limit that is not a number.
+      const limit = budgetUsd > 0 ? `of $${budgetUsd.toFixed(2)}` : "(no limit)";
+      if (!args.length) return out(`spent $${(spentUsd || 0).toFixed(4)} ${limit}`);
+      const usd = parseBudget(rest);
+      if (usd === null) return fail(`"${rest}" is not an amount. Use dollars, like 5 or $5.`);
+      settings.setAI("budgetUsd", usd);
+      return note(usd > 0 ? `budget = $${usd}` : "budget = $0 (no limit)");
+    }
+    case "clear": setLines(() => []); return out("");
+    case "whoami": return out("you — everything here runs in your browser");
+    case "export": return out(settings.exportProfile());
+    case "reset":
+      if (args[0] !== "--yes" || !info.typed) return fail("This resets all personalization. Type `reset --yes` at the prompt to confirm.");
+      settings.reset();
+      return note("settings reset to defaults");
+    default: return null;
+  }
+}
+
+/** The files, the clock and the screen, as lib/shell-run.ts wants them. */
+function makeHost(setLines: SetLines): { host: ShellHost; changed: () => boolean } {
+  let changed = false, stamp = 0;
+  const vfs = () => { changed = true; return useVFS.getState(); };
+  const host: ShellHost = {
+    entries: listEntries,
+    read: (p) => { const n = useVFS.getState().read(p); return n && n.kind !== "dir" ? n.content : null; },
+    write: (p, content) => { vfs().write(p, content, { appId: "terminal" }); },
+    mkdir: (p) => vfs().mkdir(p),
+    move: (from, to) => { if (!vfs().rename(from, to)) throw new Error(`${from} could not be moved to ${to}`); },
+    copy: (from, to) => {
+      const n = vfs().read(from);
+      if (!n) return;
+      const mime = n.mime;
+      useVFS.getState().write(to, n.content, { mime, ...(n.provenance ? { provenance: n.provenance } : {}) });
+      // A mark carried over reads as untouched model work; a second, unmarked write says it was edited.
+      if (n.provenance?.editedAt) useVFS.getState().write(to, n.content, { mime });
+    },
+    trash: (p) => {
+      // Two removals in the same millisecond need two trash entries.
+      stamp = Math.max(Date.now(), stamp + 1);
+      const plan = planTrash(Object.keys(vfs().nodes), p, stamp);
+      if (!plan.ok) return plan.reason;
+      for (const [a, b] of plan.pairs) useVFS.getState().rename(a, b);
+      return null;
+    },
+    run: (name, argv, stdin, signal, info) => appCommand(name, argv, stdin, signal, info, setLines),
+    print: (text, kind) => setLines((l) => [...l, { kind, text }]),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((done) => { setTimeout(done, ms); }),
+  };
+  return { host, changed: () => changed };
+}
 
 export default function Terminal({}: AppProps) {
-  const vfs = useVFS();
-  const wm = useWM();
-  const settings = useSettings();
-  const [lines, setLines] = useState<Line[]>([
+  const [lines, setAllLines] = useState<Line[]>([
     { kind: "sys", text: "Web-AIOS shell. Type `help` for commands." },
   ]);
   const [input, setInput] = useState("");
   const history = useTermHistory((st) => st.items);
   const pushHistory = useTermHistory((st) => st.push);
   const [histIdx, setHistIdx] = useState(-1);
+  /** Ctrl+R: the match on show; the input then holds what to look for. */
+  const [search, setSearch] = useState<{ at: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [cwd, setCwd] = useState("/");
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Folder and variables, for as long as the window is open. */
+  const shellRef = useRef<ShellState | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [lines]);
 
-  const print = useCallback((text: string, kind: Line["kind"] = "out") => {
-    setLines((l) => [...l, { kind, text }]);
-  }, []);
+  // Closing the window stops what it was running.
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
 
-  const resolve = useCallback((p: string) => {
-    if (!p) return cwd;
-    // Handles ".", "..", "../x" and absolute paths (src/lib/shellparse.ts).
-    return resolvePath(cwd, p);
-  }, [cwd]);
+  const setLines = useCallback<SetLines>((update) => { setAllLines((l) => update(l).slice(-MAX_LINES)); }, []);
+  const print = useCallback((text: string, kind: Line["kind"] = "out") => { setLines((l) => [...l, { kind, text }]); }, [setLines]);
 
-  /** Read a file argument, or fall back to piped input when there is none. */
-  const input1 = useCallback((file: string | undefined, stdin: string | null, print: Print, cmd: string): string | null => {
-    if (file) {
-      const n = vfs.read(resolve(file));
-      if (!n) { print(`${cmd}: ${file}: no such file`, "err"); return null; }
-      return n.content;
-    }
-    if (stdin !== null) return stdin;
-    print(`${cmd}: no input (give a file, or pipe into it)`, "err");
-    return null;
-  }, [vfs, resolve]);
-
-  /** One pipeline stage. `stdin` is the previous stage's output, or null. */
-  const exec = useCallback(
-    async (line: string, stdin: string | null, print: Print) => {
-      const [cmd = "", ...args] = tokenize(line);
-      const rest = line.slice(line.indexOf(cmd) + cmd.length).trim();
-
-      switch (cmd) {
-        case "help":
-          print([
-            "Filesystem   ls [-a] [dir]   cd <dir>   pwd   cat <file>   write <file> <text>   rm <file> (to trash)   du",
-            "             find <query>   find -name <glob> [dir]   tree [dir]",
-            "Text         grep [-i -v -c -n] <pattern> [file]   wc [-l -w -c] [file]   head/tail [-n N] [file]   sort [-r -n -u] [file]",
-            "Pipes        cat /notes/a.md | grep -i todo | wc -l      Tab completes commands and paths; Up/Down walk history",
-            "Apps         apps   open <app> [prompt]   close <app>   windows",
-            "Appearance   profile [id]   theme [id]   set <key> <value>   wallpaper <id>",
-            "AI           ask <prompt>   ai <prompt> (plain answer; pipe text in as context)   model [id]   provider [id]   budget [usd]",
-            "System       clear   echo <text>   date   whoami   export   reset   history [-c]",
-          ].join("\n"));
-          break;
-
-        case "ls": {
-          const lf = parseFlags(args);
-          const dir = resolve(lf.rest[0] ?? "");
-          const prefix = dir === "/" ? "/" : `${dir}/`;
-          const seen = new Set<string>();
-          const rows: string[] = [];
-          for (const n of Object.values(vfs.nodes)) {
-            if (!n.path.startsWith(prefix)) continue;
-            const tail = n.path.slice(prefix.length);
-            const seg = tail.split("/")[0];
-            if (!seg || seen.has(seg)) continue;
-            // Dot-entries (the trash) are hidden unless asked for, as in any shell.
-            if (seg.startsWith(".") && !lf.flags.has("a")) continue;
-            seen.add(seg);
-            rows.push(tail.includes("/") ? `${seg}/` : `${seg.padEnd(34)} ${bytes(n.size)}`);
-          }
-          print(rows.length ? rows.sort().join("\n") : "(empty)");
-          break;
-        }
-        case "cd": {
-          const dir = resolve(args[0] ?? "/");
-          const exists = dir === "/" || Object.keys(vfs.nodes).some((p) => p.startsWith(dir + "/") || p === dir);
-          if (!exists) print(`cd: no such directory: ${dir}`, "err");
-          else setCwd(dir);
-          break;
-        }
-        case "cat": {
-          if (!args[0] && stdin !== null) { print(stdin); break; }
-          const n = vfs.read(resolve(args[0] ?? ""));
-          if (!n) print(`cat: ${args[0]}: no such file`, "err");
-          else print(n.content || "(empty file)");
-          break;
-        }
-        case "pwd": print(cwd); break;
-        case "write": {
-          const [file, ...text] = args;
-          if (!file) { print("usage: write <file> <text>", "err"); break; }
-          const p = resolve(file);
-          vfs.write(p, text.join(" "), { appId: "terminal" });
-          print(`wrote ${p}`);
-          break;
-        }
-        case "rm": {
-          // Soft delete: rm moves to the trash, restorable from Files > Trash.
-          const p = resolve(args[0] ?? "");
-          if (!vfs.read(p)) { print(`rm: ${args[0]}: no such file`, "err"); break; }
-          const plan = planTrash(Object.keys(vfs.nodes), p, Date.now());
-          if (!plan.ok) { print(`rm: ${plan.reason}`, "err"); break; }
-          for (const [a, b] of plan.pairs) vfs.rename(a, b);
-          print(`moved ${p} to the trash (restore it from Files > Trash)`);
-          break;
-        }
-        case "find": {
-          if (args[0] === "-name") {
-            const glob = args[1] ?? "*";
-            const root = resolve(args[2] ?? "");
-            const prefix = root === "/" ? "/" : root + "/";
-            const found = Object.keys(vfs.nodes).filter((p) => p.startsWith(prefix) && !isTrashed(p) && globMatch(p.split("/").pop() ?? "", glob)).sort();
-            print(found.length ? found.join("\n") : "no matches");
-            break;
-          }
-          const hits = vfs.search(rest).filter((h) => !isTrashed(h.path));
-          print(hits.length ? hits.map((h) => `${h.path}  (${bytes(h.size)})`).join("\n") : "no matches");
-          break;
-        }
-        case "du": {
-          const u = vfs.usage();
-          print(`${u.count} files, ${bytes(u.bytes)} used in browser storage`);
-          break;
-        }
-
-        case "grep": {
-          const g = parseFlags(args);
-          const [pattern, file] = g.rest;
-          if (pattern === undefined) { print("usage: grep [-i -v -c -n] <pattern> [file]", "err"); break; }
-          const text = input1(file, stdin, print, "grep");
-          if (text === null) break;
-          const out = grepText(text, pattern, { ignoreCase: g.flags.has("i"), invert: g.flags.has("v"), count: g.flags.has("c"), lineNumbers: g.flags.has("n") });
-          print(out);
-          break;
-        }
-        case "wc": {
-          const w = parseFlags(args);
-          const text = input1(w.rest[0], stdin, print, "wc");
-          if (text === null) break;
-          const c = wcText(text);
-          if (w.flags.has("l")) print(String(c.lines));
-          else if (w.flags.has("w")) print(String(c.words));
-          else if (w.flags.has("c")) print(String(c.chars));
-          else print(`${c.lines} lines  ${c.words} words  ${c.chars} chars`);
-          break;
-        }
-        case "head":
-        case "tail": {
-          const h = parseFlags(args, ["n"]);
-          const n = Number(h.values.n ?? 10);
-          if (!Number.isFinite(n) || n < 0) { print(`${cmd}: bad count "${h.values.n}"`, "err"); break; }
-          const text = input1(h.rest[0], stdin, print, cmd);
-          if (text === null) break;
-          print(cmd === "head" ? headText(text, n) : tailText(text, n));
-          break;
-        }
-        case "sort": {
-          const so = parseFlags(args);
-          const text = input1(so.rest[0], stdin, print, "sort");
-          if (text === null) break;
-          print(sortText(text, { reverse: so.flags.has("r"), numeric: so.flags.has("n"), unique: so.flags.has("u") }));
-          break;
-        }
-        case "tree": {
-          const root = resolve(args[0] ?? "");
-          const t = treeText(Object.keys(vfs.nodes).filter((p) => !isTrashed(p)), root);
-          print(`${t.text}\n\n${t.dirs} director${t.dirs === 1 ? "y" : "ies"}, ${t.files} file${t.files === 1 ? "" : "s"}`);
-          break;
-        }
-        case "history": {
-          if (args[0] === "-c") { useTermHistory.getState().clear(); print("history cleared"); break; }
-          const items = [...useTermHistory.getState().items].reverse();
-          print(items.length ? items.map((h, i) => `${String(i + 1).padStart(4)}  ${h}`).join("\n") : "(no history)");
-          break;
-        }
-        case "ai": {
-          // A plain, persona-free answer that pipes well: `cat notes/x.md | ai summarize`.
-          if (!rest && stdin === null) { print("usage: ai <prompt>   (or pipe text in: cat file | ai summarize)", "err"); break; }
-          setBusy(true);
-          try {
-            const res = await ask({
-              messages: [{ role: "user", content: stdin !== null ? `${rest || "Summarize this."}\n\n---\n\n${stdin.slice(0, 30000)}` : rest }],
-              system: "You are answering inside a terminal. Reply in plain text with no markdown formatting, as briefly as the question allows.",
-              persona: false,
-              maxTokens: 1200,
-            });
-            print(res.text.trim() || "(empty reply)");
-          } catch (e) {
-            print(`ai: ${e instanceof Error ? e.message : "request failed"}`, "err");
-          } finally { setBusy(false); }
-          break;
-        }
-
-        case "apps":
-          print(APPS.map((a) => `${a.id.padEnd(13)} ${a.name.padEnd(18)} ${a.description}`).join("\n"));
-          break;
-        case "open": {
-          const app = getApp(args[0] ?? "");
-          if (!app) { print(`open: unknown app "${args[0]}". Try \`apps\`.`, "err"); break; }
-          const prompt = line.slice(line.indexOf(args[0]) + args[0].length).trim();
-          wm.open(app.id, { title: app.name, icon: app.icon, size: app.defaultSize, singleton: app.singleton, args: prompt ? { prompt } : undefined });
-          print(`opened ${app.name}`);
-          break;
-        }
-        case "close": {
-          const app = getApp(args[0] ?? "");
-          if (!app) { print(`close: unknown app "${args[0]}"`, "err"); break; }
-          wm.closeApp(app.id);
-          print(`closed ${app.name}`);
-          break;
-        }
-        case "windows":
-          print(wm.windows.length
-            ? wm.windows.map((w) => `${w.icon} ${w.title.padEnd(24)} ws${w.workspace}  ${w.state}`).join("\n")
-            : "no windows open");
-          break;
-
-        case "profile": {
-          if (!args[0]) { print(PROFILES.map((p) => `${p.id.padEnd(12)} ${p.name.padEnd(22)} ${p.lineage}`).join("\n")); break; }
-          if (!PROFILES.some((p) => p.id === args[0])) { print(`unknown profile "${args[0]}"`, "err"); break; }
-          settings.applyProfile(args[0]);
-          print(`applied profile ${args[0]}`);
-          break;
-        }
-        case "theme": {
-          if (!args[0]) { print(allThemes().map((t) => `${t.id.padEnd(12)} ${t.name}`).join("\n")); break; }
-          if (!allThemes().some((t) => t.id === args[0])) { print(`unknown theme "${args[0]}"`, "err"); break; }
-          settings.applyTheme(args[0]);
-          print(`applied theme ${args[0]}`);
-          break;
-        }
-        case "wallpaper":
-          settings.set("wallpaper", args[0] as never);
-          print(`wallpaper: ${args[0]}`);
-          break;
-        case "set": {
-          const [key, ...v] = args;
-          const value = v.join(" ");
-          if (!key) { print("usage: set <key> <value>", "err"); break; }
-          const num = Number(value);
-          const parsed = value === "true" ? true : value === "false" ? false : Number.isFinite(num) && value !== "" ? num : value;
-          settings.patch({ [key]: parsed } as never);
-          print(`${key} = ${String(parsed)}`);
-          break;
-        }
-
-        case "ask": {
-          if (!rest) { print("usage: ask <prompt>", "err"); break; }
-          setBusy(true);
-          const idx = lines.length + 1;
-          print("", "out");
-          try {
-            await ask({
-              messages: [{ role: "user", content: rest }],
-              onDelta: (_d, full) => setLines((l) => l.map((x, i) => (i === idx ? { kind: "out", text: full } : x))),
-            });
-          } catch (e) {
-            print(e instanceof Error ? e.message : "request failed", "err");
-          } finally { setBusy(false); }
-          break;
-        }
-        case "model":
-          if (args[0]) { settings.setAI("model", args[0]); print(`model = ${args[0]}`); }
-          else print(`model = ${settings.ai.model}`);
-          break;
-        case "provider":
-          if (args[0]) { settings.setAI("provider", args[0]); print(`provider = ${args[0]}`); }
-          else print(`provider = ${settings.ai.provider}`);
-          break;
-        case "budget":
-          if (args[0]) { settings.setAI("budgetUsd", Number(args[0])); print(`budget = $${args[0]}`); }
-          else print(`spent $${settings.ai.spentUsd.toFixed(4)} of $${settings.ai.budgetUsd.toFixed(2)}`);
-          break;
-
-        case "clear": setLines([]); break;
-        case "echo": print(rest); break;
-        case "date": print(new Date().toString()); break;
-        case "whoami": print("you — everything here runs in your browser"); break;
-        case "export": print(settings.exportProfile()); break;
-        case "reset":
-          if (args[0] === "--yes") { settings.reset(); print("settings reset to defaults"); }
-          else print("This resets all personalization. Run `reset --yes` to confirm.", "err");
-          break;
-
-        default:
-          print(`${cmd}: command not found. Try \`help\`.`, "err");
-      }
-    },
-    [cwd, vfs, wm, settings, resolve, input1, lines.length],
-  );
-
-  /** Run a line: split on unquoted pipes, feed each stage the previous
-   *  stage's output, print only the last stage (and every error). */
-  const run = useCallback(
-    async (raw: string) => {
-      const line = raw.trim();
-      if (!line) return;
-      print(`${cwd} $ ${line}`, "in");
-      pushHistory(line);
-      setHistIdx(-1);
-
-      const pipe = splitPipeline(line);
-      if (!pipe.ok) { print(`shell: ${pipe.reason}`, "err"); return; }
-      let stdin: string | null = null;
-      for (let i = 0; i < pipe.stages.length; i++) {
-        const last = i === pipe.stages.length - 1;
-        if (last) { await exec(pipe.stages[i], stdin, print); break; }
-        const buf: string[] = [];
-        let failed = false;
-        await exec(pipe.stages[i], stdin, (text, kind = "out") => {
-          if (kind === "err") { failed = true; print(text, "err"); }
-          else buf.push(text);
-        });
-        if (failed) return;
-        stdin = buf.join("\n");
-      }
-    },
-    [cwd, print, pushHistory, exec],
-  );
+  const run = useCallback(async (raw: string) => {
+    const line = raw.trim();
+    if (!line || abortRef.current) return;
+    print(`${cwd} $ ${line}`, "in");
+    pushHistory(line);
+    setHistIdx(-1);
+    const ctrl = new AbortController();
+    const shell = shellRef.current ?? newShell();
+    shellRef.current = shell;
+    abortRef.current = ctrl;
+    setBusy(true);
+    const { host, changed } = makeHost(setLines);
+    await runLine(line, shell, host, ctrl.signal);
+    // A write to full storage does not fail by itself.
+    if (changed() && !vfsSaved()) print(NOT_SAVED, "err");
+    abortRef.current = null;
+    setCwd(shell.cwd);
+    setBusy(false);
+  }, [cwd, print, pushHistory, setLines]);
 
   const tabComplete = useCallback(() => {
-    const paths = Object.keys(vfs.nodes).filter((p) => !isTrashed(p));
+    const paths = listEntries().filter((e) => !isTrashed(e.path)).map((e) => (e.dir ? `${e.path}/` : e.path));
     const c = complete(input, COMMANDS, paths, cwd);
     if (c.options.length > 1) print(c.options.join("   "), "sys");
     setInput(c.line);
-  }, [vfs.nodes, input, cwd, print]);
+  }, [input, cwd, print]);
+
+  const match = search ? history[search.at] : undefined;
+
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const ctrl = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey ? e.key.toLowerCase() : "";
+    if (ctrl === "c") {
+      if (busy) { abortRef.current?.abort(); return; }
+      const box = e.currentTarget;
+      // With text selected, Ctrl+C is copy on Windows and Linux.
+      if (window.getSelection()?.toString() || box.selectionStart !== box.selectionEnd) return;
+      e.preventDefault();
+      if (!search) print(`${cwd} $ ${input}^C`, "in");
+      setSearch(null); setInput(""); setHistIdx(-1);
+      return;
+    }
+    if (ctrl === "l") { e.preventDefault(); setLines(() => []); return; }
+    // Kept from the browser even while busy: there it reloads the page.
+    if (ctrl === "r") {
+      e.preventDefault();
+      if (busy) return;
+      if (!search) { setSearch({ at: searchHistory(history, input) }); return; }
+      const next = searchHistory(history, input, search.at + 1);
+      if (next >= 0) setSearch({ at: next });
+      return;
+    }
+    if (busy) { if (e.key === "Tab") e.preventDefault(); return; }
+    if (search) {
+      if (e.key === "Enter") { e.preventDefault(); setSearch(null); setInput(""); if (match) void run(match); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setSearch(null); setInput(""); }
+      else if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) { e.preventDefault(); setSearch(null); setInput(match ?? input); }
+      return;
+    }
+    if (e.key === "Enter") { void run(input); setInput(""); }
+    else if (e.key === "Tab") { e.preventDefault(); tabComplete(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); const n = Math.min(histIdx + 1, history.length - 1); if (n >= 0) { setHistIdx(n); setInput(history[n]); } }
+    else if (e.key === "ArrowDown") { e.preventDefault(); const n = Math.max(-1, histIdx - 1); setHistIdx(n); setInput(n >= 0 ? history[n] : ""); }
+  };
 
   /* Right-click: copy (selection, or all output), paste, clear. */
   useEffect(() => {
@@ -403,10 +319,10 @@ export default function Terminal({}: AppProps) {
             () => bus.emit("notify", { title: "The browser refused clipboard access — use the keyboard shortcut", kind: "warn" }),
           );
         } },
-        { id: "clear", label: "Clear", icon: "close", run: () => setLines([]) },
+        { id: "clear", label: "Clear", icon: "close", run: () => setLines(() => []) },
       ],
     }));
-  }, [lines]);
+  }, [lines, setLines]);
 
   return (
     <div
@@ -426,28 +342,29 @@ export default function Terminal({}: AppProps) {
         ))}
         <div ref={endRef} />
       </div>
+      {search && (
+        <div role="status" className="shrink-0 truncate border-t border-[var(--border)] px-2.5 py-1 text-[var(--muted)]">
+          {match ?? (input ? "No match in history" : "Type to search history")}
+        </div>
+      )}
       <div className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-2.5 py-2">
-        <span className="shrink-0 text-[var(--accent)]">{cwd} $</span>
+        <span className="shrink-0 text-[var(--accent)]">{search ? "search:" : `${cwd} $`}</span>
         <input
           ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !busy) { run(input); setInput(""); }
-            else if (e.key === "Tab") { e.preventDefault(); tabComplete(); }
-            else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); setLines([]); }
-            else if (e.key === "ArrowUp") { e.preventDefault(); const n = Math.min(histIdx + 1, history.length - 1); if (n >= 0) { setHistIdx(n); setInput(history[n]); } }
-            else if (e.key === "ArrowDown") { e.preventDefault(); const n = histIdx - 1; setHistIdx(n); setInput(n >= 0 ? history[n] : ""); }
-          }}
-          disabled={busy}
+          onChange={(e) => { setInput(e.target.value); if (search) setSearch({ at: searchHistory(history, e.target.value) }); }}
+          onKeyDown={onKey}
+          // Not disabled: a disabled box loses the focus and never hears Ctrl+C.
+          readOnly={busy}
           spellCheck={false}
           autoCapitalize="none"
           autoCorrect="off"
-          aria-label="Terminal command"
-          className="flex-1 bg-transparent outline-none disabled:opacity-50"
+          aria-label={search ? "Search command history" : "Terminal command"}
+          className="flex-1 bg-transparent outline-none read-only:opacity-50"
           style={{ fontSize: 16 }}
           placeholder={busy ? "working…" : ""}
         />
+        {busy && <button type="button" className="os-btn min-h-[28px] shrink-0" onClick={() => abortRef.current?.abort()}>Stop</button>}
       </div>
     </div>
   );
