@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { backupParts, downloadBackup, measureParts, readBackupFile, restoreBackup, type Restored } from "@/kernel/backup";
+import { downloadPatch, listRepos, repoTitle, useRepos } from "@/kernel/repos";
 import { describeParts, type Opened, type PartInfo } from "@/lib/backup";
 import { bytes } from "@/lib/format";
 import { ErrorNote, Spinner } from "./_ui";
@@ -66,7 +67,9 @@ export function BackupPanel() {
       <p className="mb-2 text-[12px] text-[var(--muted)]">
         One file with everything listed here. It never holds API keys, passwords, the link to your computer, Rewind snapshots or downloaded
         models. Framed apps such as Claude Drive are included up to 50 MB, and Paint pictures up to 40 MB; you are told when something is left out.
+        Projects opened from GitHub in Code Studio are left out, because they can be fetched again: download your changes to them here.
       </p>
+      <ChangedProjects />
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <button className="os-btn min-h-[28px] text-[11px]" data-variant="primary" disabled={busy !== null} onClick={() => void save()}>Download full backup</button>
         <label className="os-btn min-h-[28px] cursor-pointer text-[11px]" data-restore-backup>
@@ -111,6 +114,17 @@ export function BackupPanel() {
       {result && <RestoreDone result={result} />}
     </div>
   );
+}
+
+function ChangedProjects() {
+  const rows = useRepos((s) => s.rows);
+  useEffect(() => { listRepos().catch(() => { /* no database here: a private window */ }); }, []);
+  return (rows ?? []).filter((r) => r.changed > 0).map((r) => (
+    <div key={r.id} className="mb-2 flex flex-wrap items-center gap-2 text-[12px]">
+      <span className="min-w-0 flex-1 truncate" title={r.id}>{repoTitle(r.manifest)}: {r.changed} changed file{r.changed === 1 ? "" : "s"}</span>
+      <button className="os-btn min-h-[28px] text-[11px] pointer-coarse:min-h-[40px]" aria-label={`Download changes to ${repoTitle(r.manifest)}`} onClick={() => void downloadPatch(r.id)}>Download changes</button>
+    </div>
+  ));
 }
 
 /** Covers the desktop: from here on this tab saves nothing, so nothing should be typed in it. */

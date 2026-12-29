@@ -14,6 +14,7 @@ import { planTrash, isTrashed } from "@/lib/vfsops";
 import { useWM } from "@/kernel/wm";
 import { unpricedNow } from "@/kernel/ai-spend";
 import { useSettings } from "@/kernel/settings";
+import { listRepos, openFromGitHub } from "@/kernel/repos";
 import { APPS, getApp } from "@/kernel/registry";
 import { PROFILES } from "@/kernel/profiles";
 import { WALLPAPERS, type WallpaperId } from "@/kernel/themes";
@@ -113,6 +114,22 @@ async function appCommand(name: string, args: string[], stdin: string | null, si
       if (!app) return fail(`unknown app "${args[0] ?? ""}"`);
       useWM.getState().closeApp(app.id);
       return note(`closed ${app.name}`);
+    }
+    case "repo": {
+      const [verb, address, branch] = args;
+      if (!verb) {
+        const rows = await listRepos();
+        return out(rows.length ? rows.map((r) => `${r.id.padEnd(40)} ${r.manifest.files.length} files${r.changed ? `, ${r.changed} changed` : ""}`).join("\n") : "no projects here. Try: repo open owner/name");
+      }
+      if (verb !== "open" || !address || args.length > 3) return fail("usage: repo   or   repo open owner/name [branch]");
+      const { id, existed } = await openFromGitHub(address, branch);
+      if (signal.aborted) return out("");
+      const app = getApp("ide"), wm = useWM.getState();
+      if (!app) return fail("Code Studio is not here");
+      const there = wm.windows.find((w) => w.appId === "ide" && w.args?.repo === id && w.args.path === undefined);
+      if (there) wm.restore(there.id); else wm.open("ide", { title: app.name, icon: app.icon, size: app.defaultSize, args: { repo: id }, forceNew: true });
+      bus.emit("shell:show-app", { appId: "ide" });
+      return note(existed ? `opened ${id}, the copy that was here with its changes` : `opened ${id}`);
     }
     case "windows": {
       const { windows } = useWM.getState();

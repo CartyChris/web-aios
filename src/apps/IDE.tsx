@@ -14,6 +14,8 @@ import { registerContextTarget } from "@/kernel/ctxmenu";
 import { followFile } from "@/lib/vfs-merge";
 import { joinPath } from "@/lib/vfsops";
 import { judgeEdit, type EditorState } from "@/lib/ai-edit";
+import { useWM } from "@/kernel/wm";
+import { ProjectStudio } from "./_project";
 import { useSaveOnLeave, useWindowPath, keepBeside, HeldEditNote, type HeldEdit } from "./_edit";
 import {
   langFor, formatCode, findAll, replaceAll, lineCol, offsetOfLine, workerSource, userLine, MAX_MATCHES,
@@ -38,7 +40,32 @@ interface RunLine { level: string; text: string }
  *  in a Worker cannot freeze the OS, but it would burn a core until reload. */
 const RUN_TIMEOUT_MS = 8000;
 
+/** Single files, or a project from GitHub. `args.repo` is the project ("" while choosing one).
+ *  A file that something outside asks for sets `args.path`, which brings the files back. */
 export default function IDE({ win, args }: AppProps) {
+  const repo = typeof args?.repo === "string" && typeof args.path !== "string" ? args.repo : null;
+  const setArgs = (next: Record<string, unknown>) => useWM.getState().setArgs(win.id, next);
+  return (
+    <>
+      {/* Kept while a project is on show: its open tabs and snapshots are only in memory. */}
+      <div className={cn("h-full", repo !== null && "hidden")}>
+        <FileStudio win={win} args={args} onProject={() => setArgs({ repo: "", path: undefined, filePath: args?.path })} />
+      </div>
+      {repo !== null && (
+        <ProjectStudio
+          key={repo}
+          id={repo}
+          file={typeof args?.repoFile === "string" ? args.repoFile : null}
+          onFile={(repoFile) => setArgs({ repoFile })}
+          onOpen={(id) => setArgs({ repo: id, repoFile: undefined })}
+          onBack={() => setArgs({ repo: undefined, repoFile: undefined, path: args?.filePath, filePath: undefined })}
+        />
+      )}
+    </>
+  );
+}
+
+function FileStudio({ win, args, onProject }: AppProps & { onProject: () => void }) {
   const vfs = useVFS();
   const [open, setOpen] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -384,6 +411,7 @@ export default function IDE({ win, args }: AppProps) {
             + New
           </button>
         </div>
+        <button className="os-btn mx-2 mb-2 min-h-[28px] shrink-0 !py-1 text-[10.5px]" onClick={onProject}>Open from GitHub</button>
         <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
           {files.map((f) => (
             <button

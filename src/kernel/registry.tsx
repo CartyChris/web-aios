@@ -181,7 +181,7 @@ export const APPS: AppManifest[] = [
     description: "AI-assisted editor with live preview, project map and snapshots.",
     component: lazy(() => import("@/apps/IDE")),
     defaultSize: { w: 1140, h: 760 },
-    permissions: ["ai", "storage", "files"],
+    permissions: ["ai", "storage", "files", "network"],
     accent: "#60a5fa",
   },
   {
