@@ -142,6 +142,21 @@ export function parseKeys(spec: string): { ok: true; presses: KeyPress[] } | { o
   return out.length ? { ok: true, presses: out } : { ok: false, reason: "No keys given." };
 }
 
+/** What to ask before these keys, or null. Enter and Space press what has the focus. After another
+ *  key, that may be a button nobody has seen yet (Tab moves the focus, a first Enter opens a dialog),
+ *  so its label cannot be judged beforehand: only plain typing into a text field leaves it alone. */
+export function keyRisk(keys: string, focusedLabel: string, focusedIsText: boolean): { unseen: boolean; ask: string } | null {
+  const k = parseKeys(keys);
+  if (!k.ok) return null;
+  const presses = (p: KeyPress) => p.key === "Enter" || p.key === " ";
+  const types = (p: KeyPress) => focusedIsText && [...p.key].length === 1 && !p.ctrl && !p.meta && !p.alt;
+  if (!k.presses.some(presses)) return null;
+  const at = k.presses.findIndex((p) => !types(p));
+  // At the first key that is not typing: does it, a repeat of it or a later one press something?
+  if (at >= 0 && k.presses.slice(at).some((p, i) => presses(p) && (p.times > 1 || i > 0))) return { unseen: true, ask: `Press ${keys.trim()}: this may press a button that is not on screen yet` };
+  return isRiskyLabel(focusedLabel) ? { unseen: false, ask: `Press "${focusedLabel}"` } : null;
+}
+
 /* ── Saying what changed ─────────────────────────────────────────────────── */
 
 const bare = (line: string) => line.replace(/^\s*\[[\w.]+\]\s*/, "");

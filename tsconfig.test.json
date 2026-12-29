@@ -183,6 +183,7 @@
     "src/lib/operator.ts",
     "src/lib/operator-window.ts",
     "src/lib/operator-mcp.ts",
+    "src/lib/private-gate.ts",
     "src/lib/games/solitaire.ts",
     "src/lib/games/chess.ts",
     "src/lib/games/sudoku.ts",

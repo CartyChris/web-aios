@@ -15,12 +15,12 @@ import { deriveMessages, turnBounds, type DshLog } from "./session";
 /* ── Approval ─────────────────────────────────────────────────────────── */
 
 /** ask: every tool asks. auto-read: reads run, writes and destructive ask.
- *  auto-all: every tool runs without asking (upstream's "never" policy). */
+ *  auto-all: every tool runs without asking (upstream's "never" policy), but for the private-data gate. */
 export type PermissionPreset = "ask" | "auto-read" | "auto-all";
 export const PERMISSION_PRESETS: Array<{ id: PermissionPreset; label: string; description: string }> = [
   { id: "ask", label: "Ask", description: "Every tool call waits for your Approve." },
   { id: "auto-read", label: "Auto-read", description: "Reads run; writes and destructive calls wait for Approve." },
-  { id: "auto-all", label: "Auto-all", description: "Every tool runs without asking. Use with care." },
+  { id: "auto-all", label: "Auto-all", description: "Tools run without asking, except a web address or search made up after reading private data. Use with care." },
 ];
 
 export function needsApproval(preset: PermissionPreset, tool: Pick<DshTool, "risk" | "name">): boolean {
@@ -32,7 +32,9 @@ export function needsApproval(preset: PermissionPreset, tool: Pick<DshTool, "ris
 
 export function approvalPlugin(opts: {
   preset: () => PermissionPreset;
-  approve: (p: { callId: string; name: string; args: Record<string, unknown>; risk: DshTool["risk"] }) => Promise<boolean>;
+  approve: (p: { callId: string; name: string; args: Record<string, unknown>; risk: DshTool["risk"]; question?: string }) => Promise<boolean>;
+  /** Why this call would send out private data (lib/private-gate.ts): then every preset asks. */
+  question?: (tool: string, args: Record<string, unknown>) => string | null;
 }): DshPlugin {
   return {
     name: "approval",
@@ -41,8 +43,9 @@ export function approvalPlugin(opts: {
       ctx.waterfall<ToolPipelinePayload, ToolPipelinePayload>("tools/pre-execute", async (p, next) => {
         if (p.block !== undefined || !p.tool) return next(p);
         if (p.tool.name === "ask_user") return next({ ...p, approval: "approved" }); // the tool itself asks
-        if (!needsApproval(opts.preset(), p.tool)) return next({ ...p, approval: "auto" });
-        const ok = await opts.approve({ callId: p.call.id, name: p.tool.name, args: p.args ?? {}, risk: p.tool.risk });
+        const question = opts.question?.(p.tool.name, p.args ?? {}) ?? undefined;
+        if (!question && !needsApproval(opts.preset(), p.tool)) return next({ ...p, approval: "auto" });
+        const ok = await opts.approve({ callId: p.call.id, name: p.tool.name, args: p.args ?? {}, risk: p.tool.risk, ...(question ? { question } : {}) });
         if (!ok) return next({ ...p, approval: "denied", block: `The user denied ${p.tool.name}. Do not retry it; ask or choose another approach.` });
         return next({ ...p, approval: "approved" });
       });

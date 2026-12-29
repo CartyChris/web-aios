@@ -8,18 +8,16 @@
    unregisters them. Feature-detected: where the API is absent this does
    nothing and says so on window.__aios.webmcp.
 
-   The aios_ tools are read-only plus opening apps. The ui_ tools use the screen through
-   the Operator, which asks the person first (kernel/operator.ts). web_search, web_read and
-   web_open are the same web tools every other agent has (lib/webtool-spec.ts), and go through
-   the same runToolFor path as the ui_ tools. */
+   Listing and opening apps is answered here. Everything else goes through runToolFor
+   (kernel/operator-run.ts), like every other agent outside AIOS Chat: one question to use the
+   desktop, one for anything that changes something, Stop, and the private-data gate. The aios_
+   tools that write ask every time, even after "Allow all this session". */
 
 import { APPS, getApp } from "@/kernel/registry";
-import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { registerAiosModule } from "@/lib/aios-api";
-import { briefText } from "@/lib/desk";
-import { queryTimeline } from "@/lib/timeline";
 import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
+import { mcpTools } from "@/lib/operator-mcp";
 import { webMcpTools } from "@/lib/webtool-spec";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
@@ -28,6 +26,16 @@ interface ModelContext {
 }
 
 const reply = (text: string): ToolResult => ({ content: [{ type: "text", text }] });
+
+const run = async (name: string, args: Record<string, unknown> | undefined, askEach = false): Promise<string> =>
+  (await (await import("@/kernel/operator-run")).runToolFor(name, args ?? {}, { id: "webmcp", name: "Your browser's agent", askEach })).text;
+
+/** An aios_ name for a tool every agent has, with that tool's own description and schema. */
+const SHARED = new Map(mcpTools().map((t) => [t.name, t]));
+const shared = (name: string, tool: string, askEach = false) => ({
+  name, description: SHARED.get(tool)?.description ?? "", inputSchema: SHARED.get(tool)?.inputSchema ?? { type: "object", properties: {} },
+  execute: async (a: Record<string, unknown>) => reply(await run(tool, a, askEach)),
+});
 
 export const WEBMCP_TOOLS = [
   {
@@ -39,55 +47,37 @@ export const WEBMCP_TOOLS = [
   {
     name: "aios_open_app",
     description: "Open one Web-AIOS app by id (see aios_list_apps).",
-    inputSchema: { type: "object", properties: { appId: { type: "string" } }, required: ["appId"] },
+    inputSchema: { type: "object", properties: { appId: { type: "string" }, args: { type: "object", description: "Optional object passed to the app." } }, required: ["appId"] },
     execute: async (a: Record<string, unknown>) => {
+      // Arguments can hold an address, or a file to open.
+      if (a.args !== undefined) return reply(await run("open_app", a));
       const app = getApp(String(a.appId ?? ""));
       if (!app) return reply(`No app "${String(a.appId)}".`);
       bus.emit("app:open", { appId: app.id });
       return reply(`Opened ${app.name}.`);
     },
   },
-  {
-    name: "aios_list_files",
-    description: "List files in a folder of the user's Web-AIOS file system.",
-    inputSchema: { type: "object", properties: { dir: { type: "string", description: "Folder path, default /" } } },
-    execute: async (a: Record<string, unknown>) => reply(useVFS.getState().list(String(a.dir || "/")).map((n) => `${n.kind === "dir" ? "[dir] " : ""}${n.path} (${n.size} B)`).join("\n") || "Empty."),
-  },
-  {
-    name: "aios_read_file",
-    description: "Read a text file from the user's Web-AIOS file system.",
-    inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
-    execute: async (a: Record<string, unknown>) => {
-      const n = useVFS.getState().read(String(a.path ?? ""));
-      return reply(n && n.kind === "file" ? n.content.slice(0, 20_000) : `No file at ${String(a.path)}.`);
-    },
-  },
-  {
-    name: "aios_desk_brief",
-    description: "What needs the user's attention right now, computed from their tasks, jobs, files and focus (the Desk brief).",
-    inputSchema: { type: "object", properties: {} },
-    // The Desk module is loaded on first use, not with the shell.
-    execute: async () => reply(briefText((await import("@/apps/Desk")).currentBrief())),
-  },
-  {
-    name: "aios_timeline",
-    description: "Search what the user did on this device by time and words, e.g. 'yesterday', 'tuesday notes', 'last week loop'. Every entry has a time and a source.",
-    inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-    execute: async (a: Record<string, unknown>) => {
-      const { currentTimeline } = await import("@/apps/Desk");
-      const r = queryTimeline(currentTimeline(), String(a.query ?? ""), Date.now(), new Date().getTimezoneOffset(), 40);
-      return reply([`${r.hits.length} entries from ${r.query.label}:`, ...r.hits.map((e) => `${new Date(e.at).toISOString()} [${e.source}] ${e.text}`)].join("\n"));
-    },
-  },
+  shared("aios_list_files", "list_files"),
+  shared("aios_read_file", "read_file"),
+  shared("aios_timeline", "timeline"),
+  // The older name; the brief is now the one every agent gets.
+  shared("aios_desk_brief", "day_brief"),
+  shared("aios_day_brief", "day_brief"),
+  shared("aios_search", "search_os"),
+  shared("aios_write_file", "write_file", true),
+  shared("aios_create_app", "create_app", true),
+  shared("aios_add_event", "add_event", true),
+  shared("aios_add_task", "add_task", true),
+  shared("aios_send_email", "send_email", true),
+  shared("aios_close_window", "close_window", true),
 ];
 
 const SCREEN_TOOLS = OPERATOR_TOOLS.map((t) => ({
   name: t.name, description: t.desc, inputSchema: operatorSchema(t) as Record<string, unknown>,
-  execute: async (a: Record<string, unknown>) => reply((await (await import("@/kernel/operator-run")).runToolFor(t.name, a, { id: "webmcp", name: "Your browser's agent" })).text),
+  execute: async (a: Record<string, unknown>) => reply(await run(t.name, a)),
 }));
 
-const WEB_TOOLS = webMcpTools(async (name, args) =>
-  (await (await import("@/kernel/operator-run")).runToolFor(name, args, { id: "webmcp", name: "Your browser's agent" })).text);
+const WEB_TOOLS = webMcpTools((name, args) => run(name, args));
 
 let installed: AbortController | null = null;
 

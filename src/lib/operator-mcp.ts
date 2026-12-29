@@ -1,6 +1,7 @@
 /* The tool list an agent outside the page sees, as MCP wants it. PURE. */
 import { AGENT_TOOLS } from "./aios-agent";
 import { OPERATOR_TOOLS, operatorSchema } from "./operator";
+import { DAY_TOOL_SPECS, dayToolSchema } from "./day-tool-spec";
 import { WEB_TOOL_SPECS, webToolSchema } from "./webtool-spec";
 
 export interface McpTool { name: string; description: string; inputSchema: Record<string, unknown> }
@@ -9,18 +10,19 @@ export interface McpTool { name: string; description: string; inputSchema: Recor
 const TYPED: Record<string, Record<string, unknown>> = {
   args: { type: "object", description: "Optional object passed to the app." },
   events: { type: "array", items: { type: "object" } },
+  limit: { type: "number" },
 };
 
 const WEB_BY_NAME = new Map(WEB_TOOL_SPECS.map((t) => [t.name as string, t]));
 
 export function mcpTools(): McpTool[] {
   const os = AGENT_TOOLS.filter((t) => !OPERATOR_TOOLS.some((o) => o.name === t.name)).map((t): McpTool => {
-    // The web tools carry their own types (maxChars is a number, links a boolean).
-    const web = WEB_BY_NAME.get(t.name);
+    // The web and day tools carry their own types (maxChars is a number, links a boolean).
+    const web = WEB_BY_NAME.get(t.name), day = DAY_TOOL_SPECS.find((d) => d.name === t.name);
     return {
       name: t.name,
       description: t.desc + (t.sideEffect ? " Asks the user first." : ""),
-      inputSchema: web ? webToolSchema(web) : {
+      inputSchema: web ? webToolSchema(web) : day ? dayToolSchema(day) : {
         type: "object",
         properties: Object.fromEntries(t.args.map((a) => a.replace("?", "")).map((a) => [a, TYPED[a] ?? { type: "string" }])),
         required: t.args.filter((a) => !a.endsWith("?")),
