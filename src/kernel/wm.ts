@@ -70,6 +70,8 @@ export interface OpenOptions {
   workspace?: number;
 }
 
+export const MAX_WORKSPACES = 9;
+
 const uid = () => `w_${Math.random().toString(36).slice(2, 10)}`;
 
 /** Usable desktop area, excluding the top bar and the dock. */
@@ -99,6 +101,34 @@ function clampToViewport(win: WindowInstance): WindowInstance {
   const x = Math.min(Math.max(win.x, -(w - 120)), v.w - 120);
   const y = Math.min(Math.max(win.y, v.top), v.h - 60);
   return { ...win, w, h, x, y };
+}
+
+/** A minimized window remembers whether it was maximized. */
+type Minimizable = WindowInstance & { minimizedFrom?: WindowState };
+
+const minimized = (w: Minimizable): Minimizable =>
+  w.state === "minimized" ? w : { ...w, state: "minimized", minimizedFrom: w.state };
+const unminimized = (w: Minimizable): Minimizable =>
+  w.state === "minimized" ? { ...w, state: w.minimizedFrom ?? "normal", minimizedFrom: undefined } : w;
+
+/** A saved window, on a screen that may have changed size since. */
+function refit(w: Minimizable, workspaces: number): WindowInstance {
+  // An older version could save a window on desktop 0, which cannot be shown.
+  const win = { ...w, workspace: Math.max(1, Math.min(workspaces, w.workspace)) };
+  const full = w.state === "maximized" || (w.state === "minimized" && w.minimizedFrom === "maximized");
+  // Full size means this screen's full size; clamping would leave a gap at its edges.
+  return full ? { ...win, ...snapGeometry("max") } : clampToViewport(win);
+}
+
+type Focusable = Pick<WMState, "windows" | "activeWorkspace" | "focused">;
+
+/** The same change, with focus moved off a window it hides to the top one still
+ *  in view. The window keys act on whatever is focused, seen or not. */
+function refocus(s: Focusable, change: Partial<Focusable>): Partial<Focusable> {
+  const { windows, activeWorkspace, focused } = { ...s, ...change };
+  const seen = windows.filter((w) => (w.workspace === activeWorkspace || w.pinned) && w.state !== "minimized");
+  if (seen.some((w) => w.id === focused)) return change;
+  return { ...change, focused: seen.sort((a, b) => b.z - a.z)[0]?.id ?? null };
 }
 
 /** Cascade new windows so a burst of launches doesn't stack into one pile. */
@@ -151,7 +181,7 @@ export const useWM = create<WMState>()(
             topZ: s.topZ + 1,
             windows: s.windows.map((w) =>
               w.id === decision.windowId
-                ? { ...w, z: s.topZ + 1, state: w.state === "minimized" ? "normal" : w.state, args: opts.args ?? w.args }
+                ? { ...unminimized(w), z: s.topZ + 1, args: opts.args ?? w.args }
                 : w,
             ),
           });
@@ -186,14 +216,8 @@ export const useWM = create<WMState>()(
 
       close: (id) =>
         set((s) => {
-          const rest = s.windows.filter((w) => w.id !== id);
-          const nextFocus =
-            s.focused === id
-              ? [...rest]
-                  .filter((w) => w.workspace === s.activeWorkspace || w.pinned)
-                  .sort((a, b) => b.z - a.z)[0]?.id ?? null
-              : s.focused;
-          return { windows: rest, focused: nextFocus };
+          const rest = { windows: s.windows.filter((w) => w.id !== id) };
+          return s.focused === id ? refocus(s, rest) : rest;
         }),
 
       closeApp: (appId) => set((s) => ({ windows: s.windows.filter((w) => w.appId !== appId) })),
@@ -205,7 +229,7 @@ export const useWM = create<WMState>()(
           return {
             focused: id,
             topZ: z,
-            windows: s.windows.map((w) => (w.id === id ? { ...w, z, state: w.state === "minimized" ? "normal" : w.state } : w)),
+            windows: s.windows.map((w) => (w.id === id ? { ...unminimized(w), z } : w)),
           };
         }),
 
@@ -224,6 +248,8 @@ export const useWM = create<WMState>()(
         set((s) => ({
           windows: s.windows.map((w) => {
             if (w.id !== id) return w;
+            // Already full size underneath: its old size is in `restore`, so keep that.
+            if (w.state === "minimized" && (w as Minimizable).minimizedFrom === "maximized") return unminimized(w);
             if (w.state === "maximized") {
               const r = w.restore ?? { x: 80, y: 60, w: 900, h: 620 };
               return { ...w, state: "normal", ...r, restore: undefined };
@@ -233,11 +259,15 @@ export const useWM = create<WMState>()(
           }),
         })),
 
-      minimize: (id) => set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, state: "minimized" } : w)) })),
+      minimize: (id) =>
+        set((s) => {
+          const change = { windows: s.windows.map((w) => (w.id === id ? minimized(w) : w)) };
+          return s.focused === id ? refocus(s, change) : change;
+        }),
 
       restore: (id) => {
         get().focus(id);
-        set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, state: w.state === "minimized" ? "normal" : w.state } : w)) }));
+        set((s) => ({ windows: s.windows.map((w) => (w.id === id ? unminimized(w) : w)) }));
       },
 
       snap: (id, zone) =>
@@ -256,20 +286,33 @@ export const useWM = create<WMState>()(
 
       setArgs: (id, args) => set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, args: { ...w.args, ...args } } : w)) })),
 
-      sendToWorkspace: (id, workspace) => set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, workspace } : w)) })),
+      sendToWorkspace: (id, workspace) =>
+        set((s) => {
+          const change = { windows: s.windows.map((w) => (w.id === id ? { ...w, workspace } : w)) };
+          return s.focused === id ? refocus(s, change) : change;
+        }),
 
-      togglePin: (id) => set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, pinned: !w.pinned } : w)) })),
+      togglePin: (id) =>
+        set((s) => {
+          const change = { windows: s.windows.map((w) => (w.id === id ? { ...w, pinned: !w.pinned } : w)) };
+          return s.focused === id ? refocus(s, change) : change;
+        }),
 
-      setWorkspace: (n) => set({ activeWorkspace: n }),
+      setWorkspace: (n) => set((s) => refocus(s, { activeWorkspace: n })),
 
-      setWorkspaceCount: (n) =>
-        set((s) => ({
-          workspaces: Math.max(1, Math.min(9, n)),
-          activeWorkspace: Math.min(s.activeWorkspace, Math.max(1, Math.min(9, n))),
-          // Windows stranded past the new count come back to the last workspace
-          // rather than becoming unreachable.
-          windows: s.windows.map((w) => (w.workspace > n ? { ...w, workspace: n } : w)),
-        })),
+      setWorkspaceCount: (count) =>
+        set((s) => {
+          const n = Math.max(1, Math.min(MAX_WORKSPACES, count));
+          return {
+            workspaces: n,
+            ...refocus(s, {
+              activeWorkspace: Math.min(s.activeWorkspace, n),
+              // Windows stranded past the new count come back to the last workspace
+              // rather than becoming unreachable.
+              windows: s.windows.map((w) => (w.workspace > n ? { ...w, workspace: n } : w)),
+            }),
+          };
+        }),
 
       cycle: (dir) => {
         const s = get();
@@ -314,7 +357,8 @@ export const useWM = create<WMState>()(
 
       minimizeAll: () =>
         set((s) => ({
-          windows: s.windows.map((w) => (w.workspace === s.activeWorkspace || w.pinned ? { ...w, state: "minimized" as WindowState } : w)),
+          windows: s.windows.map((w) => (w.workspace === s.activeWorkspace || w.pinned ? minimized(w) : w)),
+          focused: null,
         })),
 
       closeAll: () => set((s) => ({ windows: s.windows.filter((w) => w.workspace !== s.activeWorkspace && !w.pinned), focused: null })),
@@ -341,7 +385,7 @@ export const useWM = create<WMState>()(
       }),
       onRehydrateStorage: () => (state) => {
         // A restored layout from a larger monitor must be pulled back on screen.
-        if (state) state.windows = state.windows.map(clampToViewport);
+        if (state) state.windows = state.windows.map((w) => refit(w, state.workspaces));
       },
     },
   ),

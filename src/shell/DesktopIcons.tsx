@@ -7,10 +7,12 @@ import { useVFS } from "@/kernel/vfs";
 import { getApp } from "@/kernel/registry";
 import { useUserApps } from "@/kernel/userapps";
 import { bus } from "@/kernel/bus";
+import { openFile } from "@/kernel/openfile";
 import { registerContextTarget, useCtxMenu, type TargetContext } from "@/kernel/ctxmenu";
 import { Icon } from "./icons";
 import { cn } from "@/lib/cn";
 import { textStyleAt } from "@/lib/contrast";
+import { desktopOwnsKey } from "@/lib/desktop-keys";
 import { useBackdropLuminance } from "./useBackdropLuminance";
 import { useViewport } from "@/lib/useViewport";
 
@@ -109,12 +111,11 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       }
       const node = vfs.read(item.ref);
       if (!node) return null;
-      const editor = node.name.endsWith(".md") || node.name.endsWith(".txt") ? "notes" : "ide";
       return {
         label: item.label ?? node.name,
         icon: "file",
         accent: "var(--muted)",
-        open: () => bus.emit("app:open", { appId: editor, args: { path: node.path } }),
+        open: () => openFile(node.path),
       };
     },
     [wm, vfs, userApps],
@@ -122,10 +123,21 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
 
   // An item whose target no longer exists (app uninstalled, file deleted) is
   // shown as a dead icon rather than silently vanishing, so the user can
-  // choose to remove it.
+  // choose to remove it: a file put back from the trash gets its icon back.
   const resolved = useMemo(
     () => items.map((item) => ({ item, view: resolve(item) })),
     [items, resolve],
+  );
+
+  /** Open items by desktop id. What opened is in front now, so the icons let go of the
+   *  keyboard: arrows and Delete must not go on moving and removing them behind it. */
+  const activate = useCallback(
+    (ids: string[]) => {
+      const found = resolved.filter((r) => r.view && ids.includes(r.item.id));
+      for (const r of found) r.view?.open();
+      if (found.length) setSelected([]);
+    },
+    [resolved],
   );
 
   /* Re-registered whenever the selection or the resolved list changes. That is
@@ -136,7 +148,12 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     if (!el) return;
     return registerContextTarget(el, ({ target }: TargetContext) => {
       const hit = (target.closest("[data-desktop-icon]") as HTMLElement | null)?.dataset.desktopIcon;
-      if (!hit) return null;
+      const dead = resolved.filter((r) => !r.view).map((r) => r.item.id);
+      const clean = dead.length
+        ? [{ id: "clean", label: dead.length > 1 ? `Remove ${dead.length} icons that open nothing` : "Remove the icon that opens nothing", icon: "ban",
+            run: () => { useSettings.getState().removeDesktopItems(dead); setSelected([]); } }]
+        : [];
+      if (!hit) return clean.length ? { id: "icons", entries: clean } : null;
       // Right-clicking outside the current selection selects that icon first,
       // which is what every file manager does and what makes "Open 3 items"
       // mean what it says.
@@ -147,15 +164,16 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         id: "icons",
         entries: [
           { id: "open", label: count > 1 ? `Open ${count} items` : "Open", icon: "app",
-            run: () => ids.forEach((id) => resolved.find((r) => r.item.id === id)?.view?.open()) },
+            run: () => activate(ids) },
           { id: "rename", label: "Rename", icon: "name", disabled: count > 1, run: () => setRenaming(hit) },
           { id: "remove", label: count > 1 ? `Remove ${count} from desktop` : "Remove from desktop", icon: "trash", danger: true,
             run: () => { useSettings.getState().removeDesktopItems(ids); setSelected([]); } },
+          ...clean,
           { id: "tidy", label: "Tidy up", icon: "grid", run: () => useSettings.getState().tidyDesktop() },
         ],
       };
     });
-  }, [selected, resolved]);
+  }, [selected, resolved, activate]);
 
   /* ── Marquee ─────────────────────────────────────────────────────────── */
   /**
@@ -291,12 +309,6 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     [backdrop, settings.wallpaperDim, viewport.w, viewport.h, topInset],
   );
 
-  /** Open one item by its desktop id. */
-  const activate = useCallback(
-    (id: string) => resolved.find((r) => r.item.id === id)?.view?.open(),
-    [resolved],
-  );
-
   const onSurfacePointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (drag) commitDrag();
@@ -311,7 +323,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         lastTap.current = { id: p.id, at: now };
         if (settings.iconActivation === "single" || isSecond) {
           if (isSecond) lastTap.current = { id: "", at: 0 }; // a triple-click is not two opens
-          activate(p.id);
+          activate([p.id]);
         }
       }
 
@@ -355,8 +367,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
   /* ── Keyboard ────────────────────────────────────────────────────────── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName);
-      if (typing || renaming) return;
+      if (renaming || !desktopOwnsKey(e.target as HTMLElement | null)) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && settings.showDesktopIcons) {
         // Only claim select-all when the desktop is what you are looking at.
@@ -370,7 +381,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       if (e.key === "Escape") { setSelected([]); return; }
       if (e.key === "Enter") {
         e.preventDefault();
-        for (const id of selected) resolved.find((r) => r.item.id === id)?.view?.open();
+        activate(selected);
         return;
       }
       if (e.key === "Backspace" || e.key === "Delete") {
@@ -396,7 +407,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, items, resolved, settings, renaming, wm.windows, wm.activeWorkspace]);
+  }, [selected, items, activate, settings, renaming, wm.windows, wm.activeWorkspace]);
 
   /* A press that lands on a widget's background still starts a marquee. The
      surface cannot hear it — the widget is a sibling above it, so nothing
@@ -405,11 +416,17 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
   useEffect(() => {
     if (!settings.showDesktopIcons) return;
     const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // A press in a window, the dock or the top bar ends the selection. A menu's does
+      // not: its items act on what is selected.
+      if (!target.closest("[data-desktop-surface], [role=menu]") && !isBareDesktopPress(target)) {
+        setSelected((s) => (s.length ? [] : s));
+        return;
+      }
       if (e.button !== 0) return;
       const host = surfaceRef.current;
       if (!host) return;
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
       // The surface handles its own presses; this is only for the layers above it.
       if (!target.closest("[data-widget-card]")) return;
       if (!isBareDesktopPress(target)) return;

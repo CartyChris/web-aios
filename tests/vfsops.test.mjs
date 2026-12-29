@@ -118,3 +118,15 @@ test("preview kinds and image sources", () => {
   assert.equal(imageSrc("/a.png", "https://evil.example/x.png"), null, "the preview never fetches");
   assert.equal(imageSrc("/a.png", "data:image/png;base64,AAAA"), "data:image/png;base64,AAAA");
 });
+
+test("a file cannot take the name of a folder that exists only through its files", () => {
+  // Trashing that file later would have taken the whole folder with it.
+  const all = ["/notes/a.md", "/x/notes", "/y.md"];
+  assert.equal(planMove(all, "/x/notes", "/").ok, false);
+  assert.equal(planRename(all, "/y.md", "notes").ok, false);
+  assert.match(planRename(all, "/y.md", "notes").reason, /^\/notes already exists/);
+});
+
+test("moving a file up out of a folder of the same name still works", () => {
+  assert.deepEqual(planMove(["/x/x"], "/x/x", "/"), { ok: true, pairs: [["/x/x", "/x"]] });
+});

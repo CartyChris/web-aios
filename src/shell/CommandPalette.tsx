@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { APPS } from "@/kernel/registry";
 import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
+import { goTo } from "@/kernel/jobs";
+import { openFile } from "@/kernel/openfile";
+import { findFiles, rankCommands } from "@/lib/palette-search";
 import { useSettings } from "@/kernel/settings";
 import { useVFS } from "@/kernel/vfs";
 import { WALLPAPERS } from "@/kernel/themes";
@@ -21,6 +24,8 @@ interface Command {
   id: string;
   label: string;
   hint?: string;
+  /** For a match inside a file: the line it is on, shown under the label. */
+  line?: string;
   group: string;
   /** Optional glyph from the icon set, shown at the head of the row. */
   icon?: string;
@@ -60,7 +65,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: app.description,
         group: "Apps",
         icon: app.icon,
-        run: () => wm.open(app.id, { title: app.name, icon: app.icon, size: app.defaultSize, singleton: app.singleton }),
+        run: () => {
+          wm.open(app.id, { title: app.name, icon: app.icon, size: app.defaultSize, singleton: app.singleton });
+          // The phone shows one app at a time and has to be told to leave its home screen.
+          bus.emit("shell:show-app", { appId: app.id });
+        },
       });
     }
 
@@ -71,7 +80,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: `Workspace ${w.workspace}`,
         group: "Windows",
         icon: w.icon,
-        run: () => { wm.setWorkspace(w.workspace); wm.restore(w.id); },
+        run: () => goTo({ appId: w.appId, windowId: w.id }),
       });
     }
 
@@ -145,7 +154,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: "set.glassDown", label: "Decrease glass blur", group: "Appearance", run: () => settings.set("glass", Math.max(0, settings.glass - 4)) },
       { id: "set.scaleUp", label: "Increase UI scale", group: "Appearance", run: () => settings.set("uiScale", Math.min(1.6, +(settings.uiScale + 0.1).toFixed(2))) },
       { id: "set.scaleDown", label: "Decrease UI scale", group: "Appearance", run: () => settings.set("uiScale", Math.max(0.75, +(settings.uiScale - 0.1).toFixed(2))) },
-      { id: "set.reset", label: "Reset all personalization", hint: "Restores factory defaults", group: "System", run: () => settings.reset() },
+      { id: "set.reset", label: "Reset all personalization", hint: "Asks first. Keeps AI settings and keys", group: "System", run: () => {
+        if (confirm("Reset the look, desktop icons, widgets and shortcuts to how they came? Your AI settings and keys, files and chats are kept.")) settings.reset();
+      } },
       {
         id: "sys.export",
         label: "Export everything (settings + files)",
@@ -165,14 +176,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     }
 
     if (q.trim().length > 1) {
-      for (const f of vfs.search(q).slice(0, 8)) {
+      for (const f of findFiles(Object.values(vfs.nodes), q)) {
         out.push({
           id: `file:${f.path}`,
           label: `Open ${f.name}`,
           hint: f.path,
-          group: "Files",
+          line: f.line,
+          group: f.line === undefined ? "Files" : "Inside files",
           icon: "file",
-          run: () => wm.open("notes", { title: f.name, icon: "notes", args: { path: f.path } }),
+          run: () => openFile(f.path),
         });
       }
     }
@@ -180,15 +192,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     return out;
   }, [wm, settings, vfs, q, generatedThemes, scenes]);
 
-  const results = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return commands.slice(0, 60);
-    const scored = commands
-      .map((c) => ({ c, s: score(c.label.toLowerCase(), needle) + (c.hint ? score(c.hint.toLowerCase(), needle) * 0.3 : 0) }))
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s);
-    return scored.slice(0, 60).map((x) => x.c);
-  }, [commands, q]);
+  const results = useMemo(() => rankCommands(commands, q), [commands, q]);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
@@ -246,7 +250,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                   )}
                 >
                   {c.icon && <Icon name={c.icon} size={13} className="shrink-0 text-[var(--muted)]" />}
-                  <span className="flex-1 truncate text-[13px]">{c.label}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px]">{c.label}</span>
+                    {c.line !== undefined && <span className="block truncate text-[11px] text-[var(--muted)]">{c.line}</span>}
+                  </span>
                   {c.hint && <span className="max-w-[45%] truncate text-[11px] text-[var(--muted)]">{c.hint}</span>}
                   {i === sel && <kbd className="os-kbd">↵</kbd>}
                 </button>
@@ -257,7 +264,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             <div className="os-empty" role="status">
               <Icon name="search" size={22} />
               <div className="os-empty-title">No matches for “{q.trim()}”</div>
-              <div>Try an app name, a setting such as “theme” or “dock”, or part of a file name.</div>
+              <div>Try an app name, a setting such as “theme” or “dock”, or words from a file.</div>
               <button className="os-btn min-h-8 !py-1 text-[11px]" onClick={() => { setQ(""); setSel(0); inputRef.current?.focus(); }}>Clear search</button>
             </div>
           )}
@@ -265,21 +272,4 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   );
-}
-
-/** Subsequence score: every needle char must appear in order. Consecutive and
- *  word-start matches score higher, so short acronyms beat scattered letters. */
-function score(hay: string, needle: string): number {
-  let hi = 0;
-  let total = 0;
-  let streak = 0;
-  for (const ch of needle) {
-    const idx = hay.indexOf(ch, hi);
-    if (idx === -1) return 0;
-    const atWordStart = idx === 0 || hay[idx - 1] === " " || hay[idx - 1] === ":";
-    streak = idx === hi ? streak + 1 : 0;
-    total += 1 + streak * 2 + (atWordStart ? 3 : 0);
-    hi = idx + 1;
-  }
-  return total + Math.max(0, 12 - hay.length * 0.05);
 }

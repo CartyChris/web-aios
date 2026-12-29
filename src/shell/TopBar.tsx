@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useWM } from "@/kernel/wm";
+import { useWM, MAX_WORKSPACES } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
 import { cn } from "@/lib/cn";
@@ -104,8 +104,8 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
                 ))}
               </div>
               <div className="flex gap-1.5">
-                <button className="os-btn flex-1 !py-1 text-[11px]" onClick={() => wm.setWorkspaceCount(wm.workspaces + 1)}>+ Add</button>
-                <button className="os-btn flex-1 !py-1 text-[11px]" onClick={() => wm.setWorkspaceCount(wm.workspaces - 1)}>− Remove</button>
+                <button className="os-btn flex-1 !py-1 text-[11px]" disabled={wm.workspaces >= MAX_WORKSPACES} onClick={() => wm.setWorkspaceCount(wm.workspaces + 1)}>+ Add</button>
+                <button className="os-btn flex-1 !py-1 text-[11px]" disabled={wm.workspaces <= 1} onClick={() => wm.setWorkspaceCount(wm.workspaces - 1)}>− Remove</button>
               </div>
               <div className="mt-2 flex gap-1.5">
                 <button className="os-btn flex-1 !py-1 text-[11px]" onClick={() => { wm.tileAll(); setOpenMenu(null); }}>Tile</button>

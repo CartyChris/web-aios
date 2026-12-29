@@ -91,6 +91,9 @@ export const useVFS = create<VFSState>()(
           size: new Blob([content]).size,
           createdAt: prev?.createdAt ?? now,
           updatedAt: now,
+          // The person put these on the file, not the app that is saving it.
+          ...(prev?.starred !== undefined && { starred: prev.starred }),
+          ...(prev?.tags && { tags: prev.tags }),
           ...meta,
         };
         // A write with no mark on a model-made file is a person editing it.
