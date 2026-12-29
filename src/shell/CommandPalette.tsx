@@ -6,7 +6,7 @@ import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
 import { goTo } from "@/kernel/jobs";
 import { openFile } from "@/kernel/openfile";
-import { findFiles, rankCommands } from "@/lib/palette-search";
+import { findFiles, isLoose, rankCommands } from "@/lib/palette-search";
 import { KIND_LABELS, type Excerpt, type Hit } from "@/lib/search-all";
 import { useSettings } from "@/kernel/settings";
 import { useVFS } from "@/kernel/vfs";
@@ -47,7 +47,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const vfs = useVFS();
   // Starts with whatever was typed while this file was still downloading.
   const [q, setQ] = useState(() => typeAhead.text);
-  const [sel, setSel] = useState(0);
+  /** The row picked by hand. By id, because matches from inside files arrive late and move the rows. */
+  const [picked, setPicked] = useState<string | null>(null);
+  /** Enter was pressed for this query while the only matches so far were scattered letters. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [inside, setInside] = useState<{ q: string; hits: Hit[] } | null>(null);
@@ -203,28 +206,36 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   const searching = q.trim().length > 1 && inside?.q !== q;
   const results = useMemo<Row[]>(() => {
-    const ranked = rankCommands(commands, q), named = new Set(ranked.map((c) => c.id));
+    const named = new Set(commands.map((c) => c.id));
     const hits = inside?.q === q ? inside.hits.filter((h) => !named.has(h.doc.id)).slice(0, EVERYWHERE) : [];
-    if (!hits.length) return ranked;
-    return [
-      ...ranked,
+    const ranked = rankCommands<Row>([
+      ...commands,
       ...hits.map((h) => ({
         id: `in:${h.doc.id}`, label: h.doc.title, line: h.snippet, hint: [KIND_LABELS[h.doc.kind].one, h.doc.where].filter(Boolean).join(" · "), group: "Everywhere", icon: KIND_LABELS[h.doc.kind].icon,
         run: () => { void import("@/kernel/search").then((m) => m.openFound(h.doc)).catch(() => bus.emit("notify", { title: "It could not be opened", body: "Check the connection and try again.", kind: "error" })); },
       })),
-      { id: "find.all", label: "See all results in Find", group: "Everywhere", icon: "search", run: () => goTo({ appId: "find", args: { q } }) },
-    ];
+    ], q);
+    if (hits.length) ranked.splice(ranked.findIndex((r) => r.line !== undefined) + hits.length, 0, { id: "find.all", label: "See all results in Find", group: "Everywhere", icon: "search", run: () => goTo({ appId: "find", args: { q } }) });
+    return ranked;
   }, [commands, q, inside]);
+  const sel = Math.max(0, results.findIndex((r) => r.id === picked));
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
   }, [sel]);
+
+  // Enter that came before the search had answered: run what is on top now.
+  useEffect(() => {
+    if (waiting === null || waiting !== q || searching) return;
+    if (results[0]) { results[0].run(); onClose(); }
+  }, [waiting, q, searching, results, onClose]);
 
   const exec = (c: Command | undefined) => {
     if (!c) return;
     c.run();
     onClose();
   };
+  const move = (to: number) => { setPicked(results[Math.max(0, Math.min(to, results.length - 1))]?.id ?? null); setWaiting(null); };
 
   return (
     <div
@@ -242,12 +253,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           value={q}
           // Selection resets with the query here rather than in an effect:
           // the two always change together, so they belong in one handler.
-          onChange={(e) => { setQ(e.target.value); setSel(0); }}
+          onChange={(e) => { setQ(e.target.value); setPicked(null); setWaiting(null); }}
           onKeyDown={(e) => {
             if (e.key === "Escape") return onClose();
-            if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, results.length - 1)); }
-            if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
-            if (e.key === "Enter") { e.preventDefault(); exec(results[sel]); }
+            if (e.key === "ArrowDown") { e.preventDefault(); move(sel + 1); }
+            if (e.key === "ArrowUp") { e.preventDefault(); move(sel - 1); }
+            if (e.key === "Enter") { e.preventDefault(); if (searching && picked === null && results.slice(0, 1).every((c) => isLoose(c, q))) setWaiting(q); else exec(results[sel]); }
           }}
           placeholder="Type a command, app, theme or file…"
           aria-label="Search commands, apps, themes and files"
@@ -264,7 +275,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                   data-i={i}
                   role="option"
                   aria-selected={i === sel}
-                  onMouseMove={() => setSel(i)}
+                  onMouseMove={() => setPicked(c.id)}
                   onClick={() => exec(c)}
                   className={cn(
                     "os-menu-item flex w-full items-center gap-3 rounded-[calc(var(--radius)*0.6)] px-2.5 py-2 text-left",
@@ -287,7 +298,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               <Icon name="search" size={22} />
               <div className="os-empty-title">{searching ? "Looking through what is saved…" : `No matches for “${q.trim()}”`}</div>
               <div>Try an app name, a setting such as “theme” or “dock”, or words from anything saved here.</div>
-              <button className="os-btn min-h-8 !py-1 text-[11px]" onClick={() => { setQ(""); setSel(0); inputRef.current?.focus(); }}>Clear search</button>
+              <button className="os-btn min-h-8 !py-1 text-[11px]" onClick={() => { setQ(""); setPicked(null); setWaiting(null); inputRef.current?.focus(); }}>Clear search</button>
             </div>
           )}
         </div>
