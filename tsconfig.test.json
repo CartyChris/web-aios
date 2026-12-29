@@ -19,6 +19,7 @@
     "src/lib/mcp-form.ts",
     "src/lib/wallpaper-pace.ts",
     "src/lib/wipe-guard.ts",
+    "src/lib/backup-secrets.ts",
     "src/lib/ssrf.ts",
     "src/lib/webproxy.ts",
     "src/lib/zip.ts",

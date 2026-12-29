@@ -8,11 +8,15 @@ import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 test("restore checks that the files and settings were stored before it reloads", () => {
-  const src = read("src/apps/Settings.tsx");
-  const from = src.indexOf("const prof = r.settings ? s.importProfile");
-  const check = src.indexOf("flushStorage().some(", from), reload = src.indexOf("location.reload()", from);
-  assert.ok(from > 0 && check > from && check < reload, "the check sits between the import and the reload");
-  assert.match(src.slice(check, reload), /Backup not saved[\s\S]*return;/);
+  // Since the second backup format the restore is in kernel/backup.ts, and the page is reloaded by hand.
+  const src = read("src/kernel/backup.ts"), panel = read("src/apps/_backup.tsx");
+  const from = src.indexOf("export async function restoreBackup");
+  const check = src.indexOf("if (flushStorage().length) return no(", from), write = src.indexOf("await replace(db, stores, rows)", from);
+  assert.ok(from > 0 && check > from && check < write, "what is only on screen is saved before anything is replaced");
+  assert.match(src.slice(write), /return \{ ok: true[\s\S]*catch \{\s*return no\("There is not enough space/);
+  // writeAll throws when a value does not fit and puts the rest back: tests/backup-v2.test.mjs.
+  assert.match(src, /before = writeAll\(local, stores\)/);
+  assert.match(panel, /result\.ok \? "Backup restored" : "Not restored"/);
 });
 
 test("Files import and the agent write tools report a failed save", () => {

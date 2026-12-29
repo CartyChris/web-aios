@@ -54,10 +54,10 @@ export function ScreenFit() {
       {live && <p className="mt-2 text-[11.5px]" data-screen-fit-advice>{live.advice}</p>}
       {live?.reinstall && (
         <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-[11.5px] text-[var(--muted)]" data-screen-fit-steps>
-          <li>Settings, Storage, Download full backup. An installed app keeps its own storage, and removing it can erase that.</li>
+          <li>Settings, Storage, Download full backup, and check that the file is in Files. An installed app keeps its own storage, and removing it can erase your notes, chats, tasks and everything else in it.</li>
           <li>Touch and hold the Web-AIOS icon on the Home Screen, then Remove App.</li>
           <li>Open web-aios.vercel.app in Safari, tap Share, then Add to Home Screen, and open the new icon.</li>
-          <li>If your files are missing: Settings, Storage, Restore from backup. API keys are never in a backup; add them again.</li>
+          <li>If your things are missing: Settings, Storage, Restore from backup, and choose what to put back. API keys, the link to your computer and downloaded models are never in a backup; add them again.</li>
         </ol>
       )}
       <button className="os-btn mt-2 !py-1 text-[11px]" onClick={() => setTick((t) => t + 1)}>Measure again</button>
