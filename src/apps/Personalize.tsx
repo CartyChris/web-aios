@@ -278,7 +278,7 @@ export default function Personalize({}: AppProps) {
         {tab === "wallpaper" && (
           <div className="max-w-2xl">
             <div className="os-label mb-2">Style</div>
-            <div className="mb-4 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))" }}>
+            <div className="mb-4 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
               {WALLPAPERS.map((w) => (
                 <button
                   key={w.id}
@@ -347,7 +347,7 @@ export default function Personalize({}: AppProps) {
               return (
                 <div className="os-card mb-4 !p-2.5" data-threeui-picker>
                   <div className="mb-1.5 text-[12px] font-medium">ThreeUI live wallpaper</div>
-                  <div className="mb-2 grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
+                  <div className="mb-2 grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}>
                     {THREE_WALLPAPERS.map((w) => (
                       <button key={w.id} className={cn("os-btn !py-1.5 text-[11px]", tw.id === w.id && "!border-[var(--accent)] !bg-[var(--accent)]/16")} aria-pressed={tw.id === w.id} onClick={() => setTw({ id: w.id })}>{w.name}</button>
                     ))}

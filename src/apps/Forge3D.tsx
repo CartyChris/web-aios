@@ -635,7 +635,7 @@ Say what is actually visible and what is wrong with it. Be specific and concrete
             onClick={() => setKindId(k.id)}
             title={k.blurb}
             className={cn(
-              "flex flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[10px] transition",
+              "flex flex-col items-center gap-1 rounded-lg border px-1 py-2 !text-[11.5px] transition",
               kindId === k.id
                 ? "border-[var(--accent)] bg-[var(--accent)]/14"
                 : "border-[var(--border)] hover:bg-white/5",
