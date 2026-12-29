@@ -234,6 +234,8 @@
     "src/lib/atlas-missions.ts",
     "src/lib/search-all.ts",
     "src/lib/repo.ts",
-    "src/lib/repo-ai.ts"
+    "src/lib/repo-ai.ts",
+    "src/lib/automations.ts",
+    "src/lib/automation-starters.ts"
   ]
 }

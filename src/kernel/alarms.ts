@@ -42,7 +42,7 @@ followTabs(useAlarms);
 
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
-function ring(r: Ringing) {
+export function ring(r: Ringing) {
   const s = useAlarms.getState();
   if (s.ringing.some((x) => x.id === r.id)) return;
   s.set({ ringing: [...s.ringing, r] });

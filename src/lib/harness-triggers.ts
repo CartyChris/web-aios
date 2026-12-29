@@ -8,9 +8,10 @@ import { useSettings } from "@/kernel/settings";
 import { useJobs } from "@/kernel/jobs";
 import { registerAiosModule } from "./aios-api";
 import { uid } from "./format";
-import { createDedupeLedger, decideFire, type DedupeLedger } from "./harness/triggers";
+import { createDedupeLedger, decideFire, eventMatches, pathMatches, type DedupeLedger } from "./harness/triggers";
 import { DEFAULT_LOOP_CONFIG } from "./harness/config";
 import type { TriggerKind } from "./harness/types";
+import { isAutomation } from "./automations";
 
 /* ────────────────────────────────────────────────────────────────────────────
    The trigger layer's runtime.
@@ -53,7 +54,7 @@ async function dispatch(kind: TriggerKind, signal: string, payload: unknown, onl
 
   const now = Date.now();
   for (const spec of store.triggers) {
-    if (spec.kind !== kind || (only && spec.id !== only)) continue;
+    if (spec.kind !== kind || (only && spec.id !== only) || isAutomation(spec)) continue;
 
     const decision = decideFire({
       spec, kind, signal, payload, now, dedupeMs: dedupeMs(), ignoreDue: !!only,
@@ -141,6 +142,24 @@ async function dispatch(kind: TriggerKind, signal: string, payload: unknown, onl
   }
 }
 
+/* Automations are in the same store and hear the same signals. What they do with one is in
+   kernel/automation-run.ts, which loads when the first has something to do. */
+const runner = () => import("@/kernel/automation-run");
+const failed = (e: unknown) => console.error("[automations]", e);
+
+function lookAtAutomations() {
+  const { armed, triggers } = useTriggers.getState();
+  if (armed && triggers.some((t) => isAutomation(t) && (t.enabled || t.missedAt !== undefined))) void runner().then((m) => m.checkAutomations()).catch(failed);
+}
+function tellAutomations(kind: "event" | "file", signal: string, payload: unknown) {
+  const { armed, triggers } = useTriggers.getState();
+  if (!armed) return;
+  for (const t of triggers) {
+    if (!isAutomation(t) || !t.enabled || t.kind !== kind || !(kind === "file" ? pathMatches : eventMatches)(t.match, signal)) continue;
+    void runner().then((m) => (kind === "file" ? m.fileChanged(t.id, signal) : m.eventHappened(t.id, signal, payload))).catch(failed);
+  }
+}
+
 /** Start listening. Idempotent: calling it twice does not double-subscribe,
  *  which in a React StrictMode double-mount would otherwise fire everything
  *  twice and make the dedupe ledger look like the bug. */
@@ -155,19 +174,27 @@ export function startTriggerRuntime(): () => void {
       // trigger listen for it is a loop that funds itself.
       if (!name || name === "span" || name.startsWith("trigger:")) return;
       void dispatch("event", name, wrapped?.payload);
+      tellAutomations("event", name, wrapped?.payload);
     }),
   );
 
   stopFns.push(
     bus.on("vfs:write", (payload) => {
-      const path = (payload as { path?: string } | undefined)?.path;
-      if (typeof path === "string") void dispatch("file", path, payload);
+      const { path, by } = (payload ?? {}) as { path?: string; by?: string };
+      if (typeof path !== "string") return;
+      void dispatch("file", path, payload);
+      // What an automation writes sets off no automation: two could keep each other going for ever.
+      if (!by?.startsWith("Automation: ")) tellAutomations("file", path, payload);
     }),
   );
 
   pollTimer = setInterval(() => {
     void dispatch("schedule", "", {});
+    lookAtAutomations();
   }, POLL_MS);
+  // What was missed while the app was closed is offered soon after it opens, not 20 seconds later.
+  const first = setTimeout(lookAtAutomations, 1500);
+  stopFns.push(() => clearTimeout(first));
 
   return stopTriggerRuntime;
 }
@@ -186,6 +213,7 @@ export function stopTriggerRuntime() {
 export async function fireNow(triggerId: string, payload: unknown = {}) {
   const spec = useTriggers.getState().triggers.find((t) => t.id === triggerId);
   if (!spec) return;
+  if (isAutomation(spec)) return (await runner()).runNow(triggerId);
   await dispatch(spec.kind, spec.kind === "file" ? String((payload as { path?: string }).path ?? spec.match) : spec.match, payload, triggerId);
 }
 
@@ -221,7 +249,7 @@ export function instrumentVfs() {
     const node = original(path, content, meta);
     // Harness receipts are themselves VFS writes. A file trigger watching
     // /harness would fire on its own trace and never stop.
-    if (!path.startsWith("/harness/")) bus.emit("vfs:write", { path, appId: meta?.appId });
+    if (!path.startsWith("/harness/")) bus.emit("vfs:write", { path, appId: meta?.appId, ...(meta?.provenance && { by: meta.provenance.by }) });
     return node;
   }) as typeof original;
   (wrapped as { __instrumented?: boolean }).__instrumented = true;

@@ -126,3 +126,23 @@ test("Test on a trigger that is switched off or malformed says so", async () => 
   await bad.m.fireNow("a");
   assert.deepEqual([bad.attempts.map((a) => a.reason), bad.runs], [["invalid"], []]);
 });
+
+test("an automation is no harness run: it goes to its own runner, and never for what an automation wrote", async () => {
+  const told = [], auto = (id, o) => spec(id, { action: { kind: "agent", prompt: "x", saveTo: "note", notify: true }, ...o });
+  const listeners = {}, runs = [], store = { armed: true, attempts: [], triggers: [auto("f", { kind: "file", match: "/Inbox" }), auto("e", { kind: "event", match: "a:b" }), auto("off", { kind: "file", match: "/Inbox", enabled: false })], recordAttempt() {}, markFired() {} };
+  const m = loadBound("lib/harness-triggers.ts", {
+    "kernel/bus": { bus: { on: (name, fn) => { listeners[name] = fn; return () => {}; } } }, "kernel/vfs": {}, "kernel/settings": {}, "kernel/harness": { useHarness: { getState: () => ({ dods: [{ id: "exploratory" }] }) } },
+    "kernel/triggers": { useTriggers: { getState: () => store }, attemptFrom: () => ({}) }, "kernel/jobs": { useJobs: { getState: () => ({ start: () => "j", finish() {} }) } }, "lib/aios-api": { registerAiosModule() {} },
+    "lib/harness-runtime": { startRun: async () => { runs.push(1); } },
+    "kernel/automation-run": { fileChanged: (...a) => told.push(["file", ...a]), eventHappened: (...a) => told.push(["event", ...a]), runNow: async (id) => told.push(["now", id]), checkAutomations: async () => {} },
+  });
+  const stop = m.startTriggerRuntime(), later = () => new Promise((ok) => setTimeout(ok, 5));
+  listeners["vfs:write"]({ path: "/Inbox/a.md" });
+  listeners["vfs:write"]({ path: "/Inbox/b.md", by: "Automation: Plan" });
+  listeners["*"]({ event: "a:b", payload: 1 });
+  await m.fireNow("f"); await later();
+  store.armed = false; listeners["vfs:write"]({ path: "/Inbox/c.md" }); await later();
+  stop();
+  assert.deepEqual(told.sort(), [["event", "e", "a:b", 1], ["file", "f", "/Inbox/a.md"], ["now", "f"]]);
+  assert.equal(runs.length, 0);
+});

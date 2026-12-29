@@ -78,6 +78,43 @@ export interface TriggerSpec {
   firedCount: number;
   lastFiredAt?: number;
   createdAt: number;
+  /** What it does when it fires. None: a harness run. The fields below are for the other kinds,
+   *  which the Automations app makes (lib/automations.ts). */
+  action?: TriggerAction;
+  name?: string;
+  /** Every time slot up to here has been dealt with: it ran, was missed, or it was switched off then. */
+  settledAt?: number;
+  /** A slot that went by with nobody here, until the person says run or skip. */
+  missedAt?: number;
+  capRunUsd?: number;
+  capDayUsd?: number;
+  spent?: { day: string; usd: number };
+  /** Failures in a row. */
+  fails?: number;
+  /** Newest first. */
+  runs?: AutomationRun[];
+  /** A run that stopped at a question nobody answered. */
+  waiting?: { runId: string; question: string; /** Read with parseCheckpoint (lib/aios-resume.ts). */ checkpoint: unknown };
+}
+
+export type TriggerAction =
+  | { kind: "harness" }
+  | { kind: "agent"; prompt: string; saveTo: "note" | "none"; notify: boolean; provider?: string; model?: string }
+  /** Rings, with no model. */
+  | { kind: "remind"; text: string };
+
+export interface AutomationRun {
+  id: string;
+  at: number;
+  how: "running" | "done" | "failed" | "waiting" | "capped" | "stopped" | "missed";
+  /** The answer, or why there is none. */
+  text: string;
+  costUsd: number;
+  priceKnown?: boolean;
+  /** Where the answer was saved. */
+  note?: string;
+  /** What it did on the way. */
+  steps?: string[];
 }
 
 export interface TriggerEvent {

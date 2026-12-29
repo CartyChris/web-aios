@@ -23,6 +23,7 @@ import type { EvalBaseline, EvalSuiteResult } from "@/lib/harness/types";
 import { download } from "@/lib/format";
 import { fireNow } from "@/lib/harness-triggers";
 import { newTrigger, validateTrigger, MIN_INTERVAL_MS } from "@/lib/harness/triggers";
+import { isAutomation } from "@/lib/automations";
 import type { TriggerKind, TriggerSpec } from "@/lib/harness/types";
 import { relTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -109,7 +110,7 @@ export default function Harness({}: AppProps) {
           { id: "done", label: "Definition of done", icon: "gate" },
           { id: "golden", label: `Golden set (${store.tasks.length + SEED_TASKS.length})`, icon: "doubleCheck" },
           { id: "patterns", label: "Patterns", icon: "signals" },
-          { id: "triggers", label: `Triggers (${triggers.triggers.length})`, icon: "trigger" },
+          { id: "triggers", label: `Triggers (${triggers.triggers.filter((t) => !isAutomation(t)).length})`, icon: "trigger" },
         ]}
         active={tab}
         onChange={setTab}
@@ -529,6 +530,8 @@ const TRIGGER_KINDS: Array<{ id: TriggerKind; label: string; hint: string; place
 
 function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
   const t = useTriggers();
+  // The Automations app has its own, in the same store and behind the same switch.
+  const mine = t.triggers.filter((x) => !isAutomation(x)), others = t.triggers.length - mine.length;
   const [kind, setKind] = useState<TriggerKind>("event");
   const [match, setMatch] = useState("");
   const [objective, setObjective] = useState("");
@@ -562,6 +565,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
             Disarmed, triggers are evaluated and their decisions recorded, but no run starts and nothing is spent.
             A page that begins paying for model calls because it was left open in a background tab is not a page
             you can leave open in a background tab.
+            {others > 0 && ` The same switch is for the ${others} in the Automations app.`}
           </p>
         </div>
       </div>
@@ -611,11 +615,11 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
         {problem && <p className="mt-1.5 text-[11px] text-[var(--danger)]">{problem}</p>}
       </div>
 
-      {t.triggers.length === 0 ? (
+      {mine.length === 0 ? (
         <Empty icon="trigger" title="No triggers." body="Layer 1 is what lets a run start without someone watching it start." />
       ) : (
         <div className="mb-3 space-y-1.5">
-          {t.triggers.map((spec) => (
+          {mine.map((spec) => (
             <div key={spec.id} className="os-card !p-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="os-chip !px-1.5 !py-0 !text-[9px]">{spec.kind}</span>
