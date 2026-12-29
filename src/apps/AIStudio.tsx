@@ -162,10 +162,13 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
 
   /* Messages are accepted only from THIS preview's window, and bridge
      messages only with this run's token. The app runs without
-     allow-same-origin, so postMessage is the only way it can speak at all. */
+     allow-same-origin, so postMessage is the only way it can speak at all.
+     The token is read when a message arrives: a new run's first words can come
+     before an effect that depends on the token has run again. */
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
+      const { token } = useStudioRun.getState();
       const d = e.data as { __preview?: string; message?: string };
       if (d?.__preview === "error") {
         logLine({ level: "error", text: d.message ?? "Unknown error" });
@@ -178,7 +181,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
     };
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
-  }, [token]);
+  }, []);
 
   const name = project.name || projectName(prompt);
   const tooBig = useMemo(() => !!files && !fitProject(project).files, [files, project]);
@@ -565,7 +568,7 @@ function ConsoleStrip({ entries, errors, warns, open, setOpen, busy, onFix, onAu
   return (
     <div className="shrink-0 border-t border-[var(--border)]">
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 text-[10.5px]">
-        <button className="flex items-center gap-1" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button className="flex min-h-[28px] items-center gap-1" onClick={() => setOpen(!open)} aria-expanded={open}>
           <Icon name={open ? "chevronDown" : "chevronRight"} size={10} />
           <span className="font-medium">Console</span>
         </button>

@@ -62,7 +62,6 @@ const RUN = "\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff\\u3040-\\u30ff\\u3400
 const WORDS = new RegExp(`[${RUN}]+|(?:(?![${RUN}])[\\p{L}\\p{N}\\p{M}])+`, "gu");
 const IS_RUN = new RegExp(`^[${RUN}]`, "u");
 const ASCII_WORDS = /[a-z0-9]+/g;
-// eslint-disable-next-line no-control-regex
 const NOT_ASCII = /[^\x00-\x7f]/;
 /** A longer "word" is encoded data. Its start is enough to find it by. */
 const MAX_WORD = 64;

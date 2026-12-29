@@ -10,7 +10,6 @@ import { useSettings } from "./settings";
 import { useTasks } from "./tasks";
 import { useVault } from "./vault";
 import { newSweep, sweepText } from "@/lib/backup-secrets";
-import { isDayTool } from "@/lib/day-tool-spec";
 import { describeDayCall as describe, planDay, undoChange, type DayChange, type DayData } from "@/lib/day-tools";
 import { uid } from "@/lib/format";
 import { remainingSteps, stepProgress, type StepStatus } from "@/lib/run-resume";
