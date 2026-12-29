@@ -419,7 +419,8 @@ folder, not on a Mac. 44 of the 78 cloud models in the built-in list have no bui
 provider's live list is used when it has one, otherwise the cost is shown as unknown and the
 budget counts a cautious rate.
 
-What each round built, measured and left open is in
+The measurements of the first builds are in
+[`docs/VERIFICATION-HISTORY.md`](docs/VERIFICATION-HISTORY.md). What each round built, measured and left open is in
 [`docs/HANDOFF-2026-09-20.md`](docs/HANDOFF-2026-09-20.md), and the rules learned on the way in
 [`docs/LESSONS.md`](docs/LESSONS.md).
 
