@@ -403,8 +403,8 @@ test("the framed apps start without page errors", { timeout: 150_000 }, async (t
   const bad = [];
   for (const [id, title, ready] of FRAMED) {
     const before = p.net.errors.length, w = await openApp(p, id);
-    const wait = async (label, fn) => {
-      const end = Date.now() + 30_000;
+    const wait = async (label, fn, ms = 30_000) => {
+      const end = Date.now() + ms;
       while (!(await p.net.inside(title, `() => (${fn})(${seen})`))) { if (Date.now() > end) throw new Error(`Never happened: ${label}`); await p.pause(150); }
     };
     try {
@@ -413,8 +413,11 @@ test("the framed apps start without page errors", { timeout: 150_000 }, async (t
         // Its first page is mostly plain HTML: a world that opens shows that the program runs.
         const at = await p.net.inside(title, () => { const r = document.querySelector('.wl[data-id="1"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
         const frame = await p.run((s) => { const r = document.querySelector(`${s} iframe`).getBoundingClientRect(); return { x: r.x, y: r.y }; }, w);
-        await p.click(frame.x + at.x, frame.y + at.y);
-        await wait("the first world to open", (seen) => seen(document.querySelector("#tools")));
+        // Drawn by the processor on a test machine, it can still be busy when the first press comes.
+        for (let press = 1; ; press++) {
+          await p.click(frame.x + at.x, frame.y + at.y);
+          try { await wait("the first world to open", (seen) => seen(document.querySelector("#tools")), 12_000); break; } catch (e) { if (press === 3) throw e; }
+        }
       }
     } catch (e) { bad.push(`${id}: ${e.message}`); }
     await p.shot(`library-framed-${id}`);

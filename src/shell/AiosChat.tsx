@@ -14,6 +14,7 @@ import { APPS, getApp } from "@/kernel/registry";
 import { allThemes, findTheme } from "@/kernel/customthemes";
 import { useJobs, type JobAction } from "@/kernel/jobs";
 import { ask } from "@/lib/useAI";
+import { holdIfLeaving } from "@/lib/leaving";
 import { messageText, type ChatMessage } from "@/lib/ai-transport";
 import type { Charge } from "@/lib/ai-cost";
 import { isOperatorTool, MAX_OPERATOR_STEPS } from "@/lib/operator";
@@ -444,6 +445,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
           result = d === "approve" ? await execTool(resume.tool, resume.args, caller) : { text: "The user denied this action." };
         } else result = await execTool(resume.tool, resume.args, caller);
         if (bg && unanswered) return waiting();
+        await holdIfLeaving();
         say({ role: "tool", text: clip(result.text, 600), link: result.link, download: result.download });
         convo.push({ role: "user", content: `Result of ${resume.tool}:\n${clip(result.text, resultLimit(resume.tool, resume.args))}` });
         firstStep = resume.step + 1;
@@ -504,6 +506,8 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
         if (bg && unanswered) return waiting();
         if (ctrl.signal.aborted) throw new DOMException("Stopped", "AbortError");
       }
+      // A page read that a reload broke off says that it failed. Saved, a resumed run would believe it.
+      await holdIfLeaving();
       say({ role: "tool", text: clip(result.text, 600), link: result.link, download: result.download });
       convo.push({ role: "user", content: `Result of ${parsed.tool}:\n${clip(result.text, resultLimit(parsed.tool, parsed.args))}` });
     }
@@ -511,6 +515,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
     if (!bg) useJobs.getState().finish(jobId, "done", "Step limit reached");
     return { how: "failed", text: `Stopped after ${limit()} steps without an answer.` };
   } catch (e) {
+    if (!ctrl.signal.aborted) await holdIfLeaving();
     const aborted = ctrl.signal.aborted || (e instanceof DOMException && e.name === "AbortError");
     const msg = aborted ? "Stopped." : e instanceof Error ? e.message : String(e);
     say({ role: "error", text: msg });
