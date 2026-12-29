@@ -9,7 +9,7 @@ const stub = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
 const stubs = {
   react: stub("export const useState=()=>[],useRef=()=>({}),useCallback=(f)=>f"),
   "@/kernel/settings": stub("export const useSettings={getState:()=>globalThis.__ask.settings()}"),
-  "@/kernel/modelcatalog": stub("export const useModelCatalog={getState:()=>({lists:globalThis.__ask.lists})}"),
+  "@/kernel/modelcatalog": stub(`import{priceFor}from${JSON.stringify(`${root}.test-build/ai-cost.js`)};export const modelPrice=(p,m)=>priceFor(p,m,globalThis.__ask.lists[p]?.models.find((x)=>x.id===m))`),
   "@/kernel/bus": stub("export const bus={emit:(n,p)=>globalThis.__ask.spans.push({...p})}"),
   "@/kernel/bridge": stub("export const localModelFetch=()=>undefined"),
   "@/kernel/gguf-engine": stub("export async function* promptGguf(){yield 'ok'}"),

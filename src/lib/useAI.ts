@@ -6,13 +6,13 @@ import { useSettings } from "@/kernel/settings";
 import { assistantSteeringLine } from "@/lib/petmind";
 import { bus } from "@/kernel/bus";
 import { getProvider } from "./providers";
-import { chargeFor, mergeUsage, priceFor, type Charge } from "./ai-cost";
+import { chargeFor, mergeUsage, type Charge } from "./ai-cost";
 import { streamChat, messageText, ToolCallAccumulator, type ChatMessage, type ToolCall, type ToolSpec } from "./ai-transport";
 import { promptOnDevice } from "./ondevice";
 import { promptGguf } from "@/kernel/gguf-engine";
 import { localModelFetch } from "@/kernel/bridge";
 import { recordSpend } from "@/kernel/ai-spend";
-import { useModelCatalog } from "@/kernel/modelcatalog";
+import { modelPrice } from "@/kernel/modelcatalog";
 
 export interface AskOptions {
   messages: ChatMessage[];
@@ -157,7 +157,7 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
     ...opts.messages.filter((m) => m.role !== "system"),
   ];
 
-  const price = priceFor(providerId, model, useModelCatalog.getState().lists[providerId]?.models?.find((m) => m.id === model));
+  const price = modelPrice(providerId, model);
   // A model on this computer costs nothing, so an empty budget is no reason to refuse it.
   if (price.source !== "local" && s.ai.budgetUsd > 0 && s.ai.spentUsd >= s.ai.budgetUsd) {
     throw new Error(`AI budget of $${s.ai.budgetUsd.toFixed(2)} reached. Raise it in Settings → AI to continue.`);
