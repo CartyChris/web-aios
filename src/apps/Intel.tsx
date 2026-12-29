@@ -17,9 +17,9 @@ import { useJobs, isActive } from "@/kernel/jobs";
 import { useTriggers } from "@/kernel/triggers";
 import { useHarness } from "@/kernel/harness";
 import {
-  mergeSignals, parseExtraction, createWatch, markSeen, diffWatch, feedsForWatch, findWatchByScope,
+  mergeSignals, parseExtraction, createWatch, markSeen, diffWatch, feedsForWatch, findWatchByScope, withoutFeed, lostItsFeeds,
   buildWatchTrigger, scheduleState, firesToHandle, watchReportMarkdown, watchReportPath, signalsMarkdown,
-  signalContext, watchNameFor, fileStamp, agoText, untilText, WATCH_SCHEDULES, WATCH_TRIGGER_PREFIX, INTEL_REFRESH_DOD,
+  signalContext, watchNameFor, fileStamp, agoText, untilText, WATCH_SCHEDULES, WATCH_TRIGGER_PREFIX, SIGNAL_CAP, INTEL_REFRESH_DOD,
   type IncomingSignal, type MergeResult, type Watch, type WatchDiff,
 } from "@/lib/intel-watch";
 
@@ -81,21 +81,19 @@ const useIntel = create<IntelState>()(
   persist(
     (set, get) => ({
       signals: [], feeds: [], watches: [],
-      addSignal: (s) => set((st) => ({ signals: [{ ...s, id: uid("sig"), ts: Date.now() }, ...st.signals] })),
-      addMany: (list) => set((st) => ({ signals: [...list.map((s) => ({ ...s, id: uid("sig"), ts: Date.now() })), ...st.signals].slice(0, 500) })),
+      addSignal: (s) => set((st) => ({ signals: [{ ...s, id: uid("sig"), ts: Date.now() }, ...st.signals].slice(0, SIGNAL_CAP) })),
+      addMany: (list) => set((st) => ({ signals: [...list.map((s) => ({ ...s, id: uid("sig"), ts: Date.now() })), ...st.signals].slice(0, SIGNAL_CAP) })),
       mergeMany: (items, feedId) => {
-        const r = mergeSignals(get().signals, items, { now: Date.now(), makeId: () => uid("sig"), feedId, cap: 500 });
+        const r = mergeSignals(get().signals, items, { now: Date.now(), makeId: () => uid("sig"), feedId, cap: SIGNAL_CAP });
         set({ signals: r.signals });
         return r;
       },
       patch: (id, p) => set((st) => ({ signals: st.signals.map((s) => (s.id === id ? { ...s, ...p } : s)) })),
       remove: (id) => set((st) => ({ signals: st.signals.filter((s) => s.id !== id) })),
       addFeed: (name, url) => set((st) => ({ feeds: [...st.feeds, { id: uid("feed"), name, url }] })),
-      // A watch scoped to a feed that no longer exists would otherwise go on
-      // refreshing nothing; the stale id is dropped with the feed.
       removeFeed: (id) => set((st) => ({
         feeds: st.feeds.filter((f) => f.id !== id),
-        watches: st.watches.map((w) => (w.feedIds.includes(id) ? { ...w, feedIds: w.feedIds.filter((x) => x !== id) } : w)),
+        watches: st.watches.map((w) => withoutFeed(w, id)),
       })),
       touchFeed: (id) => set((st) => ({ feeds: st.feeds.map((f) => (f.id === id ? { ...f, lastPulled: Date.now() } : f)) })),
       clear: () => set({ signals: [] }),
@@ -358,6 +356,15 @@ function unscheduleWatch(w: Watch) {
   // Only ever removes a trigger this app made.
   if (w.triggerId?.startsWith(WATCH_TRIGGER_PREFIX)) useTriggers.getState().remove(w.triggerId);
   useIntel.getState().patchWatch(w.id, { triggerId: undefined });
+}
+
+/** Remove a feed, and stop the schedule of any watch it leaves with nothing to pull: each fire costs a run. */
+function dropFeed(feed: Feed) {
+  useIntel.getState().removeFeed(feed.id);
+  const { watches, feeds } = useIntel.getState();
+  const stopped = watches.filter((w) => w.triggerId && w.feedIds.includes(feed.id) && lostItsFeeds(w, feeds));
+  stopped.forEach(unscheduleWatch);
+  if (stopped.length) bus.emit("notify", { title: `Schedule stopped: ${stopped.map((w) => w.name).join(", ")}`, body: `${feed.name} was the only feed left there. Pick another under Show changes.`, kind: "info" });
 }
 
 function saveReport(w: Watch, diff: WatchDiff<Signal>, feeds: Feed[], now: number): string {
@@ -742,7 +749,7 @@ export default function Intel({ args }: AppProps) {
                     </span>
                     {f.lastPulled && <span className="text-[10px] text-[var(--muted)]">pulled {relTime(f.lastPulled)}</span>}
                     {busyWith(`intel-feed-${f.id}`) ? <Spinner /> : <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => void pull(f)}>Pull</button>}
-                    <button aria-label={`Remove feed ${f.name}`} className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => intel.removeFeed(f.id)}><Icon name="close" size={11} /></button>
+                    <button aria-label={`Remove feed ${f.name}`} className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => dropFeed(f)}><Icon name="close" size={11} /></button>
                   </div>
                 ))}
               </div>
@@ -791,10 +798,11 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
   onToggle: () => void;
   onError: (msg: string | null) => void;
 }) {
+  const orphan = lostItsFeeds(w, feeds);
   const scope = [
     w.query.trim() ? `"${w.query.trim()}"` : "any words",
     w.minSeverity === "low" ? "any severity" : w.minSeverity === "critical" ? "critical" : `${w.minSeverity}+`,
-    w.feedIds.length ? feeds.filter((f) => w.feedIds.includes(f.id)).map((f) => f.name).join(", ") : "all feeds",
+    orphan ? "its feed was removed" : w.feedIds.length ? feeds.filter((f) => w.feedIds.includes(f.id)).map((f) => f.name).join(", ") : "all feeds",
   ].join(" · ");
 
   const refresh = async () => {
@@ -811,7 +819,8 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
   };
 
   const toggleFeed = (id: string) => {
-    const next = w.feedIds.includes(id) ? w.feedIds.filter((x) => x !== id) : [...w.feedIds, id];
+    const live = w.feedIds.filter((x) => feeds.some((f) => f.id === x));
+    const next = live.includes(id) ? live.filter((x) => x !== id) : [...live, id];
     useIntel.getState().patchWatch(w.id, { feedIds: next });
     // The trigger's objective names the feeds; keep it truthful.
     if (schedule.kind === "scheduled") scheduleWatch({ ...w, feedIds: next }, schedule.match);
@@ -900,7 +909,7 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
         {busy ? (
           <Spinner label="Refreshing…" />
         ) : (
-          <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => void refresh()} disabled={feeds.length === 0} title={feeds.length ? "Pull this watch's feeds now" : "Add a feed first"}>
+          <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => void refresh()} disabled={feeds.length === 0 || orphan} title={!feeds.length ? "Add a feed first" : orphan ? "Pick a feed under Show changes first" : "Pull this watch's feeds now"}>
             <Icon name="refresh" size={11} /> Refresh
           </button>
         )}
@@ -928,7 +937,7 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
 
       {open && (
         <div className="mt-2 space-y-2 border-t border-[var(--border)] pt-2">
-          {feeds.length > 1 && (
+          {(feeds.length > 1 || (orphan && feeds.length > 0)) && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="text-[10px] text-[var(--muted)]">Feeds:</span>
               {feeds.map((f) => (
@@ -941,7 +950,7 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
                   {f.name}
                 </button>
               ))}
-              <span className="text-[10px] text-[var(--muted)]">{w.feedIds.length ? "" : "(none picked: all feeds)"}</span>
+              <span className="text-[10px] text-[var(--muted)]">{orphan ? "(pick one)" : w.feedIds.length ? "" : "(none picked: all feeds)"}</span>
             </div>
           )}
           {diff.changed === 0 && <div className="text-[11px] text-[var(--muted)]">Nothing has changed since you last marked this watch seen.</div>}

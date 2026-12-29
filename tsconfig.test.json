@@ -180,6 +180,7 @@
     "src/lib/providers.ts",
     "src/lib/media.ts",
     "src/lib/cloudbrowser.ts",
-    "src/lib/cloud-desk.ts"
+    "src/lib/cloud-desk.ts",
+    "src/lib/service-fetch.ts"
   ]
 }
