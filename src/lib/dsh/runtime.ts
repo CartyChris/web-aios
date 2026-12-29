@@ -18,11 +18,13 @@ import { getProvider } from "../providers";
 import { useVFS, aiMark, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { useJobs } from "@/kernel/jobs";
 import { bus } from "@/kernel/bus";
+import { dayCall, describeDayCall, isDayTool } from "@/kernel/day-tools";
 import { useSettings } from "@/kernel/settings";
 import { execTool } from "@/shell/AiosChat";
 import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
 import { DshContext, type DshPlugin } from "./context";
 import { dshWebTools } from "./webtools";
+import { dshDayTools } from "./daytools";
 import { DshLog, deriveMessages, forkSeed, repairTail, toJsonl, fromJsonl, turnBounds, type DshSessionMeta } from "./session";
 import { runTurn, jsonProtocolSystem, flattenForJsonProtocol, parseJsonProtocolReply, type DshTool, type ModelFn, type TurnResult } from "./loop";
 import { approvalPlugin, validationPlugin, compactionPlugin, skillsPlugin, runGoal, runRalph, parseVerdict, roundEvidence, type PermissionPreset, type GoalVerdict } from "./policy";
@@ -133,7 +135,7 @@ class DshRuntime {
   allPlugins(): DshPlugin[] {
     return [
       { name: "session-log", description: "Append-only session event log, persisted as JSONL in /dsh/sessions.", required: true, apply: (c) => { c.provide("sessions", this); } },
-      { name: "tool-registry", description: "Scoped tool registry: files, grep, run_js, web_search / web_read / web_open, OS actions, subagent, todo, ask_user.", required: true, apply: (c) => { c.provide("tools", () => this.tools()); } },
+      { name: "tool-registry", description: "Scoped tool registry: files, grep, run_js, web_search / web_read / web_open, calendar / tasks / memory, OS actions, subagent, todo, ask_user.", required: true, apply: (c) => { c.provide("tools", () => this.tools()); } },
       validationPlugin(validate),
       approvalPlugin({ preset: () => useDsh.getState().preset, approve: (p) => this.requestApproval(p) }),
       compactionPlugin({
@@ -323,7 +325,9 @@ class DshRuntime {
 
   private requestApproval(p: { callId: string; name: string; args: Record<string, unknown>; risk: string }): Promise<boolean> {
     return new Promise((resolve) => {
-      const what = `${p.name}(${JSON.stringify(p.args).slice(0, 140)})`;
+      // A change to someone's day is asked in words: an id says nothing, and a cut-off note would be approved unseen.
+      const inWords = isDayTool(p.name) ? describeDayCall(p.name, p.args) : null;
+      const what = inWords ?? `${p.name}(${JSON.stringify(p.args).slice(0, 140)})`;
       const jobId = useJobs.getState().start({ title: "DeepSeek Harness needs your OK", detail: what, kind: "agent", status: "blocked", target: { appId: "deepseek-harness" } });
       let done = false;
       const settle = (ok: boolean) => {
@@ -343,7 +347,7 @@ class DshRuntime {
           { id: "deny", label: "Deny", run: () => settle(false) },
         ],
       });
-      useDsh.getState().set({ approvals: [...useDsh.getState().approvals, { callId: p.callId, name: p.name, args: JSON.stringify(p.args), risk: p.risk, jobId }] });
+      useDsh.getState().set({ approvals: [...useDsh.getState().approvals, { callId: p.callId, name: p.name, args: inWords ?? JSON.stringify(p.args), risk: p.risk, jobId }] });
       bus.emit("notify", { title: "DeepSeek Harness needs your OK", body: what, kind: "warn", jobId });
     });
   }
@@ -382,6 +386,7 @@ class DshRuntime {
         read: async (a) => (await import("@/kernel/webtools")).webRead(str(a.url), { maxChars: Number(a.maxChars) || undefined, links: !(a.links === false || a.links === "false") }),
         open: async (a) => (await import("@/kernel/webtools")).webOpen(str(a.url)),
       }),
+      ...dshDayTools(async (name, a) => { const r = await dayCall(name, a, "DeepSeek Harness"); return { content: r.text, isError: r.isError }; }),
       { name: "read_os", risk: "read", description: "Summary of the desktop: open windows, apps, files.", parameters: { type: "object", properties: {} }, run: os("read_os") },
       { name: "list_apps", risk: "read", description: "Every app id you can open.", parameters: { type: "object", properties: {} }, run: os("list_apps") },
       { name: "timeline", risk: "read", description: "What happened on this device, by time: 'yesterday', '3 days ago', 'since monday', 'in march', optionally with search words. Dated entries, each with its source.", parameters: { type: "object", properties: { query: { type: "string" } } }, run: os("timeline") },

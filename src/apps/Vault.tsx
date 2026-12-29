@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
-import { followTabs } from "@/kernel/follow-tabs";
+import { useVault } from "@/kernel/vault";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
-import { uid, relTime, download } from "@/lib/format";
+import { relTime, download } from "@/lib/format";
 import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
 import { relevant } from "@/lib/recall";
+import { KINDS, type Memory } from "@/lib/vault";
 import { takeTags } from "@/lib/tasks";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
@@ -24,45 +23,6 @@ import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
    alongside the raw stream. Pruning is explicit and reversible rather than
    automatic, because silently forgetting is worse than remembering too much.
    ──────────────────────────────────────────────────────────────────────────── */
-
-export interface Memory {
-  id: string;
-  text: string;
-  kind: "note" | "fact" | "preference" | "reflection" | "event";
-  tags: string[];
-  ts: number;
-  /** Reflections cite the entries they were distilled from. */
-  sources?: string[];
-  pinned?: boolean;
-}
-
-interface VaultState {
-  memories: Memory[];
-  add: (m: Omit<Memory, "id" | "ts">) => string;
-  patch: (id: string, p: Partial<Memory>) => void;
-  remove: (id: string) => void;
-  clear: () => void;
-}
-
-export const useVault = create<VaultState>()(
-  persist(
-    (set) => ({
-      memories: [],
-      add: (m) => {
-        const id = uid("mem");
-        set((s) => ({ memories: [{ ...m, id, ts: Date.now() }, ...s.memories] }));
-        return id;
-      },
-      patch: (id, p) => set((s) => ({ memories: s.memories.map((m) => (m.id === id ? { ...m, ...p } : m)) })),
-      remove: (id) => set((s) => ({ memories: s.memories.filter((m) => m.id !== id) })),
-      clear: () => set({ memories: [] }),
-    }),
-    { name: "webaios.vault.v1", storage: createJSONStorage(() => localStorage) },
-  ),
-);
-followTabs(useVault);
-
-const KINDS: Memory["kind"][] = ["note", "fact", "preference", "reflection", "event"];
 
 export default function Vault({}: AppProps) {
   const vault = useVault();
