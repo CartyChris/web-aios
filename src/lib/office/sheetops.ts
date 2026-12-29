@@ -10,9 +10,16 @@
    PURE.
    ──────────────────────────────────────────────────────────────────────────── */
 
-import { tokenize, parseAddr, addr, indexToCol, shiftFormula, literal, type Workbook, type Sheet } from "./formula";
+import { tokenize, parseAddr, addr, colToIndex, indexToCol, moveLine, shiftFormula, literal, type Workbook, type Sheet } from "./formula";
 
 type Axis = "row" | "col";
+
+/** Where the span lo..hi ends up after an insert (count > 0) or delete (count < 0) at `at`; null when all of it is deleted. */
+export function moveSpan(lo: number, hi: number, at: number, count: number): [number, number] | null {
+  if (count > 0) return [lo >= at ? lo + count : lo, hi >= at ? hi + count : hi];
+  const n = -count, a = lo < at ? lo : Math.max(at, lo - n), b = hi < at ? hi : hi < at + n ? at - 1 : hi - n;
+  return b < a ? null : [a, b];
+}
 
 /** Rewrite the references in one formula for an insert (count > 0) or delete (count < 0) at `at` on `target`. */
 export function adjustFormula(src: string, home: string, target: string, axis: Axis, at: number, count: number): string {
@@ -34,23 +41,24 @@ export function adjustFormula(src: string, home: string, target: string, axis: A
   };
   for (let k = 0; k < toks.length; k++) {
     const t = toks[k];
-    if (t.t !== "ref" || !onTarget(t.sheet)) continue;
-    const prefix = body.slice(t.s, t.e).slice(0, body.slice(t.s, t.e).length - t.ref.length);
+    if ((t.t !== "ref" && t.t !== "lines") || !onTarget(t.sheet)) continue;
+    const prefix = body.slice(t.s, t.e - t.ref.length);
+    if (t.t === "lines") {
+      // Whole rows do not notice a new column, and the other way round.
+      if (t.axis !== axis) continue;
+      const at0 = (x: string) => { const v = x.replace("$", ""); return axis === "col" ? colToIndex(v) : Number(v) - 1; };
+      const span = moveSpan(Math.min(at0(t.a), at0(t.b)), Math.max(at0(t.a), at0(t.b)), at, count);
+      out += body.slice(last, t.s) + (span ? `${prefix}${moveLine(t.a, axis, () => span[0])}:${moveLine(t.b, axis, () => span[1])}` : "#REF!");
+      last = t.e;
+      continue;
+    }
     const a = parseAddr(t.ref)!;
     const nx = toks[k + 1], nr = toks[k + 2];
     if (nx?.t === ":" && nr?.t === "ref") {
       const b = parseAddr(nr.ref)!;
       const lo = axis === "row" ? Math.min(a.r, b.r) : Math.min(a.c, b.c);
       const hi = axis === "row" ? Math.max(a.r, b.r) : Math.max(a.c, b.c);
-      let nlo: number | null, nhi: number | null;
-      if (count > 0) { nlo = move(lo); nhi = hi >= at ? hi + count : hi; }
-      else {
-        const del = -count;
-        const survivors = [];
-        for (let i = lo; i <= hi; i++) if (i < at || i >= at + del) survivors.push(i);
-        nlo = survivors.length ? move(survivors[0]) : null;
-        nhi = survivors.length ? move(survivors[survivors.length - 1]) : null;
-      }
+      const [nlo, nhi] = moveSpan(lo, hi, at, count) ?? [null, null];
       const text = nlo === null || nhi === null ? "#REF!"
         : axis === "row" ? `${prefix}${fmt(t.ref, a.c, nlo)}:${fmt(nr.ref, b.c, nhi)}` : `${prefix}${fmt(t.ref, nlo, a.r)}:${fmt(nr.ref, nhi, b.r)}`;
       out += body.slice(last, t.s) + text;
@@ -121,6 +129,23 @@ export function sortRange(sheet: Sheet, rect: Rect, byCol: number, desc: boolean
   return { ...sheet, cells };
 }
 
+/** Does the first row of a selection name the columns? It does when it is all text and something
+ *  under it is not, or when it stands out: bold above plain, or frozen in place. */
+export function hasHeaderRow(rect: Rect, values: Record<string, unknown>, opts: { bold?: (a: string) => boolean; frozenRows?: number } = {}): boolean {
+  if (rect.r2 <= rect.r1) return false;
+  let words = 0, differs = false, bold = true, boldBelow = true;
+  for (let c = rect.c1; c <= rect.c2; c++) {
+    const top = values[addr(c, rect.r1)], below = values[addr(c, rect.r1 + 1)];
+    if (top === undefined || top === null || top === "") continue;
+    if (typeof top !== "string") return false;
+    words++;
+    if (typeof below === "number" || typeof below === "boolean") differs = true;
+    if (!opts.bold?.(addr(c, rect.r1))) bold = false;
+    if (!opts.bold?.(addr(c, rect.r1 + 1))) boldBelow = false;
+  }
+  return words > 0 && (differs || (bold && !boldBelow) || rect.r1 < (opts.frozenRows ?? 0));
+}
+
 /** Copy the first row (down) or column (right) of a rectangle across it, shifting formulas as fill does. */
 export function fill(sheet: Sheet, rect: Rect, dir: "down" | "right"): Sheet {
   const cells = { ...sheet.cells };
@@ -172,5 +197,12 @@ export function shiftKeyed<T>(map: Record<string, T>, axis: Axis, at: number, co
     else { if (i >= at && i < at - count) continue; ni = i >= at - count ? i + count : i; }
     out[axis === "row" ? addr(p.c, ni) : addr(ni, p.r)] = v;
   }
+  return out;
+}
+
+/** Column widths move with their columns, the way formats do. */
+export function shiftWidths(widths: Record<string, number>, at: number, count: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [col, w] of Object.entries(widths)) { const m = moveSpan(colToIndex(col), colToIndex(col), at, count); if (m) out[indexToCol(m[0])] = w; }
   return out;
 }

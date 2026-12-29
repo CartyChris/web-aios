@@ -13,6 +13,8 @@
 
 import type { Doc, Block } from "./doc";
 import type { Workbook } from "./formula";
+import { renameSheets } from "./sheetrefs";
+import { parseRules, type CondRule } from "./sheetcond";
 import { normaliseTheme, type Deck, type Slide, type Layout } from "./slides";
 import type { Shape, ShapeKind } from "./draw";
 import type { Table, ColType } from "./basedb";
@@ -94,43 +96,78 @@ export function parseDoc(v: unknown): Doc {
 }
 
 export interface CellFormat { b?: boolean; i?: boolean; align?: "left" | "center" | "right"; nf?: string; bg?: string; color?: string }
-export interface SheetFile { wb: Workbook; formats: Record<string, Record<string, CellFormat>>; colWidths: Record<string, Record<string, number>> }
+export interface Freeze { rows: number; cols: number }
+export interface SheetFile {
+  /** 2 since a leading apostrophe marks text. An older file's apostrophes were plain characters. */
+  v?: number;
+  wb: Workbook;
+  formats: Record<string, Record<string, CellFormat>>;
+  colWidths: Record<string, Record<string, number>>;
+  freeze?: Record<string, Freeze>;
+  cond?: Record<string, CondRule[]>;
+}
+export const SHEET_VERSION = 2;
 
 export function parseSheetFile(v: unknown): SheetFile {
   const o = isObj(v) ? v : {};
   const wbIn = isObj(o.wb) ? o.wb : {};
   const seen = new Set<string>();
+  const names: string[] = [];
+  const old = o.v !== SHEET_VERSION;
   const sheets = (Array.isArray(wbIn.sheets) ? wbIn.sheets : []).filter(isObj).slice(0, 64).map((s, i) => {
     let name = str(s.name, 64).replace(/[!'[\]]/g, "") || `Sheet${i + 1}`;
     while (seen.has(name.toLowerCase())) name = `${name} 2`;
     seen.add(name.toLowerCase());
+    names.push(name);
     const cells: Record<string, string> = {};
-    if (isObj(s.cells)) for (const [a, val] of Object.entries(s.cells)) if (/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(a) && typeof val === "string" && val !== "") cells[a] = val.slice(0, 32_000);
-    return { name, cells };
+    if (isObj(s.cells)) for (const [a, val] of Object.entries(s.cells)) if (/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(a) && typeof val === "string" && val !== "") cells[a] = `${old && val.startsWith("'") ? "'" : ""}${val}`.slice(0, 32_000);
+    return { name: str(s.name, 1000) || name, cells };
   });
-  const formats: SheetFile["formats"] = {};
-  if (isObj(o.formats)) for (const [sheet, fm] of Object.entries(o.formats)) {
-    if (!isObj(fm)) continue;
-    formats[sheet] = {};
+  // Formulas, formats and the rest name a sheet as the file did, so they follow a name that had to change.
+  const called = new Map<string, string>();
+  sheets.forEach((s, i) => { if (!called.has(s.name)) called.set(s.name, names[i]); });
+  const bySheet = <T,>(x: unknown, read: (v: unknown) => T | null): Record<string, T> => {
+    const out: Record<string, T> = {};
+    if (isObj(x)) for (const [sheet, val] of Object.entries(x)) {
+      const got = read(val);
+      if (got !== null) out[called.get(sheet) ?? sheet] = got;
+    }
+    return out;
+  };
+  const formats = bySheet(o.formats, (fm) => {
+    if (!isObj(fm)) return null;
+    const out: Record<string, CellFormat> = {};
     for (const [a, f] of Object.entries(fm)) {
       if (!isObj(f) || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(a)) continue;
       const c: CellFormat = {};
       if (f.b === true) c.b = true;
       if (f.i === true) c.i = true;
       if (f.align === "left" || f.align === "center" || f.align === "right") c.align = f.align;
-      if (typeof f.nf === "string" && f.nf.length < 40) c.nf = f.nf;
+      if (typeof f.nf === "string" && f.nf.length <= 255) c.nf = f.nf;
       if (typeof f.bg === "string" && /^#[0-9a-f]{6}$/i.test(f.bg)) c.bg = f.bg;
       if (typeof f.color === "string" && /^#[0-9a-f]{6}$/i.test(f.color)) c.color = f.color;
-      formats[sheet][a] = c;
+      out[a] = c;
     }
-  }
-  const colWidths: SheetFile["colWidths"] = {};
-  if (isObj(o.colWidths)) for (const [sheet, cw] of Object.entries(o.colWidths)) {
-    if (!isObj(cw)) continue;
-    colWidths[sheet] = {};
-    for (const [c, w] of Object.entries(cw)) if (/^[A-Z]{1,3}$/.test(c) && typeof w === "number" && w >= 30 && w <= 800) colWidths[sheet][c] = w;
-  }
-  return { wb: { sheets: sheets.length ? sheets : [{ name: "Sheet1", cells: {} }] }, formats, colWidths };
+    return out;
+  });
+  const colWidths = bySheet(o.colWidths, (cw) => {
+    if (!isObj(cw)) return null;
+    const out: Record<string, number> = {};
+    for (const [c, w] of Object.entries(cw)) if (/^[A-Z]{1,3}$/.test(c) && typeof w === "number" && w >= 30 && w <= 800) out[c] = w;
+    return out;
+  });
+  const freeze = bySheet(o.freeze, (x) => {
+    const n = (k: unknown) => Math.max(0, Math.min(100, Math.floor(num(k))));
+    return isObj(x) && (n(x.rows) || n(x.cols)) ? { rows: n(x.rows), cols: n(x.cols) } : null;
+  });
+  const cond = bySheet(o.cond, (x) => { const r = parseRules(x); return r.length ? r : null; });
+  return {
+    v: SHEET_VERSION,
+    wb: sheets.length ? renameSheets({ sheets }, names) : { sheets: [{ name: "Sheet1", cells: {} }] },
+    formats, colWidths,
+    ...(Object.keys(freeze).length ? { freeze } : {}),
+    ...(Object.keys(cond).length ? { cond } : {}),
+  };
 }
 
 const LAYOUTS: Layout[] = ["title", "content", "two", "section", "quote", "image"];
