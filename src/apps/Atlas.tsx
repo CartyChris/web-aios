@@ -155,6 +155,8 @@ export default function Atlas({ args, win }: AppProps) {
     let failed = 0;
     const id = openId;
     for (const [i, u] of urls.entries()) {
+      // Deleted while its sources were coming in: the next one would bring it back.
+      if (i && !allMissions().some((m) => m.id === id)) { jobs.finish(jobId, "error", "The mission was deleted"); return; }
       jobs.update(jobId, { detail: `${i}/${urls.length} · ${u}` });
       if (!(await addSource(u, id))) failed++;
       jobs.update(jobId, { progress: (i + 1) / urls.length, detail: `${i + 1}/${urls.length}` });
