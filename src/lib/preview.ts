@@ -35,6 +35,8 @@ export interface PreviewResult {
   reason?: string;
   /** What the preview is actually doing, so nobody mistakes it for the real thing. */
   note?: string;
+  /** The document links the project itself, and posts "ready" or "error" when it has. */
+  linked?: boolean;
 }
 
 /** Bare specifiers get pinned versions where a mismatch would actually break.
@@ -190,6 +192,7 @@ ${LOADER}
 
   return {
     html,
+    linked: true,
     note: "Transpiled and linked in your browser. Dependencies come from esm.sh, so this needs a connection — the exported project does not.",
   };
 }
