@@ -13,16 +13,23 @@ import { Markdown, ErrorNote, Empty, Spinner } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { followFile } from "@/lib/vfs-merge";
+import { judgeEdit, unwrapDocument, type EditorState } from "@/lib/ai-edit";
+import { freeName } from "@/lib/import-file";
+import { useSaveOnLeave, useWindowPath, keepBeside, HeldEditNote, type HeldEdit } from "./_edit";
 
 /** Notes — markdown editor over the OS filesystem, so anything written here is
  *  immediately visible to Files, the Terminal and the command palette. */
-export default function Notes({ args }: AppProps) {
+export default function Notes({ win, args }: AppProps) {
   const vfs = useVFS();
-  const [path, setPath] = useState<string | null>((args?.path as string) ?? null);
+  // A file that is gone is not opened: autosave would bring it back, empty.
+  const argNode = typeof args?.path === "string" ? vfs.read(args.path) : undefined;
+  const argPath = argNode?.kind === "file" ? argNode.path : undefined;
+  const [path, setPath] = useState<string | null>(argPath ?? null);
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState<"edit" | "split" | "preview">("split");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [held, setHeld] = useState<HeldEdit | null>(null);
   const [q, setQ] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -44,6 +51,13 @@ export default function Notes({ args }: AppProps) {
   const previewText = useMemo(() => renderWikiLinks(draft, (t) => Boolean(resolveLink(t, notes))), [draft, notes]);
   // Autosave state is derived, not tracked: the draft either matches what is stored or it does not.
   const saved = !path || vfs.nodes[path]?.content === draft;
+
+  // The window was pointed at another file from outside; the open one is saved by useSaveOnLeave.
+  const [seenArg, setSeenArg] = useState(argPath);
+  if (argPath !== seenArg) {
+    setSeenArg(argPath);
+    if (argPath && argPath !== path) setPath(argPath);
+  }
 
   // Adjusting state during render is React's documented way to reset state
   // when an input changes — cheaper and less error-prone than an effect,
@@ -70,19 +84,29 @@ export default function Notes({ args }: AppProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, path]);
 
-  const create = useCallback(() => {
-    const name = `note-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.md`;
-    const p = `/notes/${name}`;
-    vfs.write(p, "# New note\n\n", { appId: "notes" });
-    setPath(p);
-    setDraft("# New note\n\n");
-  }, [vfs]);
-
   /** Write any pending edit now, so a rename or duplicate never loses the last keystrokes. */
   const flush = useCallback(() => {
     // An untouched draft is never written: that would bring back a file deleted elsewhere.
     if (path && draft !== seen && vfs.read(path)?.content !== draft) vfs.write(path, draft, { appId: "notes" });
   }, [path, draft, seen, vfs]);
+
+  const release = useSaveOnLeave(flush, path);
+  useWindowPath(win.id, path);
+
+  // The editor as it is now, for a reply that arrives later. Null once the window is closed.
+  const live = useRef<EditorState | null>(null);
+  useEffect(() => {
+    live.current = { path, text: draft };
+    return () => { live.current = null; };
+  });
+
+  const create = useCallback(() => {
+    flush();
+    const name = `note-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.md`;
+    const p = freeName(Object.keys(vfs.nodes), `/notes/${name}`);
+    vfs.write(p, "# New note\n\n", { appId: "notes" });
+    setPath(p);
+  }, [vfs, flush]);
 
   const openLink = useCallback((title: string) => {
     const hit = resolveLink(title, notes);
@@ -100,8 +124,8 @@ export default function Notes({ args }: AppProps) {
     const plan = planRename(Object.keys(vfs.nodes), from, noteFileName(name));
     if (!plan.ok) { setError(plan.reason); return; }
     for (const [a, b] of plan.pairs) vfs.rename(a, b);
-    if (from === path) setPath(plan.pairs[0][1]);
-  }, [vfs, path, flush]);
+    if (from === path) { release(); setPath(plan.pairs[0][1]); }
+  }, [vfs, path, flush, release]);
 
   const duplicateNote = useCallback((from: string) => {
     if (from === path) flush();
@@ -114,12 +138,13 @@ export default function Notes({ args }: AppProps) {
 
   // Soft delete: into the trash, restorable from Files.
   const trashNote = useCallback((from: string) => {
+    if (from === path) flush();
     const plan = planTrash(Object.keys(vfs.nodes), from, Date.now());
     if (!plan.ok) { setError(plan.reason); return; }
     for (const [a, b] of plan.pairs) vfs.rename(a, b);
-    if (from === path) setPath(null);
+    if (from === path) { release(); setPath(null); }
     bus.emit("notify", { title: "Note moved to the trash", body: "Restore it from Files > Trash.", kind: "info" });
-  }, [vfs, path]);
+  }, [vfs, path, flush, release]);
 
   const summarize = useCallback((from: string) => {
     const n = vfs.read(from);
@@ -157,19 +182,26 @@ export default function Notes({ args }: AppProps) {
   }, [vfs, path, draft, create, flush, renameNote, duplicateNote, summarize, trashNote]);
 
   const improve = useCallback(async (instruction: string) => {
-    if (!draft.trim() || busy) return;
-    setBusy(true); setError(null);
+    if (!path || !draft.trim() || busy) return;
+    const sent = { path, text: draft };
+    setBusy(true); setError(null); setHeld(null);
     try {
       const res = await ask({
         messages: [{ role: "user", content: `${instruction}\n\n---\n\n${draft}` }],
         system: "You edit markdown documents. Return ONLY the complete revised markdown, with no preamble and no code fence around the whole document.",
         maxTokens: 3000,
       });
-      setDraft(res.text.replace(/^```(?:markdown|md)?\n?/, "").replace(/\n?```$/, ""));
+      const text = unwrapDocument(res.text);
+      if (!text.trim()) throw new Error("The model sent back nothing, so the note was left as it is.");
+      const why = judgeEdit(sent, live.current, res.finish === "length");
+      if (why === "apply") { setDraft(text); return; }
+      const edit = { path, text, why };
+      // With the window closed there is nowhere to ask, so the reply is kept as its own note.
+      if (live.current) setHeld(edit); else keepBeside(edit, "notes", "Notes");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed.");
     } finally { setBusy(false); }
-  }, [draft, busy]);
+  }, [path, draft, busy]);
 
   return (
     <div className="app-split flex h-full">
@@ -213,6 +245,7 @@ export default function Notes({ args }: AppProps) {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {held && <div className="shrink-0 px-2.5 pt-2"><HeldEditNote edit={held} onDismiss={() => setHeld(null)} onKeep={(e) => { flush(); setPath(keepBeside(e, "notes", "Notes")); setHeld(null); }} /></div>}
         {!path ? (
           <Empty icon="notes" title="No note open" body="Create one on the left. Notes are stored in the OS filesystem at /notes and are searchable from the command palette." />
         ) : (

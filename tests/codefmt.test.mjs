@@ -151,3 +151,37 @@ test("userLine maps a worker line back to the author's line", async () => {
   assert.equal(userLine(workerLine), 3);
   assert.equal(userLine(1), 1, "clamped to the first line");
 });
+
+/* Saving formats by default, so each of these used to damage the file on Ctrl+S. */
+const fmt = (s, l) => { const r = formatCode(s, l); assert.ok(r.ok, r.error); return r.text; };
+
+test("JSON numbers and strings are kept as written", () => {
+  assert.equal(fmt('{"guild":1234567890123456789,"n":1e400,"z":1.0}', "json"), '{\n  "guild": 1234567890123456789,\n  "n": 1e400,\n  "z": 1.0\n}\n');
+  assert.equal(fmt('{ "a" : "x\\"{,:} ", "e":{ }, "l":[ ] , "u":"\\u00e9"}', "json"), '{\n  "a": "x\\"{,:} ",\n  "e": {},\n  "l": [],\n  "u": "\\u00e9"\n}\n');
+  assert.equal(fmt(" 12 ", "json"), "12\n");
+  const odd = { a: [1, [2, { b: null, c: [true, false] }], "\\", "\n"], "k,:": -1.5e-7, "": {} };
+  assert.equal(fmt(JSON.stringify(odd), "json"), JSON.stringify(odd, null, 2) + "\n");
+});
+
+test("HTML: what follows <script>, <style> or <pre> on its line is written once", () => {
+  const out = fmt("<html>\n<script>const a = 1;\nconsole.log(a);\n</script>\n</html>", "html");
+  assert.equal(out.split("const a = 1;").length - 1, 1, out);
+  assert.equal(fmt("<pre>first\nsecond</pre>", "html"), "<pre>first\nsecond</pre>\n");
+  assert.equal(fmt("<textarea>\n  a\n  b</textarea>", "html"), "<textarea>\n  a\n  b</textarea>\n");
+  const css = fmt("<style>a{color:red}\nb{color:blue}\n</style>", "html");
+  assert.equal(css.split("color:red").length - 1, 1, css);
+  assert.match(css, /b\{color:blue\}/);
+  const attr = fmt("<script\ntype=module>const a = 1;\nlet b;\n</script>", "html");
+  assert.equal(attr.split("const a = 1;").length - 1, 1, attr);
+});
+
+test("HTML: a template literal opened on the <script> line stays as written", () => {
+  assert.ok(fmt("<script>const t = `a\n   b\n  c`;\nif (t) {\nx();\n}\n</script>", "html").includes("`a\n   b\n  c`;\n"));
+});
+
+test("JS: trailing spaces inside a template literal are kept, others go", () => {
+  const src = "globalThis.x = `one  \ntwo   \n  \n`;  \n";
+  const run = (s) => { const c = {}; c.globalThis = c; vm.runInNewContext(s, c); return c.x; };
+  assert.equal(run(fmt(src, "js")), run(src));
+  assert.ok(fmt(src, "js").endsWith("`;\n"));
+});

@@ -27,10 +27,44 @@ function stripReasoning(text: string): string {
 const MARKUP_START = /<(?:!doctype|html|head|body|div|main|section|article|header|nav|style|script|svg|canvas|template|span|p|h[1-6]|ul|ol|button|input|form|table|link|meta)\b/i;
 const CODE_START = /^(?:import|export|function|const|let|var|class|async|interface|type|\/\/|\/\*)\b/m;
 
+/** Fences as a reader sees them: a marker on its own line, where one with a language inside a
+ *  block opens a nested block. Without that, a README holding a shell example came back as the
+ *  example alone. `open` is true when the last block never closes. */
+function fencedBlocks(body: string): { blocks: string[]; open: boolean } {
+  const blocks: string[] = [];
+  const stack: string[] = [];
+  let from = 0, at = 0;
+  for (const line of body.split("\n")) {
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    const top = stack[stack.length - 1];
+    const next = at + line.length + 1;
+    if (m && !m[2].includes("`") && (!top || (m[1][0] === top[0] && m[1].length >= top.length))) {
+      if (top && !m[2].trim()) {
+        stack.pop();
+        if (!stack.length) blocks.push(body.slice(from, Math.max(from, at - 1)));
+      } else {
+        if (!top) from = next;
+        stack.push(m[1]);
+      }
+    }
+    at = next;
+  }
+  return { blocks: blocks.filter((b) => b.trim()), open: stack.length > 0 };
+}
+
+/** True when a reply stops inside its code block, so what it holds is not the whole file. */
+export function isCutOff(text: string): boolean {
+  const body = stripReasoning(text ?? "");
+  return fencedBlocks(body).open && !/(`{3,}|~{3,})\s*$/.test(body);
+}
+
 export function extractCode(text: string): string | null {
   const body = stripReasoning(text ?? "");
+  const whole = fencedBlocks(body).blocks;
+  if (whole.length) return whole.sort((a, b) => b.length - a.length)[0];
 
-  // Closed fences of ``` or ~~~ (3+). The longest block wins: a reply that
+  // The same again for fences that do not have a line to themselves. Closed
+  // fences of ``` or ~~~ (3+). The longest block wins: a reply that
   // shows a tiny usage example and then the widget wants the widget.
   const closed = [...body.matchAll(/(`{3,}|~{3,})[\w-]*[^\n]*\n([\s\S]*?)\1/g)]
     .map((m) => (m[2] ?? "").replace(/\n$/, ""))

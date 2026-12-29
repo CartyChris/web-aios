@@ -54,3 +54,14 @@ test("file names", () => {
   assert.equal(noteFileName("   "), "untitled.md");
   assert.equal(noteTitle("x.md"), "x");
 });
+
+test("a link finds the note it created, whatever its title", () => {
+  for (const title of ["Q1/Q2 plan", "Project: Alpha", "todo.md", `${"long title ".repeat(12)}end`, "What next?"]) {
+    const made = n(noteFileName(title), "x");
+    assert.equal(resolveLink(title, [...NOTES, made]), made, title);
+    assert.deepEqual(backlinks(made, [n("From.md", `see [[${title}]]`), made]).map((x) => x.name), ["From.md"], title);
+  }
+  const exact = n("a:b.md", ""), close = n("a b.md", "");
+  assert.equal(resolveLink("a:b", [close, exact]), exact, "the exact title wins");
+  assert.equal(noteFileName("todo.md"), "todo.md");
+});

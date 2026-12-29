@@ -179,6 +179,10 @@
     "src/lib/html-scan.ts",
     "src/lib/providers.ts",
     "src/lib/media.ts",
-    "src/lib/cloudbrowser.ts"
+    "src/lib/cloudbrowser.ts",
+    "src/lib/data-url.ts",
+    "src/lib/import-file.ts",
+    "src/lib/ai-edit.ts",
+    "src/lib/open-with.ts"
   ]
 }

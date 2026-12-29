@@ -1,6 +1,6 @@
 "use client";
 
-import { extractCode } from "@/lib/extract-code";
+import { extractCode, isCutOff } from "@/lib/extract-code";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
@@ -12,6 +12,9 @@ import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { registerContextTarget } from "@/kernel/ctxmenu";
 import { followFile } from "@/lib/vfs-merge";
+import { joinPath } from "@/lib/vfsops";
+import { judgeEdit, type EditorState } from "@/lib/ai-edit";
+import { useSaveOnLeave, useWindowPath, keepBeside, HeldEditNote, type HeldEdit } from "./_edit";
 import {
   langFor, formatCode, findAll, replaceAll, lineCol, offsetOfLine, workerSource, userLine, MAX_MATCHES,
   type FindOptions, type Match,
@@ -35,7 +38,7 @@ interface RunLine { level: string; text: string }
  *  in a Worker cannot freeze the OS, but it would burn a core until reload. */
 const RUN_TIMEOUT_MS = 8000;
 
-export default function IDE({ args }: AppProps) {
+export default function IDE({ win, args }: AppProps) {
   const vfs = useVFS();
   const [open, setOpen] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -44,6 +47,7 @@ export default function IDE({ args }: AppProps) {
   const [seen, setSeen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [held, setHeld] = useState<HeldEdit | null>(null);
   const [pane, setPane] = useState<"preview" | "chat" | "console" | "none">("none");
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [instruction, setInstruction] = useState("");
@@ -80,6 +84,16 @@ export default function IDE({ args }: AppProps) {
     if (active && draft !== seen && vfs.read(active)?.content !== draft) vfs.write(active, draft, { appId: "ide" });
   }, [active, draft, seen, vfs]);
 
+  useSaveOnLeave(flush, active);
+  useWindowPath(win.id, active);
+
+  // The editor as it is now, for a reply that arrives later. Null once the window is closed.
+  const editorNow = useRef<EditorState | null>(null);
+  useEffect(() => {
+    editorNow.current = { path: active, text: draft };
+    return () => { editorNow.current = null; };
+  });
+
   const openFile = useCallback((path: string) => {
     flush();
     setOpen((o) => (o.includes(path) ? o : [...o, path]));
@@ -87,12 +101,20 @@ export default function IDE({ args }: AppProps) {
     setDraft(vfs.read(path)?.content ?? "");
   }, [vfs, flush]);
 
-  // A launch payload opens one file, once, without an effect round-trip.
-  const argPath = args?.path as string | undefined;
+  // The window's file, at launch and whenever something outside points it at another one. Only
+  // state changes here, during render; useSaveOnLeave saves the file that was open.
+  const argNode = typeof args?.path === "string" ? vfs.read(args.path) : undefined;
+  const argPath = argNode?.kind === "file" ? argNode.path : undefined;
   const [seededPath, setSeededPath] = useState<string | undefined>(undefined);
-  if (argPath && argPath !== seededPath) {
+  const seeding = argPath !== seededPath;
+  if (seeding) {
     setSeededPath(argPath);
-    if (vfs.read(argPath)) openFile(argPath);
+    if (argNode && argPath && argPath !== active) {
+      setOpen((o) => (o.includes(argPath) ? o : [...o, argPath]));
+      setActive(argPath);
+      setDraft(argNode.content);
+      setSeen(argNode.content);
+    }
   }
 
   useEffect(() => {
@@ -104,7 +126,7 @@ export default function IDE({ args }: AppProps) {
 
   // Changed under the editor (another tab, an agent): an unedited draft follows the file.
   const next = followFile(seen, draft, active ? vfs.nodes[active]?.content : undefined);
-  if (next.seen !== seen) { setSeen(next.seen); setDraft(next.draft); }
+  if (!seeding && next.seen !== seen) { setSeen(next.seen); setDraft(next.draft); }
 
   const snapshot = useCallback((label: string) => {
     if (!active) return;
@@ -295,8 +317,10 @@ export default function IDE({ args }: AppProps) {
     // Snapshot BEFORE the edit, always. An AI rewrite you cannot undo is a
     // rewrite you cannot trust.
     snapshot(`before: ${instruction.slice(0, 40)}`);
+    const sent = { path: active, text: draft };
     setBusy(true);
     setError(null);
+    setHeld(null);
     setAiLog("");
     try {
       const res = await ask({
@@ -307,8 +331,15 @@ export default function IDE({ args }: AppProps) {
       });
       const code = extractCode(res.text);
       if (!code) throw new Error("No code block found in the response. Try rephrasing, or use a stronger model.");
-      setDraft(code);
       setAiLog("");
+      const why = judgeEdit(sent, editorNow.current, res.finish === "length" || isCutOff(res.text));
+      if (why !== "apply") {
+        const edit = { path: active, text: code, why };
+        // With the window closed there is nowhere to ask, so the reply is kept as its own file.
+        if (editorNow.current) setHeld(edit); else keepBeside(edit, "ide", "Code Studio");
+        return;
+      }
+      setDraft(code);
       setInstruction("");
       bus.emit("notify", { title: "AI edit applied", body: `Snapshot saved — use Revert to undo.`, kind: "success" });
     } catch (e) {
@@ -340,9 +371,13 @@ export default function IDE({ args }: AppProps) {
             className="os-btn flex-1 !py-1 text-[10.5px]"
             onClick={() => {
               const name = prompt("File name (e.g. app.html, notes.md)");
-              if (!name) return;
-              const p = `/code/${name}`;
-              vfs.write(p, "", { appId: "ide" });
+              if (!name?.trim()) return;
+              const p = joinPath("/code", name.trim());
+              const there = vfs.read(p);
+              if (there?.kind === "dir" || Object.keys(vfs.nodes).some((x) => x.startsWith(`${p}/`))) { setError(`${p} is a folder. Pick another name.`); return; }
+              // A file of that name is opened, never blanked.
+              if (there) bus.emit("notify", { title: `${there.name} already exists`, body: "Opened the file that is there.", kind: "info" });
+              else vfs.write(p, "", { appId: "ide" });
               openFile(p);
             }}
           >
@@ -382,6 +417,11 @@ export default function IDE({ args }: AppProps) {
             ))}
           </div>
         )}
+
+        <div className="shrink-0 px-2.5 pt-2 empty:hidden">
+          <ErrorNote error={error} onDismiss={() => setError(null)} />
+          <HeldEditNote edit={held} onDismiss={() => setHeld(null)} onKeep={(e) => { openFile(keepBeside(e, "ide", "Code Studio")); setHeld(null); }} />
+        </div>
 
         {!active ? (
           <Empty icon="app" title="No file open" body="Pick a file on the left, or create one. Everything written here lands in the OS filesystem and is visible to Files, Notes and the Terminal." />
@@ -468,7 +508,6 @@ export default function IDE({ args }: AppProps) {
               </div>
             )}
 
-            <div className="px-2.5 pt-2"><ErrorNote error={error} onDismiss={() => setError(null)} /></div>
 
             <div className={cn("min-h-0 flex-1", pane !== "none" && "grid grid-cols-1 lg:grid-cols-2")}>
               <div ref={editorRef} className="flex min-h-0 flex-col">
