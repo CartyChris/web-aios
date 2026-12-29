@@ -230,7 +230,6 @@ const ALONE = {
   "webaios.modelcatalog.v1": "a cache",
   "webaios.loop.v1": "a few switches", "webaios.console.v1": "a folder and a font size",
   "webaios.operatorlink.v1": "whether this tab answers agents", "webaios.bridgesync.v1": "what this tab last synced",
-  "webaios.atlas.v1": "the open Atlas window keeps its own copy and saves it whole",
 };
 test("every saved store follows the other tabs, or says why not", () => {
   const src = new URL("../src/", import.meta.url), found = [];
