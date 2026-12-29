@@ -151,10 +151,16 @@ function toEmitter(raw: unknown): Emitter | null {
  *  the scene as it was when that one opened. The undo history sits here too: it is one scene, so
  *  Undo means the same in every window. Only the scene itself is saved, and batched storage
  *  writes what is pending when the page closes. */
-/** Before 2026-12-29 the scene was saved bare, without zustand's wrapper. */
+/** The scene's own fields at the top of what is saved. Until 2026-12-29 that was all there was, and
+ *  they are still written beside the store's own (`beside` below): a tab open on that version, or
+ *  going back to it, finds the scene instead of saving an empty one over it. Whichever version
+ *  wrote last, these are the newest. */
 function bareScene(): Scene | null {
   try { return readScene(JSON.parse(localStorage.getItem("webaios.forge.scene.v1") ?? "null"), BLANK); } catch { return null; }
 }
+
+const wrappedScene = (state: unknown) => readScene((state as { scene?: unknown } | undefined)?.scene, BLANK);
+const withScene = <S extends { hist: History<Scene> }>(now: S, scene: Scene | null): S => (scene ? { ...now, hist: takeIn(now.hist, scene) } : now);
 
 const useForge = create<{ hist: History<Scene> }>()(
   persist(
@@ -162,14 +168,11 @@ const useForge = create<{ hist: History<Scene> }>()(
     {
       name: "webaios.forge.scene.v1", storage: batchedStorage(),
       partialize: (s) => ({ scene: s.hist.present }) as unknown as { hist: History<Scene> },
-      merge: (raw, now) => {
-        const scene = raw ? readScene((raw as { scene?: unknown }).scene, BLANK) : bareScene();
-        return scene ? { ...now, hist: takeIn(now.hist, scene) } : now;
-      },
+      merge: (raw, now) => withScene(now, bareScene() ?? wrappedScene(raw)),
     },
   ),
 );
-followTabs(useForge);
+followTabs(useForge, { load: (state, now) => withScene(now, wrappedScene(state)), beside: (s) => s.hist.present });
 
 const setHist = (u: (h: History<Scene>) => History<Scene>) => useForge.setState((s) => ({ hist: u(s.hist) }));
 const setScene: React.Dispatch<React.SetStateAction<Scene>> = (u) => {

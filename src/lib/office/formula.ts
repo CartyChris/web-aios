@@ -326,6 +326,8 @@ export function literal(raw: string): Scalar {
   return raw;
 }
 
+const isDateText = (s: string) => parseIsoDate(s.trim()) !== null;
+
 /** What to keep in a cell so that it holds exactly this text, never a number, date or formula. */
 export function textRaw(text: string): string {
   return text === "" ? "" : text.startsWith("=") || literal(text) !== text ? `'${text}` : text;
@@ -454,7 +456,9 @@ function readCriterion(crit: Scalar): Criterion {
     const same = (v: Scalar) => v === rhs || (typeof v === "string" && fold(v) === key);
     if (op === "=") return { test: same, equals: [rhs, rhsRaw] };
     if (op === "<>") return { test: (v) => !same(v) };
-    return { test: (v) => typeof v === "number" && (op === "<" ? v < rhs : op === ">" ? v > rhs : op === "<=" ? v <= rhs : v >= rhs) };
+    // A date kept as text is compared with a date, as it was when every typed date was text.
+    const date = isDateText(rhsRaw);
+    return { test: (x) => { const v = date && typeof x === "string" && isDateText(x) ? literal(x) : x; return typeof v === "number" && (op === "<" ? v < rhs : op === ">" ? v > rhs : op === "<=" ? v <= rhs : v >= rhs); } };
   }
   if (op === "=" || op === "<>") {
     const re = /[*?~]/.test(rhsRaw) ? wildcard(rhsRaw) : null;
@@ -536,7 +540,7 @@ const FUNCS: Record<string, Fn> = {
   },
   STDEV: (a, ev) => Math.sqrt(variance(a.map(ev))),
   VAR: (a, ev) => variance(a.map(ev)),
-  COUNT: (a, ev) => { let k = 0; each(a.map(ev), (v, fromRange) => { if (typeof v === "number" || (!fromRange && typeof toNum(v) === "number" && v !== null && v !== "")) k++; }); return k; },
+  COUNT: (a, ev) => { let k = 0; each(a.map(ev), (v, fromRange) => { if (typeof v === "number" || (!fromRange && typeof toNum(v) === "number" && v !== null && v !== "" && !(typeof v === "string" && isDateText(v)))) k++; }); return k; },
   COUNTA: (a, ev) => { let k = 0; each(a.map(ev), (v) => { if (v !== null && v !== "") k++; }); return k; },
   COUNTBLANK: (a, ev) => { let k = 0; const vs = a.map(ev); each(vs, (v) => { if (v === null || v === "") k++; }); for (const v of vs) if (isRange(v)) k += v.H * v.W - v.h * v.w; return k; },
   LARGE: (a, ev) => nth(a, ev, (x, y) => y - x),

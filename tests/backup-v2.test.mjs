@@ -185,7 +185,7 @@ test("Paint's pictures go in and come back, and only a PNG is taken for one", as
 
 test("a Forge 3D scene is counted and restored in the shape it is saved in, old or new", () => {
   const scene = { entities: [{ id: "a" }, { id: "b" }], lights: [] };
-  for (const saved of [scene, st({ scene })]) {
+  for (const saved of [scene, st({ scene }), { ...scene, ...st({ scene: { entities: [] } }), past: ["x"] }]) {
     assert.deepEqual(partsOf({ "webaios.forge.scene.v1": saved })[0].counts, ["2 3D objects"]);
     const out = planRestore(opened({ "webaios.forge.scene.v1": saved }), ALL, () => undefined);
     assert.deepEqual(JSON.parse(out["webaios.forge.scene.v1"]), st({ scene }));

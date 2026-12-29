@@ -15,6 +15,7 @@ import type { Doc, Block, Run } from "./doc";
 import { parsePage } from "./page";
 import { parseComments, placedComments } from "./comments";
 import type { Workbook } from "./formula";
+import { parseIsoDate } from "./numfmt";
 import { renameSheets } from "./sheetrefs";
 import { parseRules, type CondRule } from "./sheetcond";
 import { normaliseTheme, type Deck, type Slide, type Layout } from "./slides";
@@ -94,7 +95,7 @@ export function parseDoc(v: unknown): Doc {
 export interface CellFormat { b?: boolean; i?: boolean; align?: "left" | "center" | "right"; nf?: string; bg?: string; color?: string }
 export interface Freeze { rows: number; cols: number }
 export interface SheetFile {
-  /** 2 since a leading apostrophe marks text. An older file's apostrophes were plain characters. */
+  /** 2 since a leading apostrophe marks text and a typed date is a date. In an older file both were plain text. */
   v?: number;
   wb: Workbook;
   formats: Record<string, Record<string, CellFormat>>;
@@ -103,6 +104,9 @@ export interface SheetFile {
   cond?: Record<string, CondRule[]>;
 }
 export const SHEET_VERSION = 2;
+/** Plain text to the engine before version 2 and something else to today's: marked as text, or
+ *  the formulas of an old sheet would answer differently. */
+const wasText = (raw: string) => raw.startsWith("'") || parseIsoDate(raw.trim()) !== null;
 
 export function parseSheetFile(v: unknown): SheetFile {
   const o = isObj(v) ? v : {};
@@ -116,7 +120,7 @@ export function parseSheetFile(v: unknown): SheetFile {
     seen.add(name.toLowerCase());
     names.push(name);
     const cells: Record<string, string> = {};
-    if (isObj(s.cells)) for (const [a, val] of Object.entries(s.cells)) if (/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(a) && typeof val === "string" && val !== "") cells[a] = `${old && val.startsWith("'") ? "'" : ""}${val}`.slice(0, 32_000);
+    if (isObj(s.cells)) for (const [a, val] of Object.entries(s.cells)) if (/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(a) && typeof val === "string" && val !== "") cells[a] = `${old && wasText(val) ? "'" : ""}${val}`.slice(0, 32_000);
     return { name: str(s.name, 1000) || name, cells };
   });
   // Formulas, formats and the rest name a sheet as the file did, so they follow a name that had to change.

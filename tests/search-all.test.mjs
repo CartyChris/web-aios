@@ -164,6 +164,7 @@ test("office files give what was written, and pictures give nothing", () => {
   const text = (app, v) => officeText(app, JSON.stringify(v), read);
   assert.equal(text("writer", { title: "T", blocks: [{ t: "p", runs: [{ text: "Book the " }, { text: "ferry", b: true }] }] }), "Book the ferry");
   assert.equal(text("sheets", { wb: { sheets: [{ name: "Costs", cells: { A1: "Ferry", B1: "42" } }] } }), "Costs\nFerry\n42");
+  assert.equal(text("sheets", { wb: { sheets: [{ name: "Costs", cells: { A1: "2026-01-02" } }] } }), "Costs\n2026-01-02", "without the mark that says it is text");
   assert.match(text("impress", { slides: [{ layout: "content", title: "Trip", bullets: [{ text: "Oban" }], notes: "say hello" }] }), /Trip\nOban\nsay hello/);
   assert.equal(text("draw", { shapes: [{ id: "a", kind: "rect", text: "Start" }, { id: "b", kind: "line" }] }), "Start");
   assert.match(text("base", { tables: [{ name: "boats", columns: [{ name: "port", type: "text" }], rows: [["Oban"]] }] }), /boats\nport\nOban/);
