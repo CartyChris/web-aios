@@ -70,11 +70,10 @@ export default function Base({ args }: AppProps) {
   const saveResult = (res: QueryResult) => {
     const name = window.prompt("Name for the new table", "result");
     if (!name?.trim()) return;
-    try {
-      const t = tableFromResult(res, name, f.data.tables);
-      addTableOf(t, `add ${t.name}`);
-      setNote(`Saved ${t.rows.length.toLocaleString("en-US")} row${t.rows.length === 1 ? "" : "s"} as ${t.name}.${res.total ? ` The other ${(res.total - t.rows.length).toLocaleString("en-US")} did not fit.` : ""}`);
-    } catch (e) { setNote((e as Error).message); }
+    let t: Table;
+    try { t = tableFromResult(res, name, f.data.tables); } catch (e) { setNote((e as Error).message); return; }
+    addTableOf(t, `add ${t.name}`);
+    setNote(`Saved ${t.rows.length.toLocaleString("en-US")} row${t.rows.length === 1 ? "" : "s"} as ${t.name}.${res.total ? ` The other ${(res.total - t.rows.length).toLocaleString("en-US")} did not fit.` : ""}`);
   };
   const resultCsv = (res: QueryResult) => downloadBytes(`${base} query.csv`, toCsv([res.columns, ...res.rows.map((r) => r.map((v) => (v === null ? "" : String(v))))]), "text/csv");
   const startOver = () => { setPast([]); setPending(null); setTab({ kind: "table", i: 0 }); setResult(null); setNote(""); };
