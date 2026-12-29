@@ -73,6 +73,7 @@
     "src/lib/harness/passed.ts",
     "src/lib/mediactl.ts",
     "src/lib/loop-policy.ts",
+    "src/lib/loop-resume.ts",
     "src/lib/shell-mode.ts",
     "src/lib/aios-agent.ts",
     "src/lib/model-lists.ts",

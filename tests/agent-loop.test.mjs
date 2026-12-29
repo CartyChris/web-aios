@@ -56,3 +56,66 @@ test("an error after only empty rounds is reported as the reason, and one in rou
   model(() => { throw new Error("bad key"); });
   await assert.rejects(runAgentLoop({ objective: "x", maxIters: 3 }), /bad key/);
 });
+
+/* ── Carrying on a run that was cut off ──────────────────────────────────── */
+
+const abort = () => { const e = new Error("stopped"); e.name = "AbortError"; return e; };
+/** Run until call number `at`, which is cut off; returns the last checkpoint. */
+async function cutOff(opts, answer, at, costUsd) {
+  let saved = null;
+  const ctrl = new AbortController();
+  const calls = model((r, n, o) => { if (n === at) { ctrl.abort(); throw abort(); } return answer(r, n, o); }, costUsd);
+  const result = await runAgentLoop({ ...opts, signal: ctrl.signal, onEvent: (e) => { if (e.type === "checkpoint") saved = JSON.parse(JSON.stringify(e)); } });
+  return { saved, result, calls };
+}
+const failing = (r, n) => (r === "judge" ? FAIL : r === "act" ? `work from call ${n}` : `text ${n}`);
+
+test("stopped in round 3, resumed: only round 3 is run again, knowing what rounds 1 and 2 taught", async () => {
+  const opts = { objective: "x", maxIters: 4, judge: { model: "j", plansFirst: true, finalPass: true } };
+  const { saved, result } = await cutOff(opts, failing, 8);
+  assert.equal(result.stopped, "aborted");
+  assert.deepEqual([saved.iterations.length, saved.phase], [2, "round"]);
+  assert.ok(Math.abs(saved.spent - 0.06) < 1e-9);
+
+  const seen = [];
+  const calls = model(failing);
+  const r = await runAgentLoop({ ...opts, resume: saved, onEvent: (e) => { if (e.type === "iteration") seen.push(e.iteration.n); } });
+  assert.equal(roles(calls), "plan act judge plan act judge final");
+  assert.deepEqual(seen, [3, 4]);
+  assert.match(calls[0].prompt, /Iteration 1 failed[\s\S]*Iteration 2 failed/);
+  assert.match(calls[1].prompt, /work from call/);
+  assert.deepEqual([r.iterations.map((i) => i.n), r.stopped, r.final.source], [[1, 2, 3, 4], "iterations", "final-pass"]);
+  assert.ok(Math.abs(r.costUsd - 0.13) < 1e-9, "the first two rounds' cost is in the total");
+});
+
+test("a checkpoint from a crashed final pass runs the final pass and nothing else", async () => {
+  for (const [stopOnPass, answer, at, stopped, rounds] of [[false, failing, 7, "iterations", 2], [true, (r) => (r === "judge" ? PASS : "good"), 4, "converged", 1]]) {
+    const opts = { objective: "x", maxIters: 2, stopOnPass, judge: { model: "j", finalPass: true } };
+    const { saved } = await cutOff(opts, answer, at);
+    assert.deepEqual([saved.phase, saved.iterations.length], ["final", rounds]);
+    const calls = model(() => "the deliverable");
+    const r = await runAgentLoop({ ...opts, resume: saved });
+    assert.equal(roles(calls), "final");
+    assert.deepEqual([r.stopped, r.final.text], [stopped, "the deliverable"]);
+  }
+});
+
+test("the price cap counts what was spent before the resume", async () => {
+  const opts = { objective: "x", maxIters: 8, priceCapUsd: 1 };
+  const { saved } = await cutOff(opts, failing, 7, 0.1); // two rounds, $0.30 each
+  // The cut-off round had paid for part of its work: $0.75 in all, and a round costs about $0.30.
+  const none = model(failing, 0.1);
+  const r = await runAgentLoop({ ...opts, resume: { ...saved, spent: 0.75 } });
+  assert.deepEqual([roles(none), r.stopped, r.costUsd], ["", "price-cap", 0.75]);
+  const one = model(failing, 0.1);
+  const r2 = await runAgentLoop({ ...opts, resume: saved });
+  assert.deepEqual([roles(one), r2.stopped], ["plan act judge", "price-cap"]);
+  assert.ok(r2.costUsd <= 1);
+});
+
+test("a round whose output was not kept is not reported to the final pass as empty", async () => {
+  const its = [1, 2].map((n) => ({ n, plan: "p", action: n === 1 ? "" : "work", verdict: { pass: false, reason: "no" }, learning: "l", ms: 1, costUsd: 0.01, ...(n === 1 ? { dropped: true } : {}) }));
+  const calls = model(() => "done");
+  await runAgentLoop({ objective: "x", maxIters: 2, judge: { model: "j", finalPass: true }, resume: { iterations: its, spent: 0.02, phase: "final" } });
+  assert.match(calls[0].prompt, /Attempt 1\nPlan: p\nVerifier: no\nResult: \(not kept\)/);
+});

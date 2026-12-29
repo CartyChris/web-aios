@@ -149,6 +149,30 @@ export interface JudgeVote {
   p?: number;
 }
 
+/** One finished round of the loop. */
+export interface LoopIteration extends PolicyIteration {
+  learning: string;
+  ms: number;
+  costUsd: number;
+  /** Who planned and who acted, so a mixed-model run is legible afterwards. */
+  planner?: string;
+  actor?: string;
+  /** The act step came back empty the first time and was retried. */
+  rescued?: boolean;
+  /** Every judge's vote, so a panel verdict can be read judge by judge. */
+  votes?: JudgeVote[];
+  /** Gauntlet: what the red team found, and the bar this round was held to. */
+  defects?: Defect[];
+  bar?: string;
+  /** The files in this iteration's result, so each round can be tried on its own. */
+  files?: ExtractedFile[];
+  /** The output did not fit in the saved copy (lib/loop-resume.ts). Not the same as an empty one. */
+  dropped?: true;
+}
+
+/** "round": another round may follow. "final": the rounds are over. */
+export type LoopPhase = "round" | "final";
+
 export type Severity = "high" | "medium" | "low";
 
 export interface Defect {

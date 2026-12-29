@@ -5,7 +5,7 @@ import { pickJudgeModel } from "./providers";
 import { useSettings } from "@/kernel/settings";
 import {
   extractFiles, fallbackReport, isEmptyResult, nextIterationEstimate, pickResult, withinCap,
-  combineVotes, gauntletBar, clearsBar, parseDefects, shouldStop, type JudgeVote, type Defect,
+  combineVotes, gauntletBar, clearsBar, parseDefects, shouldStop, type JudgeVote, type Defect, type LoopIteration, type LoopPhase,
 } from "./loop-policy";
 import { parseAnswers } from "./s1/parse";
 import type { Decider, Questions } from "./s1/types";
@@ -34,27 +34,7 @@ export interface LoopModel {
   model?: string;
 }
 
-export interface LoopIteration {
-  n: number;
-  plan: string;
-  action: string;
-  verdict: { pass: boolean; reason: string } | null;
-  learning: string;
-  ms: number;
-  costUsd: number;
-  /** Who planned and who acted, so a mixed-model run is legible afterwards. */
-  planner?: string;
-  actor?: string;
-  /** The act step came back empty the first time and was retried. */
-  rescued?: boolean;
-  /** Every judge's vote, so a panel verdict can be read judge by judge. */
-  votes?: JudgeVote[];
-  /** Gauntlet: what the red team found, and the bar this round was held to. */
-  defects?: Defect[];
-  bar?: string;
-  /** The files in this iteration's result, so each round can be tried on its own. */
-  files?: LoopFile[];
-}
+export type { LoopIteration } from "./loop-policy";
 
 export interface LoopFile {
   path: string;
@@ -65,7 +45,9 @@ export type LoopEvent =
   | { type: "phase"; phase: string }
   | { type: "live"; text: string; reasoning?: string }
   | { type: "iteration"; iteration: LoopIteration }
-  | { type: "cost"; costUsd: number };
+  | { type: "cost"; costUsd: number }
+  /** Everything a later run needs to carry on from here (AgentLoopOptions.resume). */
+  | { type: "checkpoint"; iterations: LoopIteration[]; spent: number; phase: LoopPhase };
 
 export interface AgentLoopOptions {
   objective: string;
@@ -86,6 +68,9 @@ export interface AgentLoopOptions {
   jevJudge?: { decider: Decider; threshold: number };
   /** Turn the LLM judge off and let Jev judge alone. Default true. */
   llmJudge?: boolean;
+  /** Carry on a run that was cut off: finished rounds are not repeated, and
+   *  what they cost counts toward the price cap. */
+  resume?: { iterations: LoopIteration[]; spent: number; phase: LoopPhase };
   signal?: AbortSignal;
   onEvent?: (e: LoopEvent) => void;
 }
@@ -124,8 +109,8 @@ export async function runAgentLoop(opts: AgentLoopOptions): Promise<LoopResult> 
     ? { provider: opts.judge.provider ?? ai.provider, model: opts.judge.model, shared: opts.judge.model === ai.model && (opts.judge.provider ?? ai.provider) === ai.provider }
     : { provider: ai.provider, model: auto.model, shared: auto.shared };
 
-  const iterations: LoopIteration[] = [];
-  const learnings: string[] = [];
+  const iterations: LoopIteration[] = [...(opts.resume?.iterations ?? [])];
+  const learnings: string[] = iterations.map((i) => i.learning);
   const stopOnPass = opts.stopOnPass !== false;
   const dod = opts.definitionOfDone?.trim() || objective;
   let pendingVotes: JudgeVote[] | undefined;
@@ -191,13 +176,22 @@ high = the definition of done is not met or it does not work; medium = works but
     charge(r);
     return parseDefects(r.text);
   }
-  let spent = 0;
+  let spent = opts.resume?.spent ?? 0;
   let stopped: LoopResult["stopped"] = "iterations";
   let failure: string | undefined;
   const charge = (r: AskResult) => { spent += r.costUsd; emit({ type: "cost", costUsd: spent }); };
 
+  const stopsAfter = (i: LoopIteration) => shouldStop(!!i.verdict?.pass, { stopOnPass, gauntlet: !!opts.gauntlet, round: i.n });
+  const checkpoint = (phase: LoopPhase) => emit({ type: "checkpoint", iterations: [...iterations], spent, phase });
+
+  // Cut off after the last round: only the final pass is left, and the result
+  // still has to say why the rounds ended.
+  const roundsOver = opts.resume?.phase === "final";
+  const last = iterations.at(-1);
+  if (roundsOver) stopped = last && stopsAfter(last) ? "converged" : iterations.length >= maxIters ? "iterations" : "price-cap";
+
   try {
-    for (let n = 1; n <= maxIters; n++) {
+    for (let n = iterations.length + 1; !roundsOver && n <= maxIters; n++) {
       if (signal?.aborted) { stopped = "aborted"; break; }
       if (!withinCap(spent, priceCapUsd, nextIterationEstimate(iterations.map((i) => i.costUsd)))) { stopped = "price-cap"; break; }
 
@@ -293,7 +287,10 @@ high = the definition of done is not met or it does not work; medium = works but
       iterations.push(iteration);
       emit({ type: "iteration", iteration });
 
-      if (shouldStop(verdict.pass, { stopOnPass, gauntlet: !!opts.gauntlet, round: n })) { stopped = "converged"; break; }
+      const done = stopsAfter(iteration);
+      checkpoint(done || n >= maxIters ? "final" : "round");
+
+      if (done) { stopped = "converged"; break; }
       if (ai.budgetUsd > 0 && useSettings.getState().ai.spentUsd >= ai.budgetUsd) { stopped = "budget"; break; }
     }
   } catch (e) {
@@ -320,9 +317,10 @@ high = the definition of done is not met or it does not work; medium = works but
     const mayPass = wantsPass && !cutShort && withinCap(spent, priceCapUsd, nextIterationEstimate(iterations.map((i) => i.costUsd)));
     if (mustPass || mayPass) {
       const finisher = wantsPass ? judge : producer;
+      checkpoint("final");
       emit({ type: "phase", phase: `Final pass (${label(finisher)})` });
       try {
-        const history = iterations.map((it) => `### Attempt ${it.n}\nPlan: ${it.plan}\nVerifier: ${it.verdict?.reason ?? "-"}${it.action ? `\nResult:\n${it.action.slice(0, 12000)}` : "\nResult: (empty)"}`).join("\n\n");
+        const history = iterations.map((it) => `### Attempt ${it.n}\nPlan: ${it.plan}\nVerifier: ${it.verdict?.reason ?? "-"}${it.action ? `\nResult:\n${it.action.slice(0, 12000)}` : it.dropped ? "\nResult: (not kept)" : "\nResult: (empty)"}`).join("\n\n");
         const pass = await ask({
           messages: [{ role: "user", content: `Objective:\n${objective}\n\n${picked ? `Best result so far (attempt ${picked.n}, ${picked.source}):\n${picked.text}\n\n` : ""}Everything the loop tried:\n${history || "(nothing yet)"}` }],
           system: "You write the final deliverable for this objective, in full, now. Use what the attempts established and fix what the verifier said was missing. Output the complete artifact itself: every file in its own fenced code block, preceded by its file name on its own line. No plans, no apologies, no placeholders.",
