@@ -14,7 +14,7 @@ const bridges = (up) => { globalThis.fetch = async (url, init) => {
   calls.push(String(url));
   const base = Object.keys(up).find((b) => String(url).startsWith(b));
   if (!base) throw new TypeError("connection refused");
-  const known = new Headers(init?.headers).get("x-aurora-token") === up[base];
+  const known = up[base] === "" || new Headers(init?.headers).get("x-aurora-token") === up[base];
   if (String(url).endsWith("/health")) return Response.json({ version: "2.2.0", ...(known ? { root: "/home/me/ws" } : {}) });
   return Response.json({}, { status: known ? 200 : 401 });
 }; };

@@ -35,3 +35,10 @@ test("resource detection and a CSP that lands before any script", () => {
   const doc = appSrcDoc("<html><head><script>x()</script></head></html>");
   assert.ok(doc.indexOf("Content-Security-Policy") < doc.indexOf("<script>"));
 });
+
+test("the policy leads the document whatever the server's markup looks like", () => {
+  for (const html of ["<header>Report</header><script>x()</script>", "<!-- <head> --><script>x()</script>", "<!--><script>x()</script>--><head></head>", "<script>x()</script><head></head>", "<!doctype html><html lang=en><head><title>t</title></head></html>", ""]) {
+    const doc = appSrcDoc(html, `img-src "x"`);
+    assert.equal(doc, `<!doctype html><meta http-equiv="Content-Security-Policy" content="img-src &quot;x&quot;">${html}`);
+  }
+});
