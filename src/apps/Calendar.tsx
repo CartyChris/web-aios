@@ -5,11 +5,12 @@ import type { AppProps } from "@/kernel/types";
 import { bus } from "@/kernel/bus";
 import { useAlarms, newId } from "@/kernel/alarms";
 import { columns, dated, dayAt, dayKey, fits, importSummary, monthGrid, occurrences, readIcs, repeatText, reshaped, writeIcs, type Event, type Occurrence, type Repeat } from "@/lib/calendar";
-import { parseQuickAdd, toLocalIso, fromLocalIso } from "@/lib/quickadd";
+import { toLocalIso, fromLocalIso } from "@/lib/quickadd";
 import { download } from "@/lib/format";
 import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
-import { useTasks } from "./Tasks";
+import { useTasks } from "@/kernel/tasks";
+import { doneColumn, parseEntry } from "@/lib/tasks";
 import { useKeys, useSize } from "./_games";
 import { motionOn } from "@/shell/motion";
 
@@ -38,8 +39,8 @@ export default function Calendar({ win }: AppProps) {
 
   const days = view === "month" ? monthGrid(at.getFullYear(), at.getMonth(), first) : view === "week" ? Array.from({ length: 7 }, (_, i) => dayAt(at, i - ((at.getDay() - first + 7) % 7))) : [at];
   const from = days[0].getTime(), to = dayAt(days[days.length - 1], 1).getTime();
-  const last = columnsOf[columnsOf.length - 1]?.id;
-  const due: Occurrence[] = tasks.filter((t) => t.due !== undefined && !t.archivedAt && t.column !== last && t.due >= from && t.due < to)
+  const done = doneColumn(columnsOf);
+  const due: Occurrence[] = tasks.filter((t) => t.due !== undefined && !t.archivedAt && t.column !== done && t.due >= from && t.due < to)
       .map((t) => ({ start: t.due!, end: t.due! + (t.dueHasTime ? 1_800_000 : 0), ev: { id: `task:${t.id}`, title: t.title, start: t.due!, end: t.due!, allDay: !t.dueHasTime, repeat: "none", color: -1, remind: null } }));
   const all = [...occurrences(events, from, to), ...due].sort((a, b) => Number(b.ev.allDay) - Number(a.ev.allDay) || a.start - b.start);
   const on = (d: Date) => { const a = d.getTime(), b = dayAt(d, 1).getTime(); return all.filter((o) => o.start < b && (o.ev.allDay ? o.end >= a : Math.max(o.end, o.start + 1) > a)); };
@@ -52,10 +53,10 @@ export default function Calendar({ win }: AppProps) {
   const open = (o: Occurrence) => { if (o.ev.color < 0) bus.emit("app:open", { appId: "tasks" }); else setEdit(o.ev); };
   const save = (e: Event) => { set({ events: e.id ? events.map((x) => (x.id === e.id ? dated(reshaped(x, e)) : x)) : [...events, dated({ ...e, id: newId() })] }); setEdit(null); };
   const add = () => {
-    const q = parseQuickAdd(quick, new Date());
+    const q = parseEntry(quick, new Date());
     if (!q.title) return;
     const d = q.due === null ? at : new Date(q.due), start = q.hasTime ? d.getTime() : midnight(d).getTime();
-    set({ events: [...events, dated({ id: newId(), title: q.title, start, end: q.hasTime ? start + 3_600_000 : start, allDay: !q.hasTime, repeat: "none", color: 0, remind: q.hasTime ? 15 : null })] });
+    set({ events: [...events, dated({ id: newId(), title: q.title, start, end: q.hasTime ? start + 3_600_000 : start, allDay: !q.hasTime, repeat: q.repeat, rule: q.rule, color: 0, remind: q.hasTime ? 15 : null })] });
     setAt(midnight(d)); setQuick("");
   };
   const bring = async (f: File) => {
@@ -79,7 +80,7 @@ export default function Calendar({ win }: AppProps) {
         <button className="os-btn !py-1 text-[11.5px]" data-variant="primary" onClick={() => setEdit(draft(at))}><Icon name="plus" size={11} /> Event</button>
       </div>
       <div className="flex shrink-0 gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
-        <input className="os-input min-w-0 flex-1 !py-1 text-[12px]" value={quick} onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Quick add: dentist friday 2pm" aria-label="Quick add an event in plain words" />
+        <input className="os-input min-w-0 flex-1 !py-1 text-[12px]" value={quick} onChange={(e) => setQuick(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="Quick add: dentist friday 2pm, or gym every mon and thu 6pm" aria-label="Quick add an event in plain words" />
         <button className="os-btn !py-1 text-[11.5px]" onClick={() => file.current?.click()}>Import</button>
         <button className="os-btn !py-1 text-[11.5px]" disabled={!events.length} onClick={() => download("calendar.ics", writeIcs(events, new Date().toISOString().replace(/[-:]|\.\d+/g, "")), "text/calendar")}>Export</button>
         <input ref={file} type="file" accept=".ics,text/calendar" className="hidden" aria-label="Calendar file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void bring(f); }} />
@@ -148,7 +149,7 @@ function Editor({ ev, onSave, onClose, onDelete }: { ev: Event; onSave: (e: Even
         <select className="os-input !py-1" aria-label="Reminder" value={String(e.remind)} onChange={(x) => put({ remind: x.target.value === "null" ? null : Number(x.target.value) })}>{[...REMIND, ...(REMIND.some(([v]) => v === e.remind) ? [] : [[e.remind, `${e.remind} minutes before`] as [number, string]])].map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>)}</select>
         <textarea className="os-input min-h-14" placeholder="Notes" aria-label="Notes" value={e.notes ?? ""} onChange={(x) => put({ notes: x.target.value || undefined })} />
         <div className="flex gap-1.5" role="group" aria-label="Colour">{COLORS.map((c, i) => <button key={c} type="button" aria-label={["Blue", "Green", "Yellow", "Orange", "Red", "Purple"][i]} aria-pressed={e.color === i} className="h-6 w-6 rounded-full" style={{ background: c, outline: e.color === i ? "2px solid var(--text)" : undefined, outlineOffset: 2 }} onClick={() => put({ color: i })} />)}</div>
-        <p className="text-[10.5px] text-[var(--muted)]">Reminders ring while Web-AIOS is open in a tab.</p>
+        <p className="text-[10.5px] text-[var(--muted)]">Reminders ring while Web-AIOS is open in a tab. What you missed is listed when you come back.</p>
         <div className="flex gap-1.5">
           {onDelete && <button type="button" className="os-btn" onClick={onDelete}>Delete</button>}
           <div className="flex-1" />

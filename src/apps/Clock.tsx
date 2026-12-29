@@ -92,7 +92,7 @@ function Alarms() {
         <input className="os-input min-w-28 flex-1 !py-1.5 text-[12.5px]" aria-label="Alarm name" placeholder="Name (optional)" value={label} onChange={(e) => setLabel(e.target.value)} />
         <button className="os-btn" data-variant="primary" type="submit">Add alarm</button>
       </form>
-      {!alarms.length && <Empty icon="bell" title="No alarms" body="Alarms ring while Web-AIOS is open in a tab. A web page cannot wake a sleeping computer." />}
+      {!alarms.length && <Empty icon="bell" title="No alarms" body="Alarms ring while Web-AIOS is open in a tab. A web page cannot wake a sleeping computer, so missed ones are listed when you come back." />}
       {alarms.map((a) => {
         const next = nextRing(a, now);
         return (
