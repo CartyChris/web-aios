@@ -106,6 +106,7 @@
     "src/lib/forge-ops.ts",
     "src/lib/studio-kit.ts",
     "src/lib/studio-session.ts",
+    "src/lib/project-import.ts",
     "src/lib/dsh/context.ts",
     "src/lib/dsh/session.ts",
     "src/lib/dsh/loop.ts",

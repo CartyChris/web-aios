@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVFS, notifySaved, vfsSaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
-import { useStudio, useStudioRun, PASSES, attach, autoFix, commitFiles, editFile, generate, logLine, pass, patchProject, repair, rerun, setRun, startOver, stopStudio, takePrompt } from "@/kernel/studio";
+import { useStudio, useStudioRun, PASSES, attach, autoFix, commitFiles, editFile, generate, logLine, openProject, pass, patchProject, readProject, repair, rerun, setRun, startOver, stopStudio, takePrompt } from "@/kernel/studio";
 import { hostFrame, operable, type FrameHost } from "@/kernel/frames";
 import { useUserApps, type UserApp } from "@/kernel/userapps";
 import { UPGRADE_INTENTS, diffVersions } from "@/lib/appversions";
@@ -142,6 +142,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
   /** A step that would drop an unsaved project, waiting for an answer. */
   const [asking, setAsking] = useState<{ go: () => void } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const pickRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => attach(), []);
   useEffect(() => { if (initialPrompt) takePrompt(initialPrompt, windowId); }, [initialPrompt, windowId]);
@@ -182,10 +183,22 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
 
   /** Do it now, or ask first when it would drop work that is nowhere else. */
   const replacing = (go: () => void) => {
-    if (isUnsaved(project)) setAsking({ go });
+    // Read now, not when this was drawn: choosing files takes a while.
+    if (isUnsaved(useStudio.getState().project)) setAsking({ go });
     else go();
   };
   const pickTarget = (id: string) => { if (id !== targetId) replacing(() => { startOver(id); setDiffFor(null); }); };
+
+  const importFiles = async (picked: File[]) => {
+    if (!picked.length) return;
+    try {
+      const got = await readProject(picked);
+      const source = picked.length === 1 ? picked[0].name : `${picked.length} files`;
+      replacing(() => { openProject(got, source); setDiffFor(null); });
+    } catch (e) {
+      setRun({ error: e instanceof Error ? e.message : "That project could not be opened." });
+    }
+  };
 
   const install = () => {
     if (!files) return;
@@ -248,7 +261,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
             <button className="os-btn min-h-[28px] text-[11px]" onClick={() => setAsking(null)}>Keep it</button>
           </div>
         )}
-        {!busy && (message ?? NOTICE[project.notice ?? ""]) && (
+        {(message ?? (busy ? null : NOTICE[project.notice ?? ""])) && (
           <div role="status" className="mb-2 flex items-start gap-2 text-[11.5px] text-[var(--muted)]">
             <span className="min-w-0 flex-1">{message ?? NOTICE[project.notice ?? ""]}</span>
             <button className="os-icon-btn" aria-label="Dismiss" onClick={() => { setRun({ message: null }); patchProject({ notice: null }); }}><Icon name="close" size={11} /></button>
@@ -289,7 +302,17 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
             </button>
           ))}
         </div>
-        <div className="mb-1.5 text-[10.5px] text-[var(--muted)]">{target.blurb}</div>
+        <div className="mb-1.5 flex items-center gap-2">
+          <span className="min-w-0 flex-1 text-[10.5px] text-[var(--muted)]">{target.blurb}</span>
+          {/* No `accept`: iOS greys out every file type it does not know. */}
+          <input
+            ref={pickRef} type="file" multiple hidden aria-label="Project files"
+            onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ""; void importFiles(picked); }}
+          />
+          <button className="os-btn min-h-[28px] shrink-0 !py-1 text-[11px]" disabled={!!busy} onClick={() => pickRef.current?.click()} title="Open a project you already have: a .zip, or several files">
+            <Icon name="folder" size={11} className="mr-1" />Import project
+          </button>
+        </div>
 
         <div className="flex gap-1.5">
           <input

@@ -7,6 +7,9 @@ import { extractCode, explainNoCode } from "@/lib/extract-code";
 import { getTarget, FILE_FORMAT, parseProjectFiles, mergeProject, type ProjectFile } from "@/lib/scaffold";
 import { fixPrompt, pushBuildVersion, pushConsole, type ConsoleEntry } from "@/lib/studio-kit";
 import { blankProject, fitProject, parseProject, projectName, type StudioProject } from "@/lib/studio-session";
+import { importProblem, readImport, MAX_IMPORT_BYTES, type ImportedProject } from "@/lib/project-import";
+import { listZip, readZip } from "@/lib/office/zipread";
+import { readCapped } from "@/lib/read-capped";
 import { uid } from "@/lib/format";
 import { batchedStorage } from "./storage";
 import { followTabs } from "./follow-tabs";
@@ -97,6 +100,48 @@ export function startOver(targetId: string) {
   if (useStudioRun.getState().busy) return;
   patchProject({ ...blankProject(targetId, project().prompt) });
   setRun({ error: null, message: null, view: "preview", ...CLEAN, started: false });
+}
+
+/* ── opening a project the person has ────────────────────────────────────── */
+
+const TOO_BIG = `AI Studio opens projects of up to ${MAX_IMPORT_BYTES / 1024 / 1024} MB, and this one is bigger. Leave out folders such as node_modules, .git and dist, then try again.`;
+
+async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([bytes.slice().buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  // An archive can lie about its sizes, so stop where the limit is and not where it says.
+  const out = await readCapped(stream, MAX_IMPORT_BYTES);
+  if (!out) throw new Error(TOO_BIG);
+  return out;
+}
+
+/** Read a .zip, or several loose files. Throws, in words for the person, when it cannot be opened. */
+export async function readProject(picked: File[]): Promise<ImportedProject> {
+  const bytesOf = async (f: File) => new Uint8Array(await f.arrayBuffer());
+  const check = (list: Array<{ path: string; size: number }>) => { const p = importProblem(list); if (p) throw new Error(p); };
+  const zip = picked.length === 1 && /\.zip$/i.test(picked[0].name) ? picked[0] : null;
+  if (zip) {
+    if (zip.size > 2 * MAX_IMPORT_BYTES) throw new Error(TOO_BIG);
+    const bytes = await bytesOf(zip);
+    check(listZip(bytes));
+    return readImport(zip.name, await readZip(bytes, inflate, { maxEntryBytes: MAX_IMPORT_BYTES, maxTotalBytes: 2 * MAX_IMPORT_BYTES }));
+  }
+  if (picked.some((f) => /\.zip$/i.test(f.name))) throw new Error("Choose one .zip, or several files that are not zipped.");
+  const pathOf = (f: File) => f.webkitRelativePath || f.name;
+  check(picked.map((f) => ({ path: pathOf(f), size: f.size })));
+  const page = picked.find((f) => /\.html?$/i.test(f.name) && picked.length === 1);
+  return readImport(page?.name ?? "Imported project", await Promise.all(picked.map(async (f): Promise<[string, Uint8Array]> => [pathOf(f), await bytesOf(f)])));
+}
+
+/** Show it as the current project, in place of the last one. */
+export function openProject(p: ImportedProject, source: string) {
+  if (useStudioRun.getState().busy) { setRun({ message: "Something is still running. Stop it, then import again." }); return; }
+  if (!p.files.length) { setRun({ error: "There are no text files in there to open." }); return; }
+  const first = ["index.html", "README.md"].map((n) => p.files.find((f) => f.path === n)?.path).find(Boolean) ?? p.files[0].path;
+  // The person has these files, so nothing is lost if they go. A change makes it unsaved.
+  commitFiles(p.files, `Imported: ${source}`, { ...blankProject(p.targetId, project().prompt), name: p.name, openFile: first, saved: true });
+  const left = p.skipped.length ? ` Left out ${p.skipped.length} that ${p.skipped.length === 1 ? "is" : "are"} not text or may hold keys, so an export will not have ${p.skipped.length === 1 ? "it" : "them"}: ${p.skipped.slice(0, 5).join(", ")}${p.skipped.length > 5 ? " and more" : ""}.` : "";
+  setRun({ error: null, message: `Opened ${p.files.length} file${p.files.length === 1 ? "" : "s"}.${left}`, view: "preview" });
+  rerun();
 }
 
 /* ── the run ─────────────────────────────────────────────────────────────── */
@@ -221,6 +266,9 @@ export async function generate(windowId?: string) {
 /** Files a model has no use for when it changes the project. */
 const NOT_SENT = /(^|\/)(README\.md|\.gitignore|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/;
 
+/** Around 200,000 tokens, more than most models read. */
+const MAX_SENT = 800_000;
+
 /** One refinement over the CURRENT files, so the fix loop's second attempt sees the first one's
  *  result. Multi-file projects send the whole tree and get the changed files back — a patch
  *  format would be cheaper and is exactly where models produce half-applied edits. */
@@ -235,6 +283,7 @@ async function passOnce(kind: string, instruction: string, signal: AbortSignal, 
     commitFiles(files.map((f) => (f.path === "index.html" ? { ...f, content: code } : f)), label);
   } else {
     const source = files.filter((f) => !NOT_SENT.test(f.path)).map((f) => `=== ${f.path} ===\n${f.content}`).join("\n");
+    if (source.length > MAX_SENT) throw new Error(`This project is too big to send to a model in one go (${Math.round(source.length / 1000).toLocaleString()} thousand characters). Edit its files here by hand, or import only the part to change.`);
     const changed = parseProjectFiles(await reply(`${instruction}\n\n${FILE_FORMAT}\n\nReturn ONLY the files you actually changed. Write each one in full.`, source, 24000, signal, onChars));
     if (!changed.length) throw new Error("That pass returned no files.");
     commitFiles(mergeProject(files, changed), label);

@@ -198,6 +198,39 @@ function shellBody(files: ProjectFile[]): { body: string; entryHint: string | nu
 
 const esc = (s: string) => s.replace(/<\/script>/gi, "<\\/script>");
 
+const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined) ?? null;
+
+/** A plain website: a page with its own scripts and styles beside it and nothing to build. It
+ *  runs as it is once those are put into the page. null when it is some other kind of project. */
+function staticPage(files: ProjectFile[]): string | null {
+  const page = files.find((f) => f.path === "index.html");
+  if (!page || files.some((f) => f.path === "package.json" || /\.(tsx?|jsx)$/.test(f.path))) return null;
+  const local = (url: string | null) => {
+    if (!url || /^([a-z][\w+.-]*:|\/\/)/i.test(url)) return undefined;
+    const at = join("", url.split(/[?#]/)[0]);
+    return files.find((f) => f.path === at);
+  };
+  const scripts = /<script\b[^>]*>\s*<\/script>/gi;
+  // Modules may import each other, which is the linker's work.
+  if ([...page.content.matchAll(scripts)].some(([t]) => attr(t, "type") === "module" && local(attr(t, "src")))) return null;
+  const late: string[] = [];
+  const html = page.content
+    .replace(/<link\b[^>]*>/gi, (t) => {
+      const css = /stylesheet/i.test(attr(t, "rel") ?? "") ? local(attr(t, "href")) : undefined;
+      return css ? `<style>${css.content.replace(/<\/style/gi, "<\\/style")}</style>` : t;
+    })
+    .replace(scripts, (t) => {
+      const js = local(attr(t, "src"));
+      if (!js) return t;
+      const code = `<script>${js.content.replace(/<\/script/gi, "<\\/script")}</script>`;
+      // An inline script cannot be deferred, so one that was goes last.
+      if (/\s(defer|async)\b/i.test(t)) { late.push(code); return ""; }
+      return code;
+    });
+  const end = html.toLowerCase().lastIndexOf("</body>");
+  return end < 0 ? html + late.join("") : html.slice(0, end) + late.join("") + html.slice(end);
+}
+
 export function buildPreview(files: ProjectFile[], targetId: string): PreviewResult {
   // One document that already is the app.
   const single = files.find((f) => f.path === "index.html");
@@ -214,6 +247,9 @@ export function buildPreview(files: ProjectFile[], targetId: string): PreviewRes
     unreal: "Unreal projects open in the Unreal editor. Export it, right-click the .uproject to generate project files — or drive the editor live from the MCP tab.",
   };
   if (NO_BROWSER[targetId]) return { reason: NO_BROWSER[targetId] };
+
+  const page = staticPage(files);
+  if (page) return { html: page, note: "The page with its own scripts and styles put in. Pictures and other linked files are not shown." };
 
   const sources = files.filter((f) => SOURCE_RE.test(f.path) || f.path.endsWith(".css"));
   if (!sources.length) return { reason: "No source files to run yet." };
