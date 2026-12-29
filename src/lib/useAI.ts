@@ -5,11 +5,14 @@ import { useCallback, useRef, useState } from "react";
 import { useSettings } from "@/kernel/settings";
 import { assistantSteeringLine } from "@/lib/petmind";
 import { bus } from "@/kernel/bus";
-import { getProvider, estimateCost, estimateTokens } from "./providers";
+import { getProvider } from "./providers";
+import { chargeFor, mergeUsage, priceFor, type Charge } from "./ai-cost";
 import { streamChat, messageText, ToolCallAccumulator, type ChatMessage, type ToolCall, type ToolSpec } from "./ai-transport";
 import { promptOnDevice } from "./ondevice";
 import { promptGguf } from "@/kernel/gguf-engine";
 import { localModelFetch } from "@/kernel/bridge";
+import { recordSpend } from "@/kernel/ai-spend";
+import { useModelCatalog } from "@/kernel/modelcatalog";
 
 export interface AskOptions {
   messages: ChatMessage[];
@@ -45,11 +48,19 @@ export interface AskOptions {
   tools?: ToolSpec[];
   /** Fires once per complete tool call after the stream settles. */
   onToolCall?: (call: ToolCall) => void;
+  /** What the call was charged, however it ended. A stopped or failed call
+   *  throws, so this is the only way to learn what it used. Fires twice when an
+   *  empty answer is retried. */
+  onCharge?: (charge: Charge) => void;
 }
 
 export interface AskResult {
   text: string;
   costUsd: number;
+  /** False when the model has no known price and `costUsd` is a stand-in. */
+  priceKnown: boolean;
+  tokensIn: number;
+  tokensOut: number;
   ms: number;
   /** The model's thinking, when it streamed any. */
   reasoning?: string;
@@ -129,7 +140,7 @@ export async function ask(opts: AskOptions): Promise<AskResult> {
     reasoningEffort: "low",
     system: `${opts.system ?? s.ai.systemPrompt ?? ""}\n\nYour previous attempt produced no answer text${first.finish === "length" ? " because it ran out of tokens while thinking" : ""}. Think briefly, then write the final answer itself in full.`.trim(),
   });
-  return { ...second, costUsd: first.costUsd + second.costUsd, ms: first.ms + second.ms, rescued: true };
+  return { ...second, costUsd: first.costUsd + second.costUsd, tokensIn: first.tokensIn + second.tokensIn, tokensOut: first.tokensOut + second.tokensOut, ms: first.ms + second.ms, rescued: true };
 }
 
 async function askOnce(opts: AskOptions): Promise<AskResult> {
@@ -146,17 +157,22 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
     ...opts.messages.filter((m) => m.role !== "system"),
   ];
 
-  if (s.ai.budgetUsd > 0 && s.ai.spentUsd >= s.ai.budgetUsd) {
+  const price = priceFor(providerId, model, useModelCatalog.getState().lists[providerId]?.models?.find((m) => m.id === model));
+  // A model on this computer costs nothing, so an empty budget is no reason to refuse it.
+  if (price.source !== "local" && s.ai.budgetUsd > 0 && s.ai.spentUsd >= s.ai.budgetUsd) {
     throw new Error(`AI budget of $${s.ai.budgetUsd.toFixed(2)} reached. Raise it in Settings → AI to continue.`);
   }
 
   const started = performance.now();
+  const startedAt = Date.now();
   let text = "";
   let reasoning = "";
   let finish: AskResult["finish"];
   let usage = { inputTokens: 0, outputTokens: 0 };
   const calls = new ToolCallAccumulator();
 
+  // Stopped before it began: nothing will leave this page, so nothing is charged.
+  const unsent = Boolean(opts.signal?.aborted);
   const spanId = nextSpanId();
   const spanParent = opts.trace?.parentId ?? ambientParent?.parentId ?? null;
   const spanName = opts.trace?.name ?? `${providerId} · ${model}`;
@@ -166,132 +182,142 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
       parentId: spanParent,
       name: spanName,
       kind: "model",
-      startedAt: Date.now(),
+      startedAt,
       runId: opts.trace?.runId ?? ambientParent?.runId,
       role: opts.trace?.role ?? "llm",
       ...fields,
     });
   emitSpan({});
 
-  const baseUrl = s.ai.baseUrls[providerId] || provider.baseUrl;
-  const apiKey = s.ai.keys[providerId] ?? "";
+  // Every way out of the call goes through here once, so a stopped or failed
+  // one is still charged for what it used and its span is still closed.
+  const settle = (outcome: "done" | "stopped" | "failed", error?: string): Charge => {
+    const charge = chargeFor({
+      price, usage, outcome,
+      sent: messages.map(messageText).join(" "),
+      // Thinking is billed as output, so an estimate that ignores it undercounts
+      // exactly the calls that cost the most.
+      received: text + reasoning + calls.result().map((c) => c.args).join(""),
+    });
+    recordSpend(charge);
+    // Truncated: a span is a receipt, and a receipt that carries every token of
+    // every reply will exhaust the origin's storage quota and take unrelated
+    // stores down with it.
+    emitSpan({
+      endedAt: Date.now(), tokensIn: charge.tokensIn, tokensOut: charge.tokensOut, costUsd: charge.costUsd, text: text.slice(0, 4000),
+      ...(charge.priceKnown ? {} : { priceUnknown: true }), ...(charge.estimated ? { estimated: true } : {}), ...(error ? { error } : {}),
+    });
+    opts.onCharge?.(charge);
+    return charge;
+  };
 
-  if (providerId === "bridge") {
-    // A local CLI through the Bridge daemon: one request, one answer (the CLI
-    // prints its reply when it finishes, so there is nothing to stream).
-    const which = parseBridgeModel(model);
-    if (!which) throw new Error(`"${model}" is not a Bridge CLI. Use claude, claude:<model> or codex.`);
-    if (!apiKey) throw new Error("Paste the Bridge pairing token as the key for the Bridge provider (Settings > Providers). Start the daemon from the Bridge app first.");
-    const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/ai`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-aurora-token": apiKey },
-      body: JSON.stringify({ cli: which.cli, model: which.model, system: system ?? "", prompt: transcriptPrompt(messages) }),
-      signal: opts.signal,
-    }).catch((e: unknown) => { throw new Error(`Could not reach the Bridge at ${baseUrl} (${(e as Error).message}). Is the daemon running? From an https page some browsers block localhost; see the Bridge app.`); });
-    const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string; stderr?: string };
-    if (!res.ok) throw new Error(`Bridge ${which.cli}: ${body.error ?? res.status}${body.stderr ? ` -- ${body.stderr.slice(-300)}` : ""}`);
-    text = body.text ?? "";
-    opts.onDelta?.(text, text);
-  } else if (providerId === "browser") {
-    // The on-device model. Usage is estimated below from text length; it costs nothing.
-    for await (const delta of promptOnDevice(system ?? "", messages, opts.signal)) {
-      text += delta;
-      opts.onDelta?.(delta, text);
-    }
-  } else if (providerId === "gguf") {
-    // The user's own GGUF file, run in this page. Costs nothing; usage is estimated below.
-    for await (const delta of promptGguf(model, system ?? "", messages, { signal: opts.signal, temperature: opts.temperature ?? s.ai.temperature, maxTokens: opts.maxTokens ?? s.ai.maxTokens })) {
-      text += delta;
-      opts.onDelta?.(delta, text);
-    }
-  } else if (provider.local) {
-    for await (const chunk of streamChat({
-      dialect: provider.dialect, baseUrl, apiKey, model, messages,
-      // Ollama / LM Studio through the paired bridge, past their CORS allowlist.
-      fetchImpl: localModelFetch(providerId, baseUrl),
-      temperature: opts.temperature ?? s.ai.temperature,
-      maxTokens: opts.maxTokens ?? s.ai.maxTokens,
-      web: opts.web ?? s.ai.webAccess,
-      reasoningEffort: opts.reasoningEffort,
-      ...(opts.tools?.length ? { tools: opts.tools } : {}),
-      signal: opts.signal,
-    })) {
-      if (chunk.delta) { text += chunk.delta; opts.onDelta?.(chunk.delta, text); }
-      if (chunk.toolCalls) calls.add(chunk.toolCalls);
-      if (chunk.reasoning) { reasoning += chunk.reasoning; opts.onReasoning?.(chunk.reasoning, reasoning); }
-      if (chunk.finish) finish = chunk.finish;
-      if (chunk.usage) usage = chunk.usage;
-      if (chunk.done) break;
-    }
-  } else {
-    const res = await fetch("/api/ai/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        provider: providerId, model, messages,
+  try {
+    const baseUrl = s.ai.baseUrls[providerId] || provider.baseUrl;
+    const apiKey = s.ai.keys[providerId] ?? "";
+
+    if (providerId === "bridge") {
+      // A local CLI through the Bridge daemon: one request, one answer (the CLI
+      // prints its reply when it finishes, so there is nothing to stream).
+      const which = parseBridgeModel(model);
+      if (!which) throw new Error(`"${model}" is not a Bridge CLI. Use claude, claude:<model> or codex.`);
+      if (!apiKey) throw new Error("Paste the Bridge pairing token as the key for the Bridge provider (Settings > Providers). Start the daemon from the Bridge app first.");
+      const res = await fetch(`${baseUrl.replace(/\/+$/, "")}/ai`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-aurora-token": apiKey },
+        body: JSON.stringify({ cli: which.cli, model: which.model, system: system ?? "", prompt: transcriptPrompt(messages) }),
+        signal: opts.signal,
+      }).catch((e: unknown) => { throw new Error(`Could not reach the Bridge at ${baseUrl} (${(e as Error).message}). Is the daemon running? From an https page some browsers block localhost; see the Bridge app.`); });
+      const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string; stderr?: string };
+      if (!res.ok) throw new Error(`Bridge ${which.cli}: ${body.error ?? res.status}${body.stderr ? ` -- ${body.stderr.slice(-300)}` : ""}`);
+      text = body.text ?? "";
+      opts.onDelta?.(text, text);
+    } else if (providerId === "browser") {
+      // The on-device model. Usage is estimated below from text length; it costs nothing.
+      for await (const delta of promptOnDevice(system ?? "", messages, opts.signal)) {
+        text += delta;
+        opts.onDelta?.(delta, text);
+      }
+    } else if (providerId === "gguf") {
+      // The user's own GGUF file, run in this page. Costs nothing; usage is estimated below.
+      for await (const delta of promptGguf(model, system ?? "", messages, { signal: opts.signal, temperature: opts.temperature ?? s.ai.temperature, maxTokens: opts.maxTokens ?? s.ai.maxTokens })) {
+        text += delta;
+        opts.onDelta?.(delta, text);
+      }
+    } else if (provider.local) {
+      for await (const chunk of streamChat({
+        dialect: provider.dialect, baseUrl, apiKey, model, messages,
+        // Ollama / LM Studio through the paired bridge, past their CORS allowlist.
+        fetchImpl: localModelFetch(providerId, baseUrl),
         temperature: opts.temperature ?? s.ai.temperature,
         maxTokens: opts.maxTokens ?? s.ai.maxTokens,
-        apiKey: apiKey || undefined,
-        baseUrl: s.ai.baseUrls[providerId] || undefined,
         web: opts.web ?? s.ai.webAccess,
         reasoningEffort: opts.reasoningEffort,
         ...(opts.tools?.length ? { tools: opts.tools } : {}),
-      }),
-      signal: opts.signal,
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}` }));
-      const message = err.error ?? "Request failed.";
-      emitSpan({ endedAt: Date.now(), error: message });
-      throw new Error(message);
-    }
-    if (!res.body) {
-      emitSpan({ endedAt: Date.now(), error: "No response stream." });
-      throw new Error("No response stream.");
-    }
+        signal: opts.signal,
+      })) {
+        if (chunk.delta) { text += chunk.delta; opts.onDelta?.(chunk.delta, text); }
+        if (chunk.toolCalls) calls.add(chunk.toolCalls);
+        if (chunk.reasoning) { reasoning += chunk.reasoning; opts.onReasoning?.(chunk.reasoning, reasoning); }
+        if (chunk.finish) finish = chunk.finish;
+        if (chunk.usage) usage = mergeUsage(usage, chunk.usage);
+        if (chunk.done) break;
+      }
+    } else {
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: providerId, model, messages,
+          temperature: opts.temperature ?? s.ai.temperature,
+          maxTokens: opts.maxTokens ?? s.ai.maxTokens,
+          apiKey: apiKey || undefined,
+          baseUrl: s.ai.baseUrls[providerId] || undefined,
+          web: opts.web ?? s.ai.webAccess,
+          reasoningEffort: opts.reasoningEffort,
+          ...(opts.tools?.length ? { tools: opts.tools } : {}),
+        }),
+        signal: opts.signal,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `${res.status} ${res.statusText}` }));
+        throw new Error(err.error ?? "Request failed.");
+      }
+      if (!res.body) throw new Error("No response stream.");
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    outer: while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const frames = buf.split(/\n\n/);
-      buf = frames.pop() ?? "";
-      for (const frame of frames) {
-        const line = frame.split("\n").find((l) => l.startsWith("data:"));
-        if (!line) continue;
-        const evt = JSON.parse(line.slice(5).trim()) as { delta?: string; reasoning?: string; finish?: AskResult["finish"]; usage?: typeof usage; error?: string; done?: boolean; toolCalls?: Parameters<ToolCallAccumulator["add"]>[0] };
-        if (evt.error) throw new Error(evt.error);
-        if (evt.toolCalls) calls.add(evt.toolCalls);
-        if (evt.delta) { text += evt.delta; opts.onDelta?.(evt.delta, text); }
-        if (evt.reasoning) { reasoning += evt.reasoning; opts.onReasoning?.(evt.reasoning, reasoning); }
-        if (evt.finish) finish = evt.finish;
-        if (evt.usage) usage = evt.usage;
-        if (evt.done) break outer;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      outer: while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const frames = buf.split(/\n\n/);
+        buf = frames.pop() ?? "";
+        for (const frame of frames) {
+          const line = frame.split("\n").find((l) => l.startsWith("data:"));
+          if (!line) continue;
+          const evt = JSON.parse(line.slice(5).trim()) as { delta?: string; reasoning?: string; finish?: AskResult["finish"]; usage?: typeof usage; error?: string; done?: boolean; toolCalls?: Parameters<ToolCallAccumulator["add"]>[0] };
+          if (evt.error) throw new Error(evt.error);
+          if (evt.toolCalls) calls.add(evt.toolCalls);
+          if (evt.delta) { text += evt.delta; opts.onDelta?.(evt.delta, text); }
+          if (evt.reasoning) { reasoning += evt.reasoning; opts.onReasoning?.(evt.reasoning, reasoning); }
+          if (evt.finish) finish = evt.finish;
+          if (evt.usage) usage = mergeUsage(usage, evt.usage);
+          if (evt.done) break outer;
+        }
       }
     }
+  } catch (e) {
+    const stopped = (opts.signal?.aborted || (e as Error)?.name === "AbortError") && !unsent;
+    settle(stopped ? "stopped" : "failed", stopped || unsent ? "Stopped before it finished." : e instanceof Error ? e.message : "Request failed.");
+    throw e;
   }
 
-  // Providers that omit usage still need a budget estimate, so fall back to a
-  // character-count approximation rather than silently charging nothing.
-  const inTok = usage.inputTokens || estimateTokens(messages.map(messageText).join(" "));
-  // Thinking is billed as output, so an estimate that ignores it undercounts
-  // exactly the calls that cost the most.
-  const outTok = usage.outputTokens || estimateTokens(text + reasoning);
-  const costUsd = estimateCost(model, inTok, outTok);
-  useSettings.getState().setAI("spentUsd", +(s.ai.spentUsd + costUsd).toFixed(6));
+  const charge = settle("done");
   const ms = Math.round(performance.now() - started);
-
-  // Truncated: a span is a receipt, and a receipt that carries every token of
-  // every reply will exhaust the origin's storage quota and take unrelated
-  // stores down with it.
-  emitSpan({ endedAt: Date.now(), tokensIn: inTok, tokensOut: outTok, costUsd, text: text.slice(0, 4000) });
-
   const toolCalls = calls.result();
   for (const c of toolCalls) opts.onToolCall?.(c);
-  return { text, costUsd, ms, ...(reasoning ? { reasoning } : {}), ...(finish ? { finish } : {}), ...(toolCalls.length ? { toolCalls } : {}) };
+  return { text, costUsd: charge.costUsd, priceKnown: charge.priceKnown, tokensIn: charge.tokensIn, tokensOut: charge.tokensOut, ms, ...(reasoning ? { reasoning } : {}), ...(finish ? { finish } : {}), ...(toolCalls.length ? { toolCalls } : {}) };
 }
 
 /** Layer the user's chosen voice and their "about you" note over a task

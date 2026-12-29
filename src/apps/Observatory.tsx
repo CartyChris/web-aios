@@ -9,6 +9,8 @@ import { Tabs, Empty, CopyButton } from "./_ui";
 import { useSpans } from "@/kernel/spans";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { useUnpricedNote } from "@/kernel/ai-spend";
+import { costLabel } from "@/lib/ai-cost";
 import { filterSpans, costPerTask, type SpanFilter } from "@/lib/span-query";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -31,6 +33,10 @@ export interface Span {
   tokensIn?: number;
   tokensOut?: number;
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
+  /** Tokens were worked out from the text; the provider sent no count. */
+  estimated?: boolean;
   text?: string;
   error?: string;
 }
@@ -83,6 +89,7 @@ export default function Observatory({}: AppProps) {
   // The ring lives in the kernel now: a trace you lose by closing the window
   // is exactly the trace you wanted afterwards.
   const spanStore = useSpans();
+  const unpriced = useUnpricedNote();
   const spans = spanStore.spans as unknown as Span[];
   const [tab, setTab] = useState("spans");
   const [sel, setSel] = useState<string | null>(null);
@@ -181,8 +188,8 @@ export default function Observatory({}: AppProps) {
                       <div>kind: {selected.kind}</div>
                       <div>started: {relTime(selected.startedAt)}</div>
                       {selected.endedAt && <div>duration: {((selected.endedAt - selected.startedAt) / 1000).toFixed(2)}s</div>}
-                      {selected.costUsd !== undefined && <div>cost: ~${selected.costUsd.toFixed(5)}</div>}
-                      {selected.tokensIn !== undefined && <div>tokens: {selected.tokensIn} in / {selected.tokensOut ?? 0} out</div>}
+                      {selected.costUsd !== undefined && <div>cost: {costLabel({ costUsd: selected.costUsd, priceKnown: !selected.priceUnknown })}</div>}
+                      {selected.tokensIn !== undefined && <div>tokens: {selected.tokensIn} in / {selected.tokensOut ?? 0} out{selected.estimated ? " (estimate)" : ""}</div>}
                     </div>
                     {selected.error && <div className="mt-2 text-[11px] text-[var(--danger)]">{selected.error}</div>}
                     {selected.text && (
@@ -273,8 +280,9 @@ export default function Observatory({}: AppProps) {
                 <div className="h-full rounded-full" style={{ width: `${Math.min(100, (settings.ai.spentUsd / Math.max(0.0001, settings.ai.budgetUsd)) * 100)}%`, background: "var(--accent)" }} />
               </div>
               <div className="mt-2 text-[10.5px] text-[var(--muted)]">
-                All figures are estimates from token counts and a published price table, not billed amounts.
+                All figures are estimates from token counts and published prices, not billed amounts.
               </div>
+              {unpriced && <div className="mt-1 text-[11px] text-[var(--os-warn)]">{unpriced}</div>}
             </div>
           </div>
         )}
@@ -298,7 +306,7 @@ function SpanNode({ span, all, depth, sel, onSelect }: { span: Span; all: Span[]
         </span>
         <span className="min-w-0 flex-1 truncate">{span.name}</span>
         {dur > 0 && <span className="shrink-0 text-[10px] text-[var(--muted)]">{(dur / 1000).toFixed(2)}s</span>}
-        {span.costUsd !== undefined && span.costUsd > 0 && <span className="shrink-0 text-[10px] text-[var(--muted)]">${span.costUsd.toFixed(4)}</span>}
+        {span.costUsd !== undefined && span.costUsd > 0 && <span className="shrink-0 text-[10px] text-[var(--muted)]" title={span.priceUnknown ? "Price unknown: a cautious stand-in" : undefined}>{span.priceUnknown ? "?" : ""}${span.costUsd.toFixed(4)}</span>}
       </button>
       {children.map((c) => <SpanNode key={c.id} span={c} all={all} depth={depth + 1} sel={sel} onSelect={onSelect} />)}
     </>

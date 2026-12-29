@@ -10,6 +10,7 @@ import type { AppProps } from "@/kernel/types";
 import { bytes, relTime } from "@/lib/format";
 import { Tabs } from "./_ui";
 import { Icon } from "@/shell/icons";
+import { useUnpricedNote } from "@/kernel/ai-spend";
 
 /** System Monitor — live processes, storage, an event log and AI spend. */
 interface Ev { ts: number; event: string; payload: string }
@@ -18,6 +19,7 @@ export default function Monitor({}: AppProps) {
   const wm = useWM();
   const vfs = useVFS();
   const s = useSettings();
+  const unpriced = useUnpricedNote();
   const [tab, setTab] = useState("processes");
   const [events, setEvents] = useState<Ev[]>([]);
   const [mem, setMem] = useState<{ used: number; limit: number } | null>(null);
@@ -140,7 +142,7 @@ export default function Monitor({}: AppProps) {
               good={!mem || mem.used / mem.limit < 0.8}
             />
             <Stat label="Filesystem" value={`${usage.count} files · ${bytes(usage.bytes)}`} bar={(usage.bytes / (5 * 1024 * 1024)) * 100} good={usage.bytes < 4e6} />
-            <Stat label="AI spend (est.)" value={`$${s.ai.spentUsd.toFixed(4)} / $${s.ai.budgetUsd.toFixed(2)}`} bar={(s.ai.spentUsd / Math.max(0.0001, s.ai.budgetUsd)) * 100} good={s.ai.spentUsd < s.ai.budgetUsd * 0.85} />
+            <Stat label="AI spend (est.)" value={`$${s.ai.spentUsd.toFixed(4)} / $${s.ai.budgetUsd.toFixed(2)}`} bar={(s.ai.spentUsd / Math.max(0.0001, s.ai.budgetUsd)) * 100} good={s.ai.spentUsd < s.ai.budgetUsd * 0.85} note={unpriced} />
             <div className="os-card sm:col-span-2">
               <div className="os-label mb-1.5">Environment</div>
               <div className="space-y-0.5 text-[11.5px]">
@@ -181,7 +183,7 @@ export default function Monitor({}: AppProps) {
   );
 }
 
-function Stat({ label, value, bar, good }: { label: string; value: string; bar: number; good: boolean }) {
+function Stat({ label, value, bar, good, note }: { label: string; value: string; bar: number; good: boolean; note?: string | null }) {
   return (
     <div className="os-card">
       <div className="mb-1 flex items-baseline justify-between">
@@ -191,6 +193,7 @@ function Stat({ label, value, bar, good }: { label: string; value: string; bar: 
       <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
         <div className="h-full rounded-full transition-all" style={{ width: `${Math.min(100, Math.max(0, bar))}%`, background: good ? "var(--ok)" : "var(--warn)" }} />
       </div>
+      {note && <div className="mt-1 text-[11px] text-[var(--os-warn)]">{note}</div>}
     </div>
   );
 }
