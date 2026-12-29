@@ -53,3 +53,28 @@ test("video jobs: the line says how long ago", () => {
   assert.equal(J.jobLine(job("a", { startedAt: 0 }), 5000), "A video you started just now is still being made.");
   assert.match(J.jobLine(job("a", { doneAt: 1 }), 3_600_001), /made 1 hour ago/);
 });
+
+import * as G from "../.test-build/forge-doc.js";
+import { initHistory, record, undo } from "../.test-build/undo-history.js";
+const BLANK = { name: "Untitled scene", entities: [], lights: [{ id: "key", name: "Key", kind: "directional", position: [0, 5, 0], color: "#ffffff", intensity: 1, range: 0, on: true }], fx: [], gravity: -9.81, ambient: 0.34, sky: "#93b7d8", fog: 260 };
+const ent = (id, x = 0) => ({ id, name: id, assetId: null, visible: true, position: [x, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], parts: [] });
+
+test("forge: a damaged scene opens, and reading twice changes nothing", () => {
+  assert.equal(G.readScene({ entities: "no" }, BLANK), null);
+  assert.equal(G.readScene(null, BLANK), null);
+  const s = G.readScene({ name: 7, entities: [ent("a"), ent("a"), null, 4, { parts: [null, { shape: 3, position: ["x"] }] }], lights: "none", fx: [{ rate: 1e6 }], sky: {} }, BLANK);
+  assert.equal(s.entities.length, 3);
+  assert.equal(new Set(s.entities.map((e) => e.id)).size, 3);
+  assert.deepEqual(s.entities[2].parts[0].position, [0, 0, 0]);
+  assert.equal(s.name, "Untitled scene"); assert.equal(s.sky, "#93b7d8"); assert.equal(s.lights, BLANK.lights); assert.equal(s.fx[0].rate, 200);
+  assert.deepEqual(G.readScene({ entities: [], lights: [] }, BLANK).lights, [], "lights someone deleted stay deleted");
+  assert.equal(JSON.stringify(G.readScene(JSON.parse(JSON.stringify(s)), BLANK)), JSON.stringify(s));
+});
+test("forge: undo here keeps what another tab built", () => {
+  const start = { ...BLANK, entities: [ent("house")] };
+  let h = record(initHistory(start), { ...start, entities: [ent("house", 5)] }, { now: 1 });
+  h = G.takeIn(h, { ...h.present, entities: [...h.present.entities, ent("tree")] });
+  assert.deepEqual(h.present.entities.map((e) => e.id), ["house", "tree"]);
+  const back = undo(h).present;
+  assert.deepEqual(back.entities.map((e) => [e.id, e.position[0]]), [["house", 0], ["tree", 0]]);
+});
