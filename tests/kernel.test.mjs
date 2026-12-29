@@ -158,3 +158,10 @@ test("a full disk ends a snapshot with an error, not a wait that never ends", op
   assert.equal(await settled(takeSnapshot("Manual", { force: true })), "rejected");
   assert.equal(await settled(restoreSnapshot("x")), "rejected");
 });
+
+test("a one-time instruction can be taken out of a window's saved args", opts, () => {
+  fresh();
+  const id = wm().open("console", { args: { start: "claude", path: "/a" } });
+  wm().setArgs(id, { start: undefined });
+  assert.deepEqual(JSON.parse(JSON.stringify(win(id).args)), { path: "/a" });
+});
