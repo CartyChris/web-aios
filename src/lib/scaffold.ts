@@ -514,6 +514,21 @@ export const FILE_FORMAT = `Return every file using this exact format, and nothi
 
 Rules: no prose before, between or after. No markdown fences. Paths are relative with forward slashes. Write each file in full — never abbreviate with "..." or "rest unchanged".`;
 
+/** Files that are known by name and have no extension. */
+const BARE_FILES = /^(Makefile|Dockerfile|Containerfile|LICENSE|LICENCE|NOTICE|README|CHANGELOG|AUTHORS|CODEOWNERS|Procfile|Gemfile|Rakefile|Podfile|Brewfile|Justfile|Caddyfile|Jenkinsfile|Vagrantfile|gradlew|mvnw)$/i;
+
+/** Is this text between === marks a file's path? A program prints lines like "=== RESULTS ===",
+ *  and taking one for a file name cut the file it stood in in two. */
+export function looksLikePath(text: string): boolean {
+  const parts = text.replace(/\\/g, "/").split("/").filter(Boolean);
+  const last = parts[parts.length - 1] ?? "";
+  if (/[<>:"|?*`]/.test(text) || text.length > 200) return false;
+  if (BARE_FILES.test(last) || /^\.[\w.-]+$/.test(last)) return true;
+  // The extension has a letter in it, so "Took 3.14" is not one.
+  if (/^\S(.*\S)?\.(?=\w*[a-z])\w{1,12}$/i.test(last)) return true;
+  return parts.length > 1 && !/\s/.test(text) && /[a-z]/.test(text);
+}
+
 /** Parse the delimiter format back into files. */
 export function parseProjectFiles(text: string): ProjectFile[] {
   const out: ProjectFile[] = [];
@@ -522,7 +537,9 @@ export function parseProjectFiles(text: string): ProjectFile[] {
   const re = /^===\s*(.+?)\s*===\s*$/gm;
   const marks: Array<{ path: string; start: number; end: number }> = [];
   let m: RegExpExecArray | null;
-  while ((m = re.exec(body))) marks.push({ path: m[1].trim(), start: m.index, end: re.lastIndex });
+  while ((m = re.exec(body))) {
+    if (looksLikePath(m[1])) marks.push({ path: m[1].trim(), start: m.index, end: re.lastIndex });
+  }
 
   for (let i = 0; i < marks.length; i++) {
     const content = body.slice(marks[i].end, i + 1 < marks.length ? marks[i + 1].start : undefined);
@@ -531,7 +548,8 @@ export function parseProjectFiles(text: string): ProjectFile[] {
       .replace(/\/{2,}/g, "/")   // a Windows-style path can collapse to doubles
       .replace(/^\/+/, "");
     // Guard against a model writing a path that escapes the project root.
-    if (!path || path.includes("..")) continue;
+    // A Next.js folder may be called [...slug], so only a whole ".." counts.
+    if (!path || path.split("/").includes("..")) continue;
     out.push({ path, content: content.replace(/^\n/, "").replace(/\s*$/, "\n") });
   }
   return out;

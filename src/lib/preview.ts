@@ -66,15 +66,99 @@ const ENTRY_CANDIDATES = [
   "main.ts", "main.js", "index.ts", "index.js",
 ];
 
-/** Bare specifiers imported anywhere in the project, for the import map. */
-function bareSpecifiers(files: ProjectFile[]): string[] {
-  const found = new Set<string>();
-  const re = /(?:from|import)\s*\(?\s*["']([^."'][^"']*)["']/g;
+/** Every module a file asks for, as written. The loader looks for the same shapes. */
+const SPEC_RE = /(?:from\s*|import\s*|import\(\s*)(["'])([^"'\n]+)\1/g;
+
+/** A tsconfig is JSON with comments and trailing commas. Strings are matched first, because the
+ *  usual alias, "@/*", holds what looks like the start of a comment. */
+function parseLoose(text: string): unknown {
+  const keep = (re: RegExp) => (s: string) => s.replace(re, (m) => (m[0] === '"' ? m : ""));
+  const clean = keep(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g)(keep(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g)(text));
+  try { return JSON.parse(clean); } catch { return null; }
+}
+
+const dirOf = (path: string) => path.split("/").slice(0, -1).join("/");
+/** Follow a relative path from a folder. null when it leaves the project. */
+function join(dir: string, rel: string): string | null {
+  const out = dir ? dir.split("/") : [];
+  for (const p of rel.split("/")) {
+    if (p === "..") { if (!out.length) return null; out.pop(); }
+    else if (p && p !== ".") out.push(p);
+  }
+  return out.join("/");
+}
+
+interface Alias { before: string; after: string; exact: boolean; targets: string[] }
+
+/** The project's own import aliases, from the first tsconfig that declares any. Without one,
+ *  "@/" still means the source folder: no package can have that name. */
+function aliasesOf(files: ProjectFile[]): Alias[] {
+  const configs = files.filter((f) => /(^|\/)(tsconfig|jsconfig)([\w.-]*)\.json$/.test(f.path)).sort((a, b) => a.path.length - b.path.length);
+  for (const f of configs) {
+    const o = (parseLoose(f.content) as { compilerOptions?: { baseUrl?: unknown; paths?: unknown } } | null)?.compilerOptions;
+    if (!o?.paths || typeof o.paths !== "object") continue;
+    const base = join(dirOf(f.path), typeof o.baseUrl === "string" ? o.baseUrl : ".") ?? "";
+    const found = Object.entries(o.paths as Record<string, unknown>).flatMap(([key, to]) => {
+      const star = key.indexOf("*");
+      const targets = (Array.isArray(to) ? to : []).filter((t): t is string => typeof t === "string").flatMap((t) => { const at = join(base, t); return at === null ? [] : [at]; });
+      // "*" alone would claim every package.
+      if (!targets.length || key === "*") return [];
+      return [{ before: star < 0 ? key : key.slice(0, star), after: star < 0 ? "" : key.slice(star + 1), exact: star < 0, targets }];
+    });
+    if (found.length) return found.sort((a, b) => b.before.length - a.before.length);
+  }
+  return [{ before: "@/", after: "", exact: false, targets: ["src/*", "*", "client/src/*"] }];
+}
+
+const EXTENSIONS = ["", ".tsx", ".ts", ".jsx", ".js", ".mjs", "/index.tsx", "/index.ts", "/index.jsx", "/index.js"];
+
+type Links = Record<string, Record<string, string | null>>;
+
+/** What every import in the project points to: a file of its own, or null when it should be one
+ *  and is missing. A package is not listed. */
+function linkProject(files: ProjectFile[]): Links {
+  const runs = new Set(files.filter((f) => SOURCE_RE.test(f.path) || f.path.endsWith(".css")).map((f) => f.path));
+  const aliases = aliasesOf(files);
+  const find = (base: string | null) => {
+    if (base === null) return null;
+    // Source written for Node or tsc says "./x.js" for the file x.ts.
+    const swapped = /\.jsx?$/.test(base) ? [base.replace(/\.js(x?)$/, ".ts$1"), base.replace(/\.js$/, ".tsx")] : [];
+    return [...EXTENSIONS.map((e) => base + e), ...swapped].find((p) => runs.has(p)) ?? null;
+  };
+  const links: Links = {};
   for (const f of files) {
     if (!SOURCE_RE.test(f.path)) continue;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(f.content))) {
-      const spec = m[1];
+    const mine: Record<string, string | null> = {};
+    for (const m of f.content.matchAll(SPEC_RE)) {
+      const spec = m[2];
+      if (/^\.{1,2}(\/|$)/.test(spec)) { mine[spec] = find(join(dirOf(f.path), spec)); continue; }
+      if (spec.startsWith("/")) { mine[spec] = find(spec.slice(1)); continue; }
+      const alias = aliases.find((a) => (a.exact ? spec === a.before : spec.startsWith(a.before) && spec.endsWith(a.after)));
+      if (!alias) continue;
+      const rest = spec.slice(alias.before.length, spec.length - alias.after.length);
+      const hit = alias.targets.map((t) => find(t.replace("*", () => rest))).find(Boolean) ?? null;
+      // An alias such as "lib*" may also match a package, so only "@/" and "~/" are surely ours.
+      if (hit || /^[@~#]?\//.test(spec)) mine[spec] = hit;
+    }
+    if (Object.keys(mine).length) links[f.path] = mine;
+  }
+  return links;
+}
+
+/** Everything reachable from one file. */
+function reach(links: Links, from: string, seen = new Set<string>()): Set<string> {
+  for (const to of Object.values(links[from] ?? {})) if (to && !seen.has(to)) { seen.add(to); reach(links, to, seen); }
+  return seen;
+}
+
+/** Packages imported anywhere in the project, for the import map. */
+function bareSpecifiers(files: ProjectFile[], links: Links): string[] {
+  const found = new Set<string>();
+  for (const f of files) {
+    if (!SOURCE_RE.test(f.path)) continue;
+    for (const m of f.content.matchAll(SPEC_RE)) {
+      const spec = m[2];
+      if (/^[./]/.test(spec) || (links[f.path] && spec in links[f.path])) continue;
       // Node built-ins have no browser equivalent; skip rather than emit a
       // map entry that 404s and takes the whole preview down with it.
       if (spec.startsWith("node:")) continue;
@@ -84,9 +168,9 @@ function bareSpecifiers(files: ProjectFile[]): string[] {
   return [...found];
 }
 
-function importMap(files: ProjectFile[]): Record<string, string> {
+function importMap(files: ProjectFile[], links: Links): Record<string, string> {
   const map: Record<string, string> = {};
-  for (const spec of bareSpecifiers(files)) {
+  for (const spec of bareSpecifiers(files, links)) {
     map[spec] = PINS[spec] ?? `https://esm.sh/${spec}`;
   }
   // React's automatic JSX runtime is injected by Babel, so it is imported
@@ -161,8 +245,15 @@ export function buildPreview(files: ProjectFile[], targetId: string): PreviewRes
   const fileMap: Record<string, string> = {};
   for (const f of all) if (SOURCE_RE.test(f.path) || f.path.endsWith(".css")) fileMap[f.path] = f.content;
 
-  const map = importMap(all);
-  const globalCss = all.filter((f) => f.path.endsWith(".css") && !usedByImport(all, f.path)).map((f) => f.content).join("\n");
+  const links = linkProject(all);
+  const map = importMap(all, links);
+  /* A stylesheet that a running module imports is added by the loader when that module loads.
+     One nobody imports is global. So is one that only a Next layout imports: the page is mounted
+     without its layouts, whose <html> and <body> cannot go inside this document. */
+  const running = reach(links, entry);
+  const imported = new Set(Object.values(links).flatMap((m) => Object.values(m)));
+  const fromLayouts = new Set(synthetic ? all.filter((f) => /^(src\/)?app\/layout\.[jt]sx$/.test(f.path)).flatMap((f) => [...reach(links, f.path)]) : []);
+  const globalCss = all.filter((f) => f.path.endsWith(".css") && !running.has(f.path) && (!imported.has(f.path) || fromLayouts.has(f.path))).map((f) => f.content).join("\n");
 
   const html = `<!doctype html>
 <html lang="en">
@@ -183,7 +274,7 @@ export function buildPreview(files: ProjectFile[], targetId: string): PreviewRes
 ${body}
 <pre id="__err"></pre>
 <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.28.4/babel.min.js"></script>
-<script>window.__FILES = ${esc(JSON.stringify(fileMap))}; window.__ENTRY = ${JSON.stringify(entry)};</script>
+<script>window.__FILES = ${esc(JSON.stringify(fileMap))}; window.__ENTRY = ${JSON.stringify(entry)}; window.__LINKS = ${esc(JSON.stringify(links))};</script>
 <script>
 ${LOADER}
 </script>
@@ -197,18 +288,11 @@ ${LOADER}
   };
 }
 
-/** A CSS file that some module imports is injected by the loader when that
- *  module loads; one nobody imports is a global stylesheet and goes in `<head>`. */
-function usedByImport(files: ProjectFile[], cssPath: string): boolean {
-  const leaf = cssPath.split("/").pop()!;
-  return files.some((f) => SOURCE_RE.test(f.path) && new RegExp(`["'][^"']*${leaf.replace(/\./g, "\\.")}["']`).test(f.content));
-}
-
 /* The in-page linker. Kept as a string so it ships inside the generated
    document rather than being part of this app's bundle. */
 const LOADER = String.raw`
 (function () {
-  var FILES = window.__FILES, ENTRY = window.__ENTRY;
+  var FILES = window.__FILES, ENTRY = window.__ENTRY, LINKS = window.__LINKS, missing = [];
   var cache = new Map(), building = new Set(), urls = [];
 
   function fail(title, e) {
@@ -218,19 +302,10 @@ const LOADER = String.raw`
     try { parent.postMessage({ __preview: "error", message: String((e && e.message) || e) }, "*"); } catch (_) {}
   }
 
-  // Resolve a relative specifier against the importing file, trying the
-  // extensions a bundler would — which is why source can say "./App" at all.
+  // The file an import means; null when it should be in the project and is not.
   function resolve(spec, from) {
-    var base = from.split("/").slice(0, -1);
-    spec.split("/").forEach(function (p) {
-      if (p === "." || p === "") return;
-      if (p === "..") base.pop(); else base.push(p);
-    });
-    var path = base.join("/");
-    var cands = [path, path + ".tsx", path + ".ts", path + ".jsx", path + ".js",
-                 path + "/index.tsx", path + "/index.ts", path + "/index.jsx", path + "/index.js"];
-    for (var i = 0; i < cands.length; i++) if (Object.prototype.hasOwnProperty.call(FILES, cands[i])) return cands[i];
-    return null;
+    var mine = LINKS[from];
+    return mine && Object.prototype.hasOwnProperty.call(mine, spec) ? mine[spec] : undefined;
   }
 
   function transpile(src, path) {
@@ -263,11 +338,12 @@ const LOADER = String.raw`
     try { code = transpile(FILES[path], path); }
     catch (e) { building.delete(path); return Promise.reject(new Error(path + ": " + e.message)); }
 
-    // Every relative specifier this module mentions, resolved to a real file.
-    var specRe = /(from\s*|import\s*|import\(\s*|export\s+\*\s+from\s*)(["'])(\.[^"']*)\2/g;
+    // Every import of a project file, already resolved. Anything not in LINKS is a package.
+    var specRe = /(from\s*|import\s*|import\(\s*)(["'])([^"'\n]+)\2/g;
     var deps = [], m;
     while ((m = specRe.exec(code))) {
       var target = resolve(m[3], path);
+      if (target === null) missing.push(path + ' imports "' + m[3] + '"');
       if (target && deps.indexOf(target) === -1) deps.push(target);
     }
 
@@ -292,7 +368,7 @@ const LOADER = String.raw`
     link(ENTRY)
       .then(function (url) { return import(url); })
       .then(function () { try { parent.postMessage({ __preview: "ready" }, "*"); } catch (_) {} })
-      .catch(function (e) { fail("Could not start the project", e); });
+      .catch(function (e) { fail("Could not start the project", missing.length ? new Error("Not in this project: " + missing.join("; ") + ".\n" + ((e && e.message) || e)) : e); });
   }
 
   if (window.Babel) boot();
