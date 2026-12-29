@@ -1,0 +1,58 @@
+name: CI
+
+# The same checks a change must pass locally, then every app opened in a real browser.
+# This replaces the Webpack starter workflow, which ran `npx webpack` on a project that has no
+# webpack config, and so failed on every push.
+on:
+  push:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "gate and unit tests", run: "npm test" }
+          - { name: "types", run: "npx next typegen && npm run typecheck" }
+          - { name: "lint", run: "npm run lint -- --max-warnings 0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: ${{ matrix.run }}
+
+  browser:
+    name: build and browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/first-load.mjs | head -12
+      - name: Open every app in Chrome
+        env:
+          E2E_SHOTS: ${{ runner.temp }}/shots
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7

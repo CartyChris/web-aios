@@ -13,7 +13,8 @@
     "pretest": "rm -rf .test-build",
     "check": "node scripts/check.mjs",
     "predev": "node scripts/copy-linux-assets.mjs",
-    "prebuild": "node scripts/copy-linux-assets.mjs && node scripts/gen-bridge.mjs --check"
+    "prebuild": "node scripts/copy-linux-assets.mjs && node scripts/gen-bridge.mjs --check",
+    "e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
     "@designcodeio/threeui": "1.2.0",
