@@ -122,6 +122,7 @@
     "src/lib/textdiff.ts",
     "src/lib/panelchart.ts",
     "src/lib/viewport-fit.ts",
+    "src/lib/office/session.ts",
     "src/lib/office/xml.ts",
     "src/lib/office/zipread.ts",
     "src/lib/office/formula.ts",

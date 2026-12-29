@@ -51,8 +51,8 @@ function SlideView({ slide, deck, scale = 1, className }: { slide: Slide; deck: 
   );
 }
 
-export default function Impress({ args }: AppProps) {
-  const f = useOfficeFile("impress", args, parseDeck, blank);
+export default function Impress({ args, win }: AppProps) {
+  const f = useOfficeFile("impress", args, parseDeck, blank, win);
   const ai = useAiCall();
   const [idx, setIdx] = useState(0);
   const [presenting, setPresenting] = useState<null | { i: number; notes: boolean }>(null);

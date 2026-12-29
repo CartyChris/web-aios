@@ -23,8 +23,8 @@ const COLORS = ["#111111", "#c0392b", "#d35400", "#b7950b", "#1e8449", "#1f618d"
 
 const exec = (cmd: string, value?: string) => document.execCommand(cmd, false, value);
 
-export default function Writer({ args }: AppProps) {
-  const f = useOfficeFile("writer", args, parseDoc, blank);
+export default function Writer({ args, win }: AppProps) {
+  const f = useOfficeFile("writer", args, parseDoc, blank, win);
   const ai = useAiCall();
   const page = useRef<HTMLDivElement>(null);
   // Open by default where there is room; on a phone the document comes first.
@@ -38,13 +38,14 @@ export default function Writer({ args }: AppProps) {
   const [translateTo, setTranslateTo] = useState("Spanish");
 
   // Render the stored document into the page when a file opens -- and only
-  // then: re-rendering on every keystroke would throw the caret away.
-  const renderedFor = useRef<string | null | undefined>(undefined);
+  // then: re-rendering on every keystroke, or when the first save gives the
+  // document its path, would throw the caret away.
+  const renderedFor = useRef<number | null>(null);
   useEffect(() => {
-    if (!page.current || renderedFor.current === f.path) return;
-    renderedFor.current = f.path;
+    if (!page.current || renderedFor.current === f.doc) return;
+    renderedFor.current = f.doc;
     page.current.innerHTML = toHtml(f.data);
-  }, [f.path, f.data]);
+  }, [f.doc, f.data]);
 
   const sync = useCallback(() => {
     if (!page.current) return;
@@ -179,7 +180,6 @@ export default function Writer({ args }: AppProps) {
     else if (kind === "odt") doc = fromOdt(await unzipPackage(file), title);
     else if (kind === "html") doc = htmlToDoc(await file.text(), title);
     else doc = fromMarkdown(await file.text(), title);
-    renderedFor.current = undefined;
     f.createNew(parseDoc(doc), title);
   };
 
@@ -212,8 +212,8 @@ export default function Writer({ args }: AppProps) {
     <div className="flex h-full flex-col" data-office="writer">
       <FileBar
         icon="writer" name={f.name} savedAt={f.savedAt} onRename={f.rename} files={f.files} current={f.path}
-        onOpen={(p) => { renderedFor.current = undefined; f.open(p); }}
-        onNew={() => { renderedFor.current = undefined; f.createNew(); }}
+        onOpen={f.open}
+        onNew={() => { f.createNew(); }}
         imports={importsMenu} exports={exportsMenu}
         extra={<>
           <TB label="Navigator" icon="layout" active={showNav} onClick={() => setShowNav((v) => !v)} />

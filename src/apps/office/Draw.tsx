@@ -22,8 +22,8 @@ const PALETTE = ["#ffffff", "#e8eefc", "#fff3bf", "#d3f9d8", "#ffe3e3", "#f3d9fa
 let seq = 0;
 const newId = () => `s${Date.now().toString(36)}${(++seq).toString(36)}`;
 
-export default function Draw({ args }: AppProps) {
-  const f = useOfficeFile("draw", args, parseDrawing, blank);
+export default function Draw({ args, win }: AppProps) {
+  const f = useOfficeFile("draw", args, parseDrawing, blank, win);
   const ai = useAiCall();
   const svg = useRef<SVGSVGElement>(null);
   const [tool, setTool] = useState<Tool>("select");
@@ -36,6 +36,8 @@ export default function Draw({ args }: AppProps) {
   const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const history = useRef<{ undo: Doc[]; redo: Doc[] }>({ undo: [], redo: [] });
+  // Undo must not write the previous drawing into the one just opened.
+  useEffect(() => { history.current = { undo: [], redo: [] }; }, [f.doc]);
   const gesture = useRef<null | { kind: "move" | "create" | "resize" | "pan" | "pen"; start: [number, number]; orig: Shape[]; id?: string; handle?: string }>(null);
   const [draftPen, setDraftPen] = useState<Array<[number, number]> | null>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
