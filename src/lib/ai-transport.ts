@@ -66,6 +66,9 @@ export interface ToolCallDelta {
   name?: string;
   argsDelta?: string;
   complete?: boolean;
+  /** The provider sent no index, so `index` is only the place in its chunk: an
+   *  id not seen there before starts another call. */
+  unindexed?: boolean;
   signature?: string;
 }
 
@@ -82,6 +85,7 @@ export class ToolCallAccumulator {
   add(deltas: ToolCallDelta[] | undefined): void {
     for (const d of deltas ?? []) {
       let slot = d.complete ? undefined : this.byIndex.get(d.index);
+      if (slot !== undefined && d.unindexed && d.id && this.calls[slot].id && this.calls[slot].id !== d.id) slot = undefined;
       if (slot === undefined) {
         slot = this.calls.length;
         this.calls.push({ id: "", name: "", args: "" });
@@ -271,6 +275,58 @@ export interface ChatChunk {
   toolCalls?: ToolCallDelta[];
 }
 
+/* ── Parameters that differ between models of one dialect ─────────────────── */
+
+const isOpenAIHost = (base: string) => /^https:\/\/(?:[a-z0-9-]+\.)?api\.openai\.com(?:[:/]|$)/i.test(base);
+
+/** What to call the length cap, and whether to send a temperature. Only OpenAI's
+ *  own API took the new name; the many servers that copy its dialect kept
+ *  `max_tokens`, and some reject a field they do not know. OpenAI's reasoning
+ *  models accept no temperature but their own. */
+export function openAiParams(provider: string, model: string): { tokens: "max_tokens" | "max_completion_tokens"; temperature: boolean } {
+  if (provider !== "openai") return { tokens: "max_tokens", temperature: true };
+  const reasoning = /^(?:ft:)?(?:o\d|gpt-(?:[5-9]|\d\d))/i.test(model) && !/-chat/i.test(model);
+  return { tokens: "max_completion_tokens", temperature: !reasoning };
+}
+
+/** Fields a request can do without, or with under another name. */
+const OPTIONAL_PARAMS = ["temperature", "reasoning_effort", "stream_options", "max_completion_tokens", "max_tokens"];
+const NOT_SUPPORTED = /unsupported|not supported|does(?: not|n't) support|unrecognized|unknown (?:name|parameter|field|argument)|deprecated|not permitted|extra (?:inputs|fields)/i;
+
+/** The optional field a provider's 400 says this model does not take, or null.
+ *  A field that is merely out of range ("max_tokens is too large") is not one. */
+export function unsupportedParam(errorBody: string): string | null {
+  let named: unknown, text = errorBody;
+  try {
+    const e = (JSON.parse(errorBody) as { error?: { param?: unknown; message?: unknown; code?: unknown } } | null)?.error;
+    if (e && typeof e === "object") { named = e.param; text = `${String(e.code ?? "")} ${String(e.message ?? "")}`; }
+  } catch { /* plain text */ }
+  if (!NOT_SUPPORTED.test(text)) return null;
+  if (typeof named === "string" && OPTIONAL_PARAMS.includes(named)) return named;
+  // "Unsupported 'max_tokens'. Use 'max_completion_tokens' instead." The first one named is at fault.
+  const at = OPTIONAL_PARAMS.map((p) => ({ p, i: text.search(new RegExp(`\\b${p}\\b`)) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i);
+  return at[0]?.p ?? null;
+}
+
+/** The same request body without the fields its model refuses. */
+export function withoutParams(body: string, refused: ReadonlyArray<string>, dialect: ChatRequest["dialect"]): string {
+  const b = JSON.parse(body) as Record<string, unknown>;
+  for (const p of refused) {
+    if (!(p in b)) continue;
+    const value = b[p];
+    const other = p === "max_tokens" ? "max_completion_tokens" : p === "max_completion_tokens" ? "max_tokens" : null;
+    // Only the OpenAI dialect has two names for the cap, and elsewhere it is required.
+    if (other && dialect !== "openai") continue;
+    delete b[p];
+    if (other) b[other] = value;
+  }
+  return JSON.stringify(b);
+}
+
+/** What each model has refused since this page (or server) started, so the
+ *  failed request is paid for once and not on every message. */
+const refusedBy = new Map<string, string[]>();
+
 /** Build the provider-specific HTTP request. Exported so the server route and
  *  the browser build identical requests. */
 export function buildRequest(req: ChatRequest): { url: string; init: RequestInit } {
@@ -333,6 +389,8 @@ export function buildRequest(req: ChatRequest): { url: string; init: RequestInit
     else if (/api\.openai\.com/i.test(base)) extras.reasoning_effort = req.reasoningEffort;
   }
 
+  const params = openAiParams(isOpenAIHost(base) ? "openai" : "", req.model);
+
   return {
     url: `${base}/chat/completions`,
     init: {
@@ -348,8 +406,8 @@ export function buildRequest(req: ChatRequest): { url: string; init: RequestInit
         model: req.model,
         messages: hasToolShape(req.messages) ? req.messages.map((m) => openAIMessage(m, /deepseek/i.test(base))) : req.messages.map((m) => ({ role: m.role, content: toOpenAIContent(m.content) })),
         ...(req.tools?.length ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
-        temperature: req.temperature,
-        max_tokens: req.maxTokens ?? 4096,
+        ...(params.temperature ? { temperature: req.temperature } : {}),
+        [params.tokens]: req.maxTokens ?? 4096,
         stream: req.stream ?? true,
         ...(req.stream ? { stream_options: { include_usage: true } } : {}),
         ...extras,
@@ -410,6 +468,10 @@ export function parseChunk(dialect: ChatRequest["dialect"], raw: string): ChatCh
 
   if (dialect === "anthropic") {
     const type = json.type as string;
+    if (type === "message_start") {
+      const u = (json.message as { usage?: { input_tokens?: number; output_tokens?: number } } | undefined)?.usage;
+      return u ? { delta: "", done: false, usage: { inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0 } } : null;
+    }
     if (type === "content_block_start") {
       const b = json.content_block as { type?: string; id?: string; name?: string } | undefined;
       if (b?.type === "tool_use") return { delta: "", done: false, toolCalls: [{ index: Number(json.index ?? 0), id: b.id, name: b.name }] };
@@ -421,10 +483,10 @@ export function parseChunk(dialect: ChatRequest["dialect"], raw: string): ChatCh
       return { delta: d?.text ?? "", done: false, ...(d?.thinking ? { reasoning: d.thinking } : {}) };
     }
     if (type === "message_delta") {
-      const u = json.usage as { output_tokens?: number } | undefined;
+      const u = json.usage as { input_tokens?: number; output_tokens?: number } | undefined;
       const stop = (json.delta as { stop_reason?: string } | undefined)?.stop_reason;
       return {
-        delta: "", done: false, usage: { inputTokens: 0, outputTokens: u?.output_tokens ?? 0 },
+        delta: "", done: false, usage: { inputTokens: u?.input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0 },
         ...(stop ? { finish: stop === "max_tokens" ? "length" as const : "stop" as const } : {}),
       };
     }
@@ -437,6 +499,10 @@ export function parseChunk(dialect: ChatRequest["dialect"], raw: string): ChatCh
   }
 
   if (dialect === "google") {
+    const failed = json.error as { message?: string } | undefined;
+    if (failed) throw new Error(failed.message ?? "Provider error");
+    const blocked = (json.promptFeedback as { blockReason?: string } | undefined)?.blockReason;
+    if (blocked) throw new Error(`Google blocked this prompt and gave no answer (${blocked}).`);
     const cands = json.candidates as Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { name?: string; args?: unknown } }> }; finishReason?: string }> | undefined;
     const parts = cands?.[0]?.content?.parts ?? [];
     const calls: ToolCallDelta[] = parts
@@ -445,19 +511,19 @@ export function parseChunk(dialect: ChatRequest["dialect"], raw: string): ChatCh
     const text = parts.filter((p) => !p.thought).map((p) => p.text ?? "").join("");
     const thought = parts.filter((p) => p.thought).map((p) => p.text ?? "").join("");
     const fr = cands?.[0]?.finishReason;
-    const um = json.usageMetadata as { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
+    const um = json.usageMetadata as { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | undefined;
     return {
       delta: text,
       done: false,
       ...(thought ? { reasoning: thought } : {}),
       ...(calls.length ? { toolCalls: calls } : {}),
       ...(fr ? { finish: fr === "MAX_TOKENS" ? "length" as const : "stop" as const } : {}),
-      ...(um ? { usage: { inputTokens: um.promptTokenCount ?? 0, outputTokens: um.candidatesTokenCount ?? 0 } } : {}),
+      ...(um ? { usage: { inputTokens: um.promptTokenCount ?? 0, outputTokens: (um.candidatesTokenCount ?? 0) + (um.thoughtsTokenCount ?? 0) } } : {}),
     };
   }
 
-  const err = json.error as { message?: string } | undefined;
-  if (err) throw new Error(err.message ?? "Provider error");
+  const err = json.error as { message?: string } | string | undefined;
+  if (err) throw new Error((typeof err === "string" ? err : err.message) ?? "Provider error");
   type RawCall = { index?: number; id?: string; function?: { name?: string; arguments?: string } };
   type Msg = { content?: string | null; reasoning?: string | null; reasoning_content?: string | null; tool_calls?: RawCall[] };
   const choices = json.choices as Array<{ delta?: Msg; message?: Msg; finish_reason?: string | null }> | undefined;
@@ -473,6 +539,7 @@ export function parseChunk(dialect: ChatRequest["dialect"], raw: string): ChatCh
   const rawCalls = c0?.delta?.tool_calls ?? c0?.message?.tool_calls;
   const toolCalls: ToolCallDelta[] | undefined = rawCalls?.map((c, i) => ({
     index: c.index ?? i,
+    ...(c.index === undefined && c0?.delta?.tool_calls ? { unindexed: true } : {}),
     ...(c.id ? { id: c.id } : {}),
     ...(c.function?.name ? { name: c.function.name } : {}),
     ...(c.function?.arguments ? { argsDelta: c.function.arguments } : {}),
@@ -490,34 +557,57 @@ export function parseChunk(dialect: ChatRequest["dialect"], raw: string): ChatCh
 /** Consume an SSE body and yield deltas. Works in both runtimes. */
 export async function* streamChat(req: ChatRequest): AsyncGenerator<ChatChunk> {
   const { url, init } = buildRequest({ ...req, stream: true });
-  const res = await (req.fetchImpl ?? fetch)(url, { ...init, signal: req.signal, ...(req.noRedirects ? { redirect: "manual" as const } : {}) });
+  const key = `${req.baseUrl}|${req.model}`;
+  const known = refusedBy.get(key) ?? [];
+  const send = (body: BodyInit | null | undefined) =>
+    (req.fetchImpl ?? fetch)(url, { ...init, body, signal: req.signal, ...(req.noRedirects ? { redirect: "manual" as const } : {}) });
+  const first = known.length ? withoutParams(String(init.body), known, req.dialect) : init.body;
+  let res = await send(first);
+  let failure = "";
+  if (!res.ok) failure = await res.text().catch(() => "");
+  const refused = res.status === 400 ? unsupportedParam(failure) : null;
+  if (refused && !known.includes(refused)) {
+    const body = withoutParams(String(first), [refused], req.dialect);
+    if (body !== first) {
+      res = await send(body);
+      if (res.ok) {
+        if (refusedBy.size > 200) refusedBy.clear();
+        refusedBy.set(key, [...known, refused]);
+      } else failure = await res.text().catch(() => "");
+    }
+  }
 
   if (req.noRedirects && (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400))) {
     throw new Error("The custom base URL answered with a redirect, which is refused for relayed requests.");
   }
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText}${body ? ` — ${body.slice(0, 400)}` : ""}`);
-  }
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}${failure ? ` — ${failure.slice(0, 400)}` : ""}`);
   if (!res.body) throw new Error("Provider returned no stream body.");
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  // Text outside any `data:` line. A host that answers 200 with a plain JSON
+  // error, or that ignores `stream`, sends nothing else.
+  let plain = "";
+  let streamed = false;
 
   while (true) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
 
     // SSE frames are separated by a blank line; a frame may hold several
-    // `data:` lines. Anything left in `buffer` is an incomplete frame.
+    // `data:` lines. Anything left in `buffer` is an incomplete frame, unless
+    // the stream is over: then it is the last one, sent without its blank line.
     const frames = buffer.split(/\r?\n\r?\n/);
-    buffer = frames.pop() ?? "";
+    buffer = done ? "" : frames.pop() ?? "";
 
     for (const frame of frames) {
       for (const line of frame.split(/\r?\n/)) {
-        if (!line.startsWith("data:")) continue;
+        if (!line.startsWith("data:")) {
+          if (!streamed && plain.length < 1_000_000) plain += `${line}\n`;
+          continue;
+        }
+        streamed = true;
         const payload = line.slice(5).trim();
         const chunk = parseChunk(req.dialect, payload);
         if (chunk) {
@@ -526,6 +616,11 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<ChatChunk> {
         }
       }
     }
+    if (done) break;
+  }
+  if (!streamed) {
+    const chunk = parseChunk(req.dialect, plain.trim());
+    if (chunk) yield chunk;
   }
   yield { delta: "", done: true };
 }
