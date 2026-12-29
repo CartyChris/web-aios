@@ -25,11 +25,13 @@
  * WEB_AIOS_BRIDGE_LAN=1 lifts that.
  */
 import http from "node:http";
+import https from "node:https";
+import zlib from "node:zlib";
 import net from "node:net";
 import dgram from "node:dgram";
 import dns from "node:dns/promises";
 import { execFile, spawn } from "node:child_process";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -87,15 +89,29 @@ const safePath = (p) => {
 };
 
 /* Private, loopback and link-local addresses: the proxy and the relay refuse them unless
-   WEB_AIOS_BRIDGE_LAN=1, so a page cannot use this computer to reach the local network. */
+   WEB_AIOS_BRIDGE_LAN=1, so a page cannot use this computer to reach the local network.
+   The same rules as the site's own src/lib/ssrf.ts; a test holds the two together. */
+const privateV4 = ([a, b, c]) =>
+  a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+  (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19));
+/** Eight 16-bit groups of an address net.isIPv6 accepted. */
+function groupsV6(ip) {
+  const s = ip.split("%")[0].replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_m, a, b, c, d) => `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`);
+  const [head, tail] = s.split("::").map((h) => (h ? h.split(":") : []));
+  return (tail ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head).map((g) => parseInt(g, 16));
+}
 function isPrivateIp(ip) {
-  let a = ip.toLowerCase();
-  if (a.startsWith("::ffff:")) a = a.slice(7);
-  if (net.isIPv4(a)) {
-    const [x, y] = a.split(".").map(Number);
-    return x === 0 || x === 10 || x === 127 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127) || x >= 224;
-  }
-  return a === "::" || a === "::1" || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || /^ff/.test(a);
+  if (net.isIPv4(ip)) return privateV4(ip.split(".").map(Number));
+  if (!net.isIPv6(ip)) return true;
+  const g = groupsV6(ip), zero = (n) => g.slice(0, n).every((x) => x === 0);
+  const v4 = (hi, lo) => privateV4([hi >> 8, hi & 255, lo >> 8, lo & 255]);
+  if ((zero(7) && g[7] <= 1) || (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xff80) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
+  // An IPv4 address inside an IPv6 one is judged as that IPv4 address, however it is spelt.
+  if ((zero(5) && g[5] === 0xffff) || zero(6)) return v4(g[6], g[7]); // mapped, compatible
+  if (zero(4) && g[4] === 0xffff && g[5] === 0) return true; // translated
+  if (g[0] === 0x64 && g[1] === 0xff9b) return g[2] === 1 || (g.slice(2, 6).every((x) => x === 0) && v4(g[6], g[7])); // NAT64
+  if (g[0] === 0x2002) return v4(g[1], g[2]); // 6to4
+  return g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8); // Teredo, documentation
 }
 async function resolveDest(host) {
   const h = String(host).replace(/^\[|\]$/g, "");
@@ -420,13 +436,32 @@ async function passthrough(req, res, target) {
   if (r.body) Readable.fromWeb(r.body).on("error", () => res.end()).pipe(res); else res.end();
 }
 
+/** One request, sent to an address resolveDest has just checked: fetch() would look the name up
+ *  a second time, and the answer may have changed to 127.0.0.1 by then. */
+async function send(u, method, headers, body, signal) {
+  const lookup = pinnedLookup(await resolveDest(u.hostname));
+  return new Promise((resolve, reject) => {
+    const q = (u.protocol === "https:" ? https : http).request(u, { method, headers, lookup, signal, agent: false, autoSelectFamily: true, timeout: 300_000 }, resolve);
+    q.on("timeout", () => q.destroy(new Error("the site did not answer in time")));
+    q.on("error", reject);
+    q.on("close", () => reject(new Error("the site closed the connection without answering")));
+    q.end(body);
+  });
+}
+// A reply cut off by its server still gives what arrived, as fetch does.
+const gunzip = () => zlib.createGunzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH });
+const DECODERS = { gzip: gunzip, "x-gzip": gunzip, br: () => zlib.createBrotliDecompress({ finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH }), deflate: () => zlib.createInflate({ finishFlush: zlib.constants.Z_SYNC_FLUSH }) };
+
 /** The fetch proxy: follows redirects itself so each hop is checked against the LAN rule. */
 async function proxy(req, res, spec) {
   let url = String(spec.url || "");
   const method = String(spec.method || "GET").toUpperCase();
+  if (/^(CONNECT|TRACE)$/.test(method)) return json(req, res, 400, { error: `${method} is not allowed` });
   const headers = {};
-  for (const [k, v] of Object.entries(spec.headers || {})) if (typeof v === "string" && !/^(host|connection|content-length)$/i.test(k)) headers[k] = v;
-  if (!headers["user-agent"] && !headers["User-Agent"]) headers["user-agent"] = "Mozilla/5.0 (Web-AIOS bridge) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36";
+  for (const [k, v] of Object.entries(spec.headers || {})) if (typeof v === "string" && !/^(host|connection|keep-alive|upgrade|expect|te|trailer|transfer-encoding|content-length|accept-encoding)$/i.test(k)) headers[k.toLowerCase()] = v;
+  headers.accept ??= "*/*";
+  headers["accept-encoding"] = "gzip, br";
+  headers["user-agent"] ??= "Mozilla/5.0 (Web-AIOS bridge) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36";
   const body = spec.body == null ? undefined : spec.bodyEncoding === "base64" ? Buffer.from(String(spec.body), "base64") : String(spec.body);
   const ac = new AbortController();
   res.on("close", () => ac.abort());
@@ -434,17 +469,21 @@ async function proxy(req, res, spec) {
   for (let hop = 0; hop < 8; hop++) {
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") return json(req, res, 400, { error: "only http and https" });
-    await resolveDest(u.hostname);
-    r = await fetch(u, { method: hop ? "GET" : method, headers, body: hop ? undefined : body, redirect: "manual", signal: ac.signal });
-    const loc = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
+    if (u.username || u.password) return json(req, res, 400, { error: "addresses with a user name or password are not allowed" });
+    r = await send(u, hop ? "GET" : method, headers, hop ? undefined : body, ac.signal);
+    const loc = r.statusCode >= 300 && r.statusCode < 400 ? r.headers.location : null;
     if (!loc) break;
+    r.destroy();
+    if (hop === 7) throw new Error("too many redirects");
     url = new URL(loc, u).toString();
   }
   cors(req, res);
-  const out = { "x-upstream-status": String(r.status), "x-final-url": url };
-  const ct = r.headers.get("content-type"); if (ct) out["content-type"] = ct;
-  res.writeHead(r.status === 0 ? 502 : r.status, out);
-  if (r.body) Readable.fromWeb(r.body).on("error", () => res.end()).pipe(res); else res.end();
+  const out = { "x-upstream-status": String(r.statusCode), "x-final-url": url };
+  const ct = r.headers["content-type"]; if (ct) out["content-type"] = ct;
+  res.writeHead(r.statusCode, out);
+  const encoding = String(r.headers["content-encoding"] || "").trim().toLowerCase();
+  const decode = Object.hasOwn(DECODERS, encoding) && method !== "HEAD" && ![204, 304].includes(r.statusCode) ? [DECODERS[encoding]()] : [];
+  pipeline(r, ...decode, res, () => {});
 }
 
 const TREE_ENTRIES = 5000, TREE_DEPTH = 12;
@@ -469,8 +508,11 @@ function tree(dir, out, base, depth) {
   return cut;
 }
 
+/* Any website can ask this, and a page looks for the bridge with it before it is paired: without
+   the token it learns only that a bridge is here. */
+const hello = () => ({ name: "web-aios-bridge", version: VERSION });
 const health = () => ({
-  version: VERSION, root: ROOT, allow: [...ALLOW],
+  ...hello(), root: ROOT, allow: [...ALLOW],
   clis: ["claude", "codex"].filter(onPath),
   agents: detectAgents(),
   pty: PTY_MODE, shell: path.basename(SHELL), platform: process.platform,
@@ -485,7 +527,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     const p = url.pathname;
 
-    if (p === "/health" || p === "/whoami") return json(req, res, 200, health());
+    if (p === "/health" || p === "/whoami") return json(req, res, 200, sameToken(req.headers["x-aurora-token"]) ? health() : hello());
 
     // Everything past this point requires the token.
     // MCP clients can usually only send Authorization: Bearer.

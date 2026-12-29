@@ -79,9 +79,11 @@ export const useBridge = create<BridgeState>()(
         if (!base || !token) { set({ status: "unpaired" }); return false; }
         set({ status: get().status === "online" ? "online" : "checking" });
         try {
-          const info = (await (await fetch(`${base}/health`, { signal: AbortSignal.timeout(2500) })).json()) as BridgeInfo;
-          // /health is open; prove the token with a route that needs it.
-          const r = await fetch(`${base}/pty`, { headers: { "x-aurora-token": token }, signal: AbortSignal.timeout(2500) });
+          // Without the right token /health gives the version alone, and before 2.2 it was open to
+          // all: only a route that needs the token proves it.
+          const ask = { headers: { "x-aurora-token": token }, signal: AbortSignal.timeout(5000) };
+          const info = (await (await fetch(`${base}/health`, ask)).json()) as BridgeInfo;
+          const r = await fetch(`${base}/pty`, ask);
           if (r.status === 401) {
             set({ info, status: "stale-token", problem: "The bridge was restarted, so the old token no longer works. Click the pairing link it printed, or paste the new token." });
             return false;
