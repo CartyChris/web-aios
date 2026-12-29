@@ -33,7 +33,8 @@ export function decodeEntities(s: string): string {
 
 export function escapeXml(s: string): string {
   // Characters XML 1.0 forbids outright are dropped rather than escaped.
-  return s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  // (\p{Cs} under the u flag is a surrogate with no partner; a real pair is one character.)
+  return s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff\p{Cs}]/gu, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /** Parse a document; returns a synthetic root whose children are the top-level nodes. */

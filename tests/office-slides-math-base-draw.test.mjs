@@ -221,3 +221,56 @@ test("draw: odg export is well-formed", () => {
   assert.equal(entries[0].path, "mimetype");
   for (const e of entries.slice(1)) assert.equal(wellFormed(e.content), null, e.path);
 });
+
+/* ── what other programs need from, and put into, a presentation ── */
+
+const RED = "data:image/png;base64,AQID";
+const noted = { title: "D", theme: THEMES.paper, slides: [
+  { layout: "content", title: "T", bullets: [{ text: "a", level: 0 }], notes: "my notes\nand <more>" },
+  { layout: "image", title: "P", bullets: [{ text: "b", level: 0 }], image: RED },
+] };
+
+test("pptx: speaker notes are exported with every part and relationship PowerPoint asks for", () => {
+  const entries = toPptx(noted), at = (p) => entries.find((e) => e.path === p)?.content;
+  for (const e of entries) if (typeof e.content === "string") assert.equal(wellFormed(e.content), null, e.path);
+  assert.match(at("ppt/notesSlides/notesSlide1.xml"), /type="body"/);
+  assert.equal(at("ppt/notesSlides/notesSlide2.xml"), undefined, "no notes, no notes page");
+  assert.match(at("ppt/presentation.xml"), /<\/p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="rIdNM"\/>/);
+  // Every relationship points at a part that is there, and every such part has a content type.
+  for (const e of entries.filter((x) => x.path.endsWith(".rels"))) {
+    const base = e.path.replace(/_rels\/[^/]+$/, "");
+    for (const [, target] of e.content.matchAll(/Target="([^"]+)"/g)) assert.ok(entries.some((x) => x.path === new URL(target, `x:/${base}`).pathname.slice(1)), `${e.path} -> ${target}`);
+  }
+  for (const e of entries.filter((x) => /^ppt\/.*\.xml$/.test(x.path))) assert.ok(at("[Content_Types].xml").includes(`PartName="/${e.path}"`), e.path);
+  assert.ok(!toPptx({ ...noted, slides: [noted.slides[1]] }).some((e) => /notes/.test(e.path)), "a deck without notes gets no notes master");
+});
+
+test("pptx and odp: notes and pictures come back", () => {
+  for (const back of [fromPptx(asMap(toPptx(noted))), fromOdp(asMap(toOdp(noted)))]) assert.deepEqual(back.slides, noted.slides);
+});
+
+const slideFile = (tree, rels = "") => new Map([
+  ["ppt/slides/slide1.xml", `<p:sld><p:cSld><p:spTree>${tree}</p:spTree></p:cSld></p:sld>`],
+  ["ppt/slides/_rels/slide1.xml.rels", `<Relationships>${rels}</Relationships>`],
+  ["ppt/media/logo.png", new Uint8Array([1])], ["ppt/media/photo.jpg", new Uint8Array([2])], ["ppt/media/chart.emf", new Uint8Array([3])],
+]);
+const sp = (type, t) => `<p:sp><p:nvSpPr><p:cNvPr name="x"/><p:nvPr><p:ph type="${type}"/></p:nvPr></p:nvSpPr><p:txBody><a:p>${t.split("|").map((x) => `<a:r><a:t>${x}</a:t></a:r>`).join("<a:br/>")}</a:p></p:txBody></p:sp>`;
+const picAt = (id, cx) => `<p:pic><p:blipFill><a:blip r:embed="${id}"/></p:blipFill><p:spPr><a:xfrm><a:ext cx="${cx}" cy="${cx}"/></a:xfrm></p:spPr></p:pic>`;
+
+test("pptx: a slide takes its largest showable picture, and tables arrive as rows", () => {
+  const rels = ["logo.png", "photo.jpg", "chart.emf"].map((f, i) => `<Relationship Id="r${i + 1}" Target="../media/${f}"/>`).join("");
+  const table = `<p:graphicFrame><a:tbl>${[["Name", "Qty"], ["Apples", "3"], ["", ""]].map((r) => `<a:tr>${r.map((c) => `<a:tc><a:txBody><a:p><a:r><a:t>${c}</a:t></a:r></a:p></a:txBody></a:tc>`).join("")}</a:tr>`).join("")}</a:tbl></p:graphicFrame>`;
+  const [s] = fromPptx(slideFile(sp("title", "Two|lines") + sp("body", "Point") + sp("sldNum", "7") + table + picAt("r1", 10) + picAt("r2", 500) + picAt("r3", 900), rels)).slides;
+  assert.deepEqual(s, { layout: "image", title: "Two lines", image: "data:image/jpeg;base64,Ag==", bullets: [{ text: "Point", level: 0 }, { text: "Name | Qty", level: 0 }, { text: "Apples | 3", level: 0 }] });
+});
+
+test("import: a subtitle beside bullets or a picture is kept where the layout shows it", () => {
+  const [s] = fromPptx(slideFile(sp("title", "T") + sp("subTitle", "Sub") + sp("body", "Point"))).slides;
+  assert.deepEqual([s.layout, s.subtitle, s.bullets.map((b) => b.text)], ["content", undefined, ["Sub", "Point"]]);
+});
+
+test("odp: text LibreOffice keeps in shapes is read, and the notes page's number is not a note", () => {
+  const shape = (x) => `<draw:custom-shape>${x}</draw:custom-shape>`;
+  const [s] = fromOdp(new Map([["content.xml", `<x><draw:page>${shape("<text:p>T</text:p>")}${shape("<text:list><text:list-item><text:p>a</text:p></text:list-item></text:list>")}${shape("")}<presentation:notes><draw:frame presentation:class="page-number"><draw:text-box><text:p>1</text:p></draw:text-box></draw:frame><draw:frame presentation:class="notes"><draw:text-box><text:p>say</text:p></draw:text-box></draw:frame></presentation:notes></draw:page></x>`]])).slides;
+  assert.deepEqual(s, { layout: "content", title: "T", bullets: [{ text: "a", level: 0 }], notes: "say" });
+});

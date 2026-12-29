@@ -20,6 +20,8 @@
    ──────────────────────────────────────────────────────────────────────────── */
 
 import { escapeXml, parseXml, all, kids, child, attr, textOf, local, type XNode } from "./xml";
+import { COMMENT_ID, commentMarks, docxCommentParts, docxComments, odtAnnotation, odtComment, type Comment } from "./comments";
+import { DEFAULT_PAGE, docxHeaderPart, docxPage, docxSection, odtPage, odtPageStyles, pageCss, type PageSetup } from "./page";
 import type { ZipEntry } from "../zip";
 
 export interface Run {
@@ -32,6 +34,8 @@ export interface Run {
   href?: string;
   /** #rrggbb */
   color?: string;
+  /** Ids of the comments on this text (Doc.comments). */
+  cm?: string[];
 }
 
 export type Align = "left" | "center" | "right" | "justify";
@@ -51,6 +55,9 @@ export type Block =
 export interface Doc {
   title: string;
   blocks: Block[];
+  /** Absent until someone sets the page up; DEFAULT_PAGE is what they see until then. */
+  page?: PageSetup;
+  comments?: Comment[];
 }
 
 export const plain = (runs: Run[]): string => runs.map((r) => r.text).join("");
@@ -113,6 +120,19 @@ export function imgSize(b: { w?: number; h?: number }): [number, number] {
   const w = Math.min(600, b.w ?? 480);
   const h = b.h && b.w ? Math.round((b.h * w) / b.w) : Math.round(w * 0.66);
   return [w, Math.max(1, h)];
+}
+
+/** The picture formats a browser shows, by file extension. */
+export const MIME_OF: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/** A picture from a package as a block, or a line of text in its place when no browser can show
+ *  the format (Word's .emf and .wmf), so the reader knows something was there. */
+function pictureBlock(files: Map<string, string | Uint8Array>, path: string, alt: string, w: number, h: number): Block | null {
+  const bytes = files.get(path);
+  if (!bytes || typeof bytes === "string") return null;
+  const mime = MIME_OF[path.split(".").pop()?.toLowerCase() ?? ""];
+  if (!mime) return { t: "p", runs: [{ text: `[image: ${alt}]`, i: true }] };
+  return { t: "img", src: `data:${mime};base64,${toBase64(bytes)}`, alt, ...(w > 0 && h > 0 ? { w, h } : {}) };
 }
 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" };
@@ -255,7 +275,7 @@ export function fromMarkdown(md: string, title = "Untitled"): Doc {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const safeHref = (h: string) => (/^(https?:|mailto:|#)/i.test(h) ? h : "#");
 
-function htmlRuns(runs: Run[]): string {
+function htmlRuns(runs: Run[], comments: boolean): string {
   return runs
     .map((r) => {
       let t = esc(r.text).replace(/\n/g, "<br>");
@@ -266,6 +286,8 @@ function htmlRuns(runs: Run[]): string {
       if (r.s) t = `<s>${t}</s>`;
       if (r.color && /^#[0-9a-f]{6}$/i.test(r.color)) t = `<span style="color:${r.color}">${t}</span>`;
       if (r.href) t = `<a href="${esc(safeHref(r.href))}">${t}</a>`;
+      // For the editor only: a page for other people does not carry the notes made on it.
+      if (comments) for (const id of r.cm ?? []) if (COMMENT_ID.test(id)) t = `<span data-comment="${id}">${t}</span>`;
       return t;
     })
     .join("");
@@ -273,18 +295,19 @@ function htmlRuns(runs: Run[]): string {
 
 export function toHtml(doc: Doc, opts: { standalone?: boolean } = {}): string {
   const al = (a?: Align) => (a && a !== "left" ? ` style="text-align:${a}"` : "");
+  const runsHtml = (runs: Run[]) => htmlRuns(runs, !opts.standalone);
   const body = doc.blocks
     .map((b) => {
       switch (b.t) {
-        case "h": return `<h${b.level}${al(b.align)}>${htmlRuns(b.runs)}</h${b.level}>`;
-        case "p": return `<p${al(b.align)}>${htmlRuns(b.runs) || "<br>"}</p>`;
-        case "quote": return `<blockquote>${htmlRuns(b.runs)}</blockquote>`;
+        case "h": return `<h${b.level}${al(b.align)}>${runsHtml(b.runs)}</h${b.level}>`;
+        case "p": return `<p${al(b.align)}>${runsHtml(b.runs) || "<br>"}</p>`;
+        case "quote": return `<blockquote>${runsHtml(b.runs)}</blockquote>`;
         case "code": return `<pre><code>${esc(b.text)}</code></pre>`;
         case "list": {
           const tag = b.ordered ? "ol" : "ul";
-          return `<${tag}>${b.items.map((it) => `<li style="margin-left:${it.level * 1.5}em">${htmlRuns(it.runs)}</li>`).join("")}</${tag}>`;
+          return `<${tag}>${b.items.map((it) => `<li style="margin-left:${it.level * 1.5}em">${runsHtml(it.runs)}</li>`).join("")}</${tag}>`;
         }
-        case "table": return `<table>${b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${htmlRuns(c)}</${i ? "td" : "th"}>`).join("")}</tr>`).join("")}</table>`;
+        case "table": return `<table>${b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${runsHtml(c)}</${i ? "td" : "th"}>`).join("")}</tr>`).join("")}</table>`;
         case "img": return /^data:image\/(png|jpeg|gif|webp);base64,/.test(b.src) || /^https?:/.test(b.src) ? `<p><img src="${esc(b.src)}" alt="${esc(b.alt)}"${b.w ? ` width="${b.w}"` : ""}${b.w && b.h ? ` height="${b.h}"` : ""}></p>` : "";
         case "hr": return "<hr>";
         case "pagebreak": return `<div style="page-break-after:always"></div>`;
@@ -292,7 +315,7 @@ export function toHtml(doc: Doc, opts: { standalone?: boolean } = {}): string {
     })
     .join("\n");
   if (!opts.standalone) return body;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{font:16px/1.6 Georgia,serif;max-width:46em;margin:3em auto;padding:0 1em;color:#1a1a1a}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3em .6em}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:1em;color:#555}pre{background:#f4f4f4;padding:1em;overflow:auto}img{max-width:100%}</style></head><body>\n${body}\n</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{font:16px/1.6 Georgia,serif;max-width:46em;margin:3em auto;padding:0 1em;color:#1a1a1a}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3em .6em}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:1em;color:#555}pre{background:#f4f4f4;padding:1em;overflow:auto}img{max-width:100%}${doc.page ? pageCss(doc.page) : ""}</style></head><body>\n${body}\n</body></html>`;
 }
 
 /* ── .docx (WordprocessingML) ────────────────────────────────────────────── */
@@ -304,13 +327,23 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     `<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`,
     `<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>`,
   ];
+  const page = doc.page ?? DEFAULT_PAGE;
+  const lines = (["header", "footer"] as const).filter((k) => page[k]);
+  for (const k of lines) rels.push(`<Relationship Id="rId${k}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${k}" Target="${k}1.xml"/>`);
   const media: ZipEntry[] = [];
   const mediaTypes = new Set<string>();
   let relN = 0;
 
-  const runXml = (r: Run) => {
+  const marks = commentMarks(doc);
+  const noteParts = marks.list.length ? docxCommentParts(marks.list, W_NS) : [];
+  for (const n of noteParts) rels.push(`<Relationship Id="rId${n.kind}" Type="${n.kind === "comments" ? "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" : "http://schemas.microsoft.com/office/2011/relationships/commentsExtended"}" Target="${n.kind}.xml"/>`);
+
+  const runXml = (r: Run, bold = false) =>
+    (marks.before.get(r) ?? []).map((i) => `<w:commentRangeStart w:id="${i}"/>`).join("") + textXml(r, bold)
+    + (marks.after.get(r) ?? []).map((i) => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join("");
+  const textXml = (r: Run, bold: boolean) => {
     const pr = [
-      r.b ? "<w:b/>" : "", r.i ? "<w:i/>" : "", r.u || r.href ? `<w:u w:val="single"/>` : "", r.s ? "<w:strike/>" : "",
+      r.b || bold ? "<w:b/>" : "", r.i ? "<w:i/>" : "", r.u || r.href ? `<w:u w:val="single"/>` : "", r.s ? "<w:strike/>" : "",
       r.code ? `<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>` : "",
       r.href ? `<w:color w:val="0563C1"/>` : r.color && /^#[0-9a-f]{6}$/i.test(r.color) ? `<w:color w:val="${r.color.slice(1).toUpperCase()}"/>` : "",
     ].join("");
@@ -322,22 +355,28 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     return `<w:hyperlink r:id="${id}">${run}</w:hyperlink>`;
   };
   const jc = (a?: Align) => (a && a !== "left" ? `<w:jc w:val="${a === "justify" ? "both" : a}"/>` : "");
-  const para = (style: string | null, runs: Run[], extra = "") =>
-    `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ""}${extra}</w:pPr>${runs.map(runXml).join("")}</w:p>`;
+  const para = (style: string | null, runs: Run[], extra = "", bold = false) =>
+    `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ""}${extra}</w:pPr>${runs.map((r) => runXml(r, bold)).join("")}</w:p>`;
 
   const body: string[] = [];
   let imgN = 0;
+  // Word numbers every paragraph of one numId as one list, so each numbered list needs its own.
+  let numIds = 1;
   for (const b of doc.blocks) {
     switch (b.t) {
       case "h": body.push(para(`Heading${b.level}`, b.runs, jc(b.align))); break;
       case "p": body.push(para(null, b.runs, jc(b.align))); break;
       case "quote": body.push(para("Quote", b.runs)); break;
       case "code": body.push(...b.text.split("\n").map((l) => para("Code", [{ text: l, code: true }]))); break;
-      case "list": for (const it of b.items) body.push(para("ListParagraph", it.runs, `<w:numPr><w:ilvl w:val="${Math.min(8, it.level)}"/><w:numId w:val="${b.ordered ? 2 : 1}"/></w:numPr>`)); break;
+      case "list": {
+        const numId = b.ordered ? ++numIds : 1;
+        for (const it of b.items) body.push(para("ListParagraph", it.runs, `<w:numPr><w:ilvl w:val="${Math.min(8, it.level)}"/><w:numId w:val="${numId}"/></w:numPr>`));
+        break;
+      }
       case "table": {
         const w = Math.max(1, ...b.rows.map((r) => r.length));
         body.push(`<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((e) => `<w:${e} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.floor(9000 / w)}"/>`.repeat(w)}</w:tblGrid>${b.rows
-          .map((r, ri) => `<w:tr>${Array.from({ length: w }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9000 / w)}" w:type="dxa"/></w:tcPr>${para(null, (r[j] ?? []).map((x) => (ri === 0 ? { ...x, b: true } : x)))}</w:tc>`).join("")}</w:tr>`)
+          .map((r, ri) => `<w:tr>${Array.from({ length: w }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9000 / w)}" w:type="dxa"/></w:tcPr>${para(null, r[j] ?? [], "", ri === 0)}</w:tc>`).join("")}</w:tr>`)
           .join("")}</w:tbl>`);
         break;
       }
@@ -362,19 +401,31 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${heading(1, 36)}${heading(2, 30)}${heading(3, 26)}${heading(4, 24)}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/><w:color w:val="555555"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="40"/></w:pPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style></w:styles>`;
   const lvls = (ordered: boolean) =>
     Array.from({ length: 9 }, (_, l) => `<w:lvl w:ilvl="${l}"><w:start w:val="1"/><w:numFmt w:val="${ordered ? (l % 3 === 1 ? "lowerLetter" : l % 3 === 2 ? "lowerRoman" : "decimal") : "bullet"}"/><w:lvlText w:val="${ordered ? `%${l + 1}.` : l % 2 ? "◦" : "•"}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (l + 1)}" w:hanging="360"/></w:pPr></w:lvl>`).join("");
-  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W_NS}><w:abstractNum w:abstractNumId="0">${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="1">${lvls(true)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W_NS}><w:abstractNum w:abstractNumId="0">${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="1">${lvls(true)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${Array.from({ length: numIds - 1 }, (_, i) => `<w:num w:numId="${i + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join("")}</w:numbering>`;
   const when = opts.when ?? "2026-01-01T00:00:00Z";
 
   return [
-    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...mediaTypes].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
+    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...mediaTypes].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${lines.map((k) => `<Override PartName="/word/${k}1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k}+xml"/>`).join("")}${noteParts.map((n) => `<Override PartName="/${n.path}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${n.kind}+xml"/>`).join("")}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { path: "_rels/.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
     { path: "docProps/core.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(doc.title)}</dc:title><dc:creator>Web-AIOS Writer</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${when}</dcterms:created></cp:coreProperties>` },
-    { path: "word/document.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${body.join("")}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>` },
+    { path: "word/document.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${body.join("")}${docxSection(page)}</w:body></w:document>` },
     { path: "word/styles.xml", content: styles },
     { path: "word/numbering.xml", content: numbering },
+    ...noteParts.map(({ path, content }) => ({ path, content })),
+    ...lines.map((k) => ({ path: `word/${k}1.xml`, content: docxHeaderPart(k, page[k], W_NS) })),
     { path: "word/_rels/document.xml.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>` },
     ...media,
   ];
+}
+
+/** The value of a child's w:val, the way WordprocessingML writes most properties. */
+const valOf = (n: XNode | undefined, name: string): string | undefined => { const c = n && child(n, name); return c && attr(c, "val"); };
+
+/** The children that hold content, looking through the wrappers Word puts around it: content
+ *  controls (forms, cover pages, a table of contents), tracked insertions, custom XML. */
+const WRAPPERS = new Set(["sdt", "sdtContent", "ins", "moveTo", "customXml", "smartTag"]);
+function content(n: XNode, name?: string): XNode[] {
+  return kids(n).flatMap((c) => (WRAPPERS.has(local(c.name)) ? content(c, name) : name === undefined || local(c.name) === name ? [c] : []));
 }
 
 /** Read the parts of an unzipped .docx. */
@@ -391,22 +442,48 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
   const absOrdered = new Map<string, boolean>();
   for (const an of all(numXml, "abstractNum")) {
     const lvl0 = kids(an, "lvl").find((l) => attr(l, "ilvl") === "0") ?? kids(an, "lvl")[0];
-    const fmt = lvl0 ? attr(child(lvl0, "numFmt") ?? { name: "", attrs: {}, children: [] }, "val") : undefined;
+    const fmt = valOf(lvl0, "numFmt");
     absOrdered.set(attr(an, "abstractNumId") ?? "", !!fmt && fmt !== "bullet" && fmt !== "none");
   }
   for (const n of all(numXml, "num")) {
-    const abs = attr(child(n, "abstractNumId") ?? { name: "", attrs: {}, children: [] }, "val") ?? "";
-    if (absOrdered.get(abs)) orderedNum.add(attr(n, "numId") ?? "");
+    if (absOrdered.get(valOf(n, "abstractNumId") ?? "")) orderedNum.add(attr(n, "numId") ?? "");
   }
 
+  // Styles by id. Their names stay English in a translated Word, where the ids do not.
+  const styles = new Map(all(parseXml(text("word/styles.xml")), "style").map((st) => [attr(st, "styleId") ?? "", st]));
+  /** The list a paragraph style carries, its own or inherited ("List Bullet" has one). */
+  const styleNum = (id: string | undefined): XNode | undefined => {
+    for (let k = 0; id && k < 20; k++) {
+      const st = styles.get(id), pr = st && child(st, "pPr"), num = pr && child(pr, "numPr");
+      if (num) return num;
+      id = valOf(st, "basedOn");
+    }
+    return undefined;
+  };
+
+  const notes = docxComments(text("word/comments.xml"), text("word/commentsExtended.xml"));
+  /** Comments whose range is open where we are, and those that have covered some text. */
+  const open = new Set<string>(), placed = new Set<string>();
+  const markRange = (n: XNode) => {
+    const id = attr(n, "id") ?? "", ln = local(n.name);
+    if (ln === "commentRangeStart" && notes.has(id)) open.add(id);
+    else if (ln === "commentRangeEnd") open.delete(id);
+  };
   const runsOf = (p: XNode): Run[] => {
     const out: Run[] = [];
     const visit = (n: XNode, href?: string) => {
       for (const c of kids(n)) {
         const ln = local(c.name);
         if (ln === "hyperlink") { const id = attr(c, "id"); visit(c, id ? relMap.get(id) : href); continue; }
-        if (ln === "ins" || ln === "smartTag" || ln === "sdt" || ln === "sdtContent" || ln === "fldSimple") { visit(c, href); continue; }
-        if (ln !== "r") continue;
+        if (WRAPPERS.has(ln) || ln === "fldSimple") { visit(c, href); continue; }
+        if (ln !== "r") { markRange(c); continue; }
+        const mark = child(c, "commentReference"), markId = mark && attr(mark, "id");
+        if (markId !== undefined && notes.has(markId)) {
+          // A comment on a point has only this mark, and goes on the words before it.
+          const before = out[out.length - 1];
+          if (!placed.has(markId) && before) { before.cm = [...(before.cm ?? []), `c${markId}`]; placed.add(markId); }
+          open.delete(markId);
+        }
         const pr = child(c, "rPr");
         const on = (name: string) => { const e = pr && child(pr, name); return !!e && !["0", "false"].includes(attr(e, "val") ?? ""); };
         const u = pr && child(pr, "u");
@@ -428,6 +505,7 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
         if (font && /consolas|courier|mono/i.test(font)) run.code = true;
         if (href) run.href = href;
         if (color && /^[0-9A-F]{6}$/i.test(color) && color.toUpperCase() !== "000000" && !href) run.color = `#${color.toLowerCase()}`;
+        if (open.size) { run.cm = [...open].map((id) => `c${id}`); for (const id of open) placed.add(id); }
         out.push(run);
       }
     };
@@ -435,59 +513,79 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
     return out;
   };
 
+  /** A relationship's target as a path in the package. */
+  const inWord = (target: string) => `word/${target.replace(/^\/?word\//, "")}`;
+  /** Every picture under a node. The model holds pictures as blocks of their own. */
+  const picturesOf = (n: XNode): Block[] =>
+    all(n, "drawing").flatMap((d) => {
+      const px = (name: string) => { const e = all(d, "extent")[0]; return e ? Math.round(Number(attr(e, name) ?? 0) / 9525) : 0; };
+      const alt = attr(all(d, "docPr")[0] ?? d, "descr") ?? "";
+      return all(d, "blip").flatMap((b) => {
+        return pictureBlock(files, inWord(relMap.get(attr(b, "embed") ?? "") ?? ""), alt, px("cx"), px("cy")) ?? [];
+      });
+    });
+
   const blocks: Block[] = [];
   const body = all(parseXml(docXml), "body")[0];
   if (!body) return { title, blocks };
-  for (const node of kids(body)) {
-    const ln = local(node.name);
-    if (ln === "tbl") {
-      const rows = kids(node, "tr").map((tr) => kids(tr, "tc").map((tc) => kids(tc, "p").flatMap((p, k) => (k ? [{ text: "\n" }, ...runsOf(p)] : runsOf(p)))));
-      blocks.push({ t: "table", rows });
-      continue;
-    }
-    if (ln !== "p") continue;
+  /** The numIds of the list being read: a new one at the top level is a new list. */
+  let listNums = new Set<string>();
+  const paragraph = (node: XNode) => {
     const pr = child(node, "pPr");
-    const style = (pr && child(pr, "pStyle") && attr(child(pr, "pStyle")!, "val")) ?? "";
-    const numPr = pr && child(pr, "numPr");
-    const jcv = pr && child(pr, "jc") && attr(child(pr, "jc")!, "val");
+    const styleId = valOf(pr, "pStyle") ?? "";
+    const style = valOf(styles.get(styleId), "name") ?? styleId;
+    const jcv = valOf(pr, "jc");
     const align: Align | undefined = jcv === "center" ? "center" : jcv === "right" || jcv === "end" ? "right" : jcv === "both" ? "justify" : undefined;
-    if (all(node, "br").some((b) => attr(b, "type") === "page") && !textOf(node).trim()) { blocks.push({ t: "pagebreak" }); continue; }
-    const drawing = all(node, "blip")[0];
-    if (drawing) {
-      const target = relMap.get(attr(drawing, "embed") ?? "") ?? "";
-      const bytes = files.get(`word/${target.replace(/^\/?word\//, "")}`);
-      const ext = target.split(".").pop()?.toLowerCase() ?? "png";
-      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : "image/png";
-      const alt = attr(all(node, "docPr")[0] ?? { name: "", attrs: {}, children: [] }, "descr") ?? "";
-      const ext0 = all(node, "extent")[0];
-      const w = ext0 ? Math.round(Number(attr(ext0, "cx") ?? 0) / 9525) : 0, h = ext0 ? Math.round(Number(attr(ext0, "cy") ?? 0) / 9525) : 0;
-      if (bytes && typeof bytes !== "string") { blocks.push({ t: "img", src: `data:${mime};base64,${toBase64(bytes)}`, alt, ...(w > 0 && h > 0 ? { w, h } : {}) }); continue; }
-    }
     const runs = runsOf(node);
-    const h = /^heading\s?([1-6])$/i.exec(style) ?? /^Heading([1-6])$/.exec(style);
-    if (h) { blocks.push({ t: "h", level: Math.min(4, Number(h[1])) as 1 | 2 | 3 | 4, runs, ...(align ? { align } : {}) }); continue; }
-    if (/^title$/i.test(style)) { blocks.push({ t: "h", level: 1, runs, ...(align ? { align } : {}) }); continue; }
-    if (numPr) {
-      const numId = attr(child(numPr, "numId") ?? { name: "", attrs: {}, children: [] }, "val") ?? "";
-      const level = Number(attr(child(numPr, "ilvl") ?? { name: "", attrs: {}, children: [] }, "val") ?? 0) || 0;
-      const ordered = orderedNum.has(numId);
+    if (!runs.length && all(node, "drawing").length) return;
+    const h = /^heading\s?([1-6])$/i.exec(style);
+    if (h) { blocks.push({ t: "h", level: Math.min(4, Number(h[1])) as 1 | 2 | 3 | 4, runs, ...(align ? { align } : {}) }); return; }
+    if (/^title$/i.test(style)) { blocks.push({ t: "h", level: 1, runs, ...(align ? { align } : {}) }); return; }
+    // The paragraph's own list wins (numId 0 takes it out of one), then the style's. Word's
+    // "List Bullet 2" and "List Number 3" hold their depth in the name.
+    const named = /^list\s?(bullet|number)\s?([2-5])?$/i.exec(style);
+    const own = pr && child(pr, "numPr");
+    const numPr = own ?? styleNum(styleId);
+    const numId = valOf(numPr, "numId") ?? (named ? style : "0");
+    if (numId !== "0") {
+      const level = named && !own ? Number(named[2] ?? 1) - 1 : Number(valOf(numPr, "ilvl") ?? 0) || 0;
+      const ordered = orderedNum.has(numId) || (!!named && !own && named[1].toLowerCase() === "number");
       const last = blocks[blocks.length - 1];
-      if (last?.t === "list" && last.ordered === ordered) last.items.push({ runs, level });
-      else blocks.push({ t: "list", ordered, items: [{ runs, level }] });
-      continue;
+      if (last?.t === "list" && (level > 0 || (last.ordered === ordered && listNums.has(numId)))) last.items.push({ runs, level });
+      else { blocks.push({ t: "list", ordered, items: [{ runs, level }] }); listNums = new Set(); }
+      listNums.add(numId);
+      return;
     }
-    if (/quote/i.test(style)) { blocks.push({ t: "quote", runs }); continue; }
+    if (/quote/i.test(style)) { blocks.push({ t: "quote", runs }); return; }
     if (/^code$/i.test(style)) {
       const last = blocks[blocks.length - 1];
       const line = plain(runs);
       if (last?.t === "code") last.text += `\n${line}`;
       else blocks.push({ t: "code", text: line });
-      continue;
+      return;
     }
-    if (!runs.length && all(node, "pBdr").length) { blocks.push({ t: "hr" }); continue; }
+    if (!runs.length && all(node, "pBdr").length) { blocks.push({ t: "hr" }); return; }
     blocks.push({ t: "p", runs, ...(align ? { align } : {}) });
+  };
+  for (const node of content(body)) {
+    const ln = local(node.name);
+    if (ln === "tbl") {
+      // A table inside a cell has no place in the model; its text stays in the cell.
+      const cellParas = (tc: XNode): XNode[] => content(tc).flatMap((c) => (local(c.name) === "p" ? [c] : local(c.name) === "tbl" ? all(c, "p") : []));
+      const rows = content(node, "tr").map((tr) => content(tr, "tc").map((tc) => cellParas(tc).flatMap((p, k) => (k ? [{ text: "\n" }, ...runsOf(p)] : runsOf(p)))));
+      blocks.push({ t: "table", rows }, ...picturesOf(node));
+    } else if (ln === "p") {
+      // A page break sits in a run, before or after the paragraph's own words.
+      const marks = all(node, "r").flatMap((r) => kids(r)).filter((x) => local(x.name) === "t" || (local(x.name) === "br" && attr(x, "type") === "page")).map((x) => local(x.name));
+      if (marks[0] === "br") blocks.push({ t: "pagebreak" });
+      if (!marks.includes("br") || marks.includes("t")) paragraph(node);
+      if (marks[0] === "t" && marks.includes("br")) blocks.push({ t: "pagebreak" });
+      blocks.push(...picturesOf(node));
+    } else markRange(node);
   }
-  return { title, blocks };
+  const comments = [...placed].map((id) => notes.get(id)!);
+  const page = docxPage(body, (id) => text(inWord(relMap.get(id) ?? "")));
+  return { title, blocks, ...(page ? { page } : {}), ...(comments.length ? { comments } : {}) };
 }
 
 /* ── .odt (OpenDocument text) ───────────────────────────────────────────── */
@@ -517,15 +615,17 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     const [b, i, u, s, code, color] = key.split("|");
     return [b && `fo:font-weight="bold"`, i && `fo:font-style="italic"`, u && `style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"`, s && `style:text-line-through-style="solid"`, code && `style:font-name="Liberation Mono" fo:font-family="'Liberation Mono'"`, color && `fo:color="${color}"`].filter(Boolean).join(" ");
   };
+  const marks = commentMarks(doc);
   const runsXml = (runs: Run[]) =>
     runs
-      .map((r) => {
-        const inner = r.text.split("\n").map((t) => escapeXml(t).replace(/ {2,}/g, (m) => ` <text:s text:c="${m.length - 1}"/>`).replace(/\t/g, "<text:tab/>")).join("<text:line-break/>");
-        const st = spanName(r);
-        const span = st ? `<text:span text:style-name="${st}">${inner}</text:span>` : inner;
-        return r.href ? `<text:a xlink:type="simple" xlink:href="${escapeXml(r.href)}">${span}</text:a>` : span;
-      })
+      .map((r) => (marks.before.get(r) ?? []).map((i) => odtAnnotation(marks.list[i], i)).join("") + textXml(r) + (marks.after.get(r) ?? []).map((i) => `<office:annotation-end office:name="c${i}"/>`).join(""))
       .join("");
+  const textXml = (r: Run) => {
+    const inner = r.text.split("\n").map((t) => escapeXml(t).replace(/ {2,}/g, (m) => ` <text:s text:c="${m.length - 1}"/>`).replace(/\t/g, "<text:tab/>")).join("<text:line-break/>");
+    const st = spanName(r);
+    const span = st ? `<text:span text:style-name="${st}">${inner}</text:span>` : inner;
+    return r.href ? `<text:a xlink:type="simple" xlink:href="${escapeXml(r.href)}">${span}</text:a>` : span;
+  };
   const paraStyle = (a?: Align) => (a && a !== "left" ? `P_${a}` : "Standard");
   const media: ZipEntry[] = [];
   const mediaParts: Array<{ path: string; type: string }> = [];
@@ -533,7 +633,7 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const body: string[] = [];
   for (const b of doc.blocks) {
     switch (b.t) {
-      case "h": body.push(`<text:h text:style-name="Heading_20_${b.level}" text:outline-level="${b.level}">${runsXml(b.runs)}</text:h>`); break;
+      case "h": body.push(`<text:h text:style-name="${b.align && b.align !== "left" ? `H${b.level}_${b.align}` : `Heading_20_${b.level}`}" text:outline-level="${b.level}">${runsXml(b.runs)}</text:h>`); break;
       case "p": body.push(`<text:p text:style-name="${paraStyle(b.align)}">${runsXml(b.runs)}</text:p>`); break;
       case "quote": body.push(`<text:p text:style-name="Quotations">${runsXml(b.runs)}</text:p>`); break;
       case "code": body.push(...b.text.split("\n").map((l) => `<text:p text:style-name="Preformatted_20_Text">${runsXml([{ text: l }])}</text:p>`)); break;
@@ -573,14 +673,15 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     }
   }
   const auto = [...spanStyles.entries()].map(([k, n]) => `<style:style style:name="${n}" style:family="text"><style:text-properties ${spanProps(k)}/></style:style>`).join("")
-    + (["center", "right", "justify"] as const).map((a) => `<style:style style:name="P_${a}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="${a === "right" ? "end" : a}"/></style:style>`).join("")
+    + (["center", "right", "justify"] as const).map((a) => [["P", "Standard"], ...[1, 2, 3, 4].map((l) => [`H${l}`, `Heading_20_${l}`])].map(([n, parent]) => `<style:style style:name="${n}_${a}" style:family="paragraph" style:parent-style-name="${parent}"><style:paragraph-properties fo:text-align="${a === "right" ? "end" : a}"/></style:style>`).join("")).join("")
     + `<style:style style:name="PageBreak" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:break-after="page"/></style:style>`
     + `<style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:padding="0.04in" fo:border="0.5pt solid #999999"/></style:style>`
     + `<text:list-style style:name="L_bullet">${Array.from({ length: 5 }, (_, l) => `<text:list-level-style-bullet text:level="${l + 1}" text:bullet-char="${l % 2 ? "◦" : "•"}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-0.25in" fo:margin-left="${(0.5 * (l + 1)).toFixed(2)}in"/></style:list-level-properties></text:list-level-style-bullet>`).join("")}</text:list-style>`
     + `<text:list-style style:name="L_num">${Array.from({ length: 5 }, (_, l) => `<text:list-level-style-number text:level="${l + 1}" style:num-suffix="." style:num-format="${l % 3 === 1 ? "a" : l % 3 === 2 ? "i" : "1"}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-0.25in" fo:margin-left="${(0.5 * (l + 1)).toFixed(2)}in"/></style:list-level-properties></text:list-level-style-number>`).join("")}</text:list-style>`;
   const content = `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${ODF_NS}><office:font-face-decls><style:font-face style:name="Liberation Mono" svg:font-family="'Liberation Mono'" style:font-pitch="fixed"/></office:font-face-decls><office:automatic-styles>${auto}</office:automatic-styles><office:body><office:text>${body.join("")}</office:text></office:body></office:document-content>`;
+  const page = doc.page && odtPageStyles(doc.page);
   const hStyle = (l: number, size: string) => `<style:style style:name="Heading_20_${l}" style:display-name="Heading ${l}" style:family="paragraph" style:parent-style-name="Standard" style:default-outline-level="${l}"><style:paragraph-properties fo:margin-top="0.17in" fo:margin-bottom="0.08in" fo:keep-with-next="always"/><style:text-properties fo:font-size="${size}" fo:font-weight="bold"/></style:style>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS}><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt"/></style:default-style><style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/></style:style>${hStyle(1, "20pt")}${hStyle(2, "16pt")}${hStyle(3, "13pt")}${hStyle(4, "12pt")}<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="0.4in"/><style:text-properties fo:font-style="italic" fo:color="#555555"/></style:style><style:style style:name="Preformatted_20_Text" style:display-name="Preformatted Text" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="0in"/><style:text-properties style:font-name="Liberation Mono" fo:font-size="10pt"/></style:style><style:style style:name="Horizontal_20_Line" style:display-name="Horizontal Line" style:family="paragraph"><style:paragraph-properties fo:border-bottom="0.5pt solid #999999"/></style:style></office:styles></office:document-styles>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS}><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt"/></style:default-style><style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/></style:style>${hStyle(1, "20pt")}${hStyle(2, "16pt")}${hStyle(3, "13pt")}${hStyle(4, "12pt")}<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="0.4in"/><style:text-properties fo:font-style="italic" fo:color="#555555"/></style:style><style:style style:name="Preformatted_20_Text" style:display-name="Preformatted Text" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="0in"/><style:text-properties style:font-name="Liberation Mono" fo:font-size="10pt"/></style:style><style:style style:name="Horizontal_20_Line" style:display-name="Horizontal Line" style:family="paragraph"><style:paragraph-properties fo:border-bottom="0.5pt solid #999999"/></style:style></office:styles>${page ? `<office:automatic-styles>${page.automatic}</office:automatic-styles><office:master-styles>${page.master}</office:master-styles>` : ""}</office:document-styles>`;
   return [
     { path: "mimetype", content: "application/vnd.oasis.opendocument.text" },
     { path: "META-INF/manifest.xml", content: odfManifest("application/vnd.oasis.opendocument.text", [{ path: "content.xml", type: "text/xml" }, { path: "styles.xml", type: "text/xml" }, { path: "meta.xml", type: "text/xml" }, ...mediaParts]) },
@@ -619,13 +720,44 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
     if (c && /^#[0-9a-f]{6}$/i.test(c) && c.toLowerCase() !== "#000000") f.color = c.toLowerCase();
     fmt.set(attr(st, "name") ?? "", f);
   }
-  const runsOf = (n: XNode, base: Omit<Run, "text"> = {}): Run[] => {
+  // LibreOffice names a paragraph's style P1, P2, ... and says what it is through its parent.
+  const shared = parseXml(get("styles.xml"));
+  const paraStyles = new Map([...all(shared, "style"), ...all(content, "style")].filter((st) => attr(st, "family") === "paragraph").map((st) => [attr(st, "name") ?? "", st]));
+  const chain = (name: string | undefined): XNode[] => {
+    const out: XNode[] = [];
+    for (let st = paraStyles.get(name ?? ""); st && out.length < 20; st = paraStyles.get(attr(st, "parent-style-name") ?? "")) out.push(st);
+    return out;
+  };
+  const paraProp = (styles: XNode[], name: string): string | undefined => {
+    for (const st of styles) { const pp = child(st, "paragraph-properties"), v = pp && attr(pp, name); if (v) return v; }
+    return undefined;
+  };
+  const alignOf = (n: XNode): { align?: Align } => {
+    const a = paraProp(chain(attr(n, "style-name")), "text-align");
+    return a === "center" || a === "justify" ? { align: a } : a === "end" || a === "right" ? { align: "right" } : {};
+  };
+  const numbered = new Map([...all(shared, "list-style"), ...all(content, "list-style")].map((l) => [attr(l, "name") ?? "", kids(l, "list-level-style-number").some((v) => attr(v, "level") === "1")]));
+  const comments: Comment[] = [];
+  /** Comments open where we are: the name that ends each, and its id here. */
+  const open = new Map<string, string>();
+  const ends = new Set(all(content, "annotation-end").map((e) => attr(e, "name")));
+  const runsOf = (n: XNode, format: Omit<Run, "text"> = {}): Run[] => {
     const out: Run[] = [];
     for (const c of n.children) {
+      const base = open.size ? { ...format, cm: [...open.values()] } : format;
       if (typeof c === "string") { if (c) out.push({ text: c, ...base }); continue; }
       const ln = local(c.name);
-      if (ln === "span") out.push(...runsOf(c, { ...base, ...(fmt.get(attr(c, "style-name") ?? "") ?? {}) }));
-      else if (ln === "a") out.push(...runsOf(c, { ...base, href: attr(c, "href") }));
+      if (ln === "annotation") {
+        const id = `c${comments.length}`, name = attr(c, "name");
+        comments.push(odtComment(c, id));
+        if (name !== undefined && ends.has(name)) open.set(name, id);
+        // A comment on a point goes on the words before it.
+        else if (out.length) out[out.length - 1] = { ...out[out.length - 1], cm: [...(out[out.length - 1].cm ?? []), id] };
+        continue;
+      }
+      if (ln === "annotation-end") { open.delete(attr(c, "name") ?? ""); continue; }
+      if (ln === "span") out.push(...runsOf(c, { ...format, ...(fmt.get(attr(c, "style-name") ?? "") ?? {}) }));
+      else if (ln === "a") out.push(...runsOf(c, { ...format, href: attr(c, "href") }));
       else if (ln === "s") out.push({ text: " ".repeat(Number(attr(c, "c") ?? 1)), ...base });
       else if (ln === "tab") out.push({ text: "\t", ...base });
       else if (ln === "line-break") out.push({ text: "\n", ...base });
@@ -643,40 +775,48 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
       }
     }
   };
-  for (const n of kids(textRoot)) {
-    const ln = local(n.name);
-    if (ln === "h") blocks.push({ t: "h", level: Math.min(4, Math.max(1, Number(attr(n, "outline-level") ?? 1))) as 1 | 2 | 3 | 4, runs: runsOf(n) });
-    else if (ln === "p") {
-      const st = attr(n, "style-name") ?? "";
-      const frame = all(n, "image")[0];
-      if (frame) {
-        const href = attr(frame, "href") ?? "";
-        const bytes = files.get(href);
-        const ext = href.split(".").pop()?.toLowerCase();
-        const fr = all(n, "frame")[0];
-        const w = fr ? lengthPx(attr(fr, "width")) : 0, h = fr ? lengthPx(attr(fr, "height")) : 0;
-        if (bytes && typeof bytes !== "string") { blocks.push({ t: "img", src: `data:${ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/png"};base64,${toBase64(bytes)}`, alt: textOf(all(n, "desc")[0] ?? { name: "", attrs: {}, children: [] }), ...(w > 0 && h > 0 ? { w, h } : {}) }); continue; }
+  const picturesOf = (n: XNode): Block[] =>
+    all(n, "frame").flatMap((fr) => {
+      // A frame can hold the same picture twice, as a fallback; the first is the one to show.
+      const image = child(fr, "image");
+      return (image && pictureBlock(files, (attr(image, "href") ?? "").replace(/^\.\//, ""), textOf(child(fr, "desc") ?? { name: "", attrs: {}, children: [] }), lengthPx(attr(fr, "width")), lengthPx(attr(fr, "height")))) ?? [];
+    });
+  const read = (parent: XNode) => {
+    for (const n of kids(parent)) {
+      const ln = local(n.name);
+      if (ln === "section" || ln === "index-body") { read(n); continue; }
+      if (/^(table-of-content|illustration-index|table-index|user-index|alphabetical-index|bibliography)$/.test(ln)) { const b = child(n, "index-body"); if (b) read(b); continue; }
+      if (ln === "h") blocks.push({ t: "h", level: Math.min(4, Math.max(1, Number(attr(n, "outline-level") ?? 1))) as 1 | 2 | 3 | 4, runs: runsOf(n), ...alignOf(n) }, ...picturesOf(n));
+      else if (ln === "p") {
+        const styles = chain(attr(n, "style-name"));
+        const is = (re: RegExp) => re.test(attr(n, "style-name") ?? "") || styles.some((st) => re.test(attr(st, "parent-style-name") ?? ""));
+        const runs = runsOf(n), pictures = picturesOf(n);
+        const after = paraProp(styles, "break-after") === "page";
+        if (paraProp(styles, "break-before") === "page") blocks.push({ t: "pagebreak" });
+        if (!runs.length && (pictures.length || after)) { /* only a picture, or only a break */ }
+        else if (is(/quotation/i)) blocks.push({ t: "quote", runs });
+        else if (is(/preformatted/i)) {
+          const last = blocks[blocks.length - 1];
+          // runsOf, not textOf: repeated spaces are <text:s> elements, not text.
+          const line = plain(runs);
+          if (last?.t === "code") last.text += `\n${line}`;
+          else blocks.push({ t: "code", text: line });
+        } else if (is(/horizontal/i)) blocks.push({ t: "hr" });
+        else blocks.push({ t: "p", runs, ...alignOf(n) });
+        blocks.push(...pictures);
+        if (after) blocks.push({ t: "pagebreak" });
+      } else if (ln === "list") {
+        const items: ListItem[] = [];
+        listItems(n, 0, items);
+        const style = attr(n, "style-name") ?? "";
+        blocks.push({ t: "list", ordered: numbered.get(style) ?? /num/i.test(style), items }, ...picturesOf(n));
+      } else if (ln === "table") {
+        const rows = (t: XNode): XNode[] => kids(t).flatMap((c) => (local(c.name) === "table-row" ? [c] : /^table-(header-rows|rows|row-group)$/.test(local(c.name)) ? rows(c) : []));
+        blocks.push({ t: "table", rows: rows(n).map((tr) => kids(tr, "table-cell").map((tc) => kids(tc, "p").flatMap((p, k) => (k ? [{ text: "\n" }, ...runsOf(p)] : runsOf(p))))) }, ...picturesOf(n));
       }
-      if (/quotation/i.test(st)) blocks.push({ t: "quote", runs: runsOf(n) });
-      else if (/preformatted/i.test(st)) {
-        const last = blocks[blocks.length - 1];
-        // runsOf, not textOf: repeated spaces are <text:s> elements, not text.
-        const line = plain(runsOf(n));
-        if (last?.t === "code") last.text += `\n${line}`;
-        else blocks.push({ t: "code", text: line });
-      } else if (/horizontal/i.test(st)) blocks.push({ t: "hr" });
-      else if (/^PageBreak$/.test(st)) blocks.push({ t: "pagebreak" });
-      else {
-        const align = /center/.test(st) ? "center" : /right/.test(st) ? "right" : /justify/.test(st) ? "justify" : undefined;
-        blocks.push({ t: "p", runs: runsOf(n), ...(align ? { align: align as Align } : {}) });
-      }
-    } else if (ln === "list") {
-      const items: ListItem[] = [];
-      listItems(n, 0, items);
-      blocks.push({ t: "list", ordered: /num/i.test(attr(n, "style-name") ?? ""), items });
-    } else if (ln === "table") {
-      blocks.push({ t: "table", rows: kids(n, "table-row").map((tr) => kids(tr, "table-cell").map((tc) => kids(tc, "p").flatMap((p) => runsOf(p)))) });
     }
-  }
-  return { title, blocks };
+  };
+  read(textRoot);
+  const page = odtPage(shared);
+  return { title, blocks, ...(page ? { page } : {}), ...(comments.length ? { comments } : {}) };
 }

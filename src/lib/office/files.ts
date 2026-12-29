@@ -11,7 +11,9 @@
    PURE.
    ──────────────────────────────────────────────────────────────────────────── */
 
-import type { Doc, Block } from "./doc";
+import type { Doc, Block, Run } from "./doc";
+import { parsePage } from "./page";
+import { parseComments, placedComments } from "./comments";
 import type { Workbook } from "./formula";
 import { renameSheets } from "./sheetrefs";
 import { parseRules, type CondRule } from "./sheetcond";
@@ -65,34 +67,42 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const str = (v: unknown, max = 100_000) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 
-function runs(v: unknown) {
+function runs(v: unknown, comments?: Set<string>) {
   return (Array.isArray(v) ? v : []).filter(isObj).slice(0, 5000).map((r) => {
-    const out: { text: string; b?: boolean; i?: boolean; u?: boolean; s?: boolean; code?: boolean; href?: string; color?: string } = { text: str(r.text) };
+    const out: Run = { text: str(r.text) };
     for (const k of ["b", "i", "u", "s", "code"] as const) if (r[k] === true) out[k] = true;
     if (typeof r.href === "string" && /^(https?:|mailto:|#)/i.test(r.href)) out.href = r.href.slice(0, 2000);
     if (typeof r.color === "string" && /^#[0-9a-f]{6}$/i.test(r.color)) out.color = r.color;
+    const cm = Array.isArray(r.cm) ? [...new Set(r.cm)].filter((id): id is string => !!comments?.has(id as string)) : [];
+    if (cm.length) out.cm = cm;
     return out;
   });
 }
 
 export function parseDoc(v: unknown): Doc {
   const o = isObj(v) ? v : {};
+  const comments = parseComments(o.comments), ids = new Set(comments.map((c) => c.id));
+  const text = (x: unknown) => runs(x, ids);
   const blocks: Block[] = [];
   for (const b of (Array.isArray(o.blocks) ? o.blocks : []).filter(isObj).slice(0, 20_000)) {
     const align = b.align === "center" || b.align === "right" || b.align === "justify" ? b.align : undefined;
     switch (b.t) {
-      case "h": blocks.push({ t: "h", level: ([1, 2, 3, 4].includes(b.level as number) ? b.level : 1) as 1 | 2 | 3 | 4, runs: runs(b.runs), ...(align ? { align } : {}) }); break;
-      case "p": blocks.push({ t: "p", runs: runs(b.runs), ...(align ? { align } : {}) }); break;
-      case "quote": blocks.push({ t: "quote", runs: runs(b.runs) }); break;
+      case "h": blocks.push({ t: "h", level: ([1, 2, 3, 4].includes(b.level as number) ? b.level : 1) as 1 | 2 | 3 | 4, runs: text(b.runs), ...(align ? { align } : {}) }); break;
+      case "p": blocks.push({ t: "p", runs: text(b.runs), ...(align ? { align } : {}) }); break;
+      case "quote": blocks.push({ t: "quote", runs: text(b.runs) }); break;
       case "code": blocks.push({ t: "code", text: str(b.text) }); break;
-      case "list": blocks.push({ t: "list", ordered: b.ordered === true, items: (Array.isArray(b.items) ? b.items : []).filter(isObj).map((it) => ({ runs: runs(it.runs), level: Math.max(0, Math.min(4, Math.floor(num(it.level)))) })) }); break;
-      case "table": blocks.push({ t: "table", rows: (Array.isArray(b.rows) ? b.rows : []).slice(0, 1000).map((r) => (Array.isArray(r) ? r : []).slice(0, 64).map(runs)) }); break;
+      case "list": blocks.push({ t: "list", ordered: b.ordered === true, items: (Array.isArray(b.items) ? b.items : []).filter(isObj).map((it) => ({ runs: text(it.runs), level: Math.max(0, Math.min(4, Math.floor(num(it.level)))) })) }); break;
+      case "table": blocks.push({ t: "table", rows: (Array.isArray(b.rows) ? b.rows : []).slice(0, 1000).map((r) => (Array.isArray(r) ? r : []).slice(0, 64).map(text)) }); break;
       case "img": if (typeof b.src === "string" && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(b.src)) blocks.push({ t: "img", src: b.src, alt: str(b.alt, 500), ...(num(b.w) > 0 ? { w: Math.min(2000, num(b.w)) } : {}), ...(num(b.h) > 0 ? { h: Math.min(4000, num(b.h)) } : {}) }); break;
       case "hr": blocks.push({ t: "hr" }); break;
       case "pagebreak": blocks.push({ t: "pagebreak" }); break;
     }
   }
-  return { title: str(o.title, 200) || "Untitled", blocks };
+  const page = parsePage(o.page);
+  const doc: Doc = { title: str(o.title, 200) || "Untitled", blocks, ...(page ? { page } : {}) };
+  const placed = new Set(placedComments({ ...doc, comments }).map((c) => c.id));
+  if (placed.size) doc.comments = comments.filter((c) => placed.has(c.id));
+  return doc;
 }
 
 export interface CellFormat { b?: boolean; i?: boolean; align?: "left" | "center" | "right"; nf?: string; bg?: string; color?: string }

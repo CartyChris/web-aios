@@ -26,6 +26,8 @@ function inlineFmt(el: HTMLElement, base: Fmt): Fmt {
   if (tag === "S" || tag === "STRIKE" || tag === "DEL") f.s = true;
   if (tag === "CODE" || tag === "KBD" || tag === "SAMP") f.code = true;
   if (tag === "A") { const h = el.getAttribute("href") ?? ""; if (/^(https?:|mailto:|#)/i.test(h)) f.href = h; }
+  const note = el.dataset?.comment;
+  if (note && !f.cm?.includes(note)) f.cm = [...(f.cm ?? []), note];
   const st = el.style;
   if (st) {
     if (st.fontWeight === "bold" || Number(st.fontWeight) >= 600) f.b = true;
@@ -140,5 +142,32 @@ export function domToDoc(root: HTMLElement, title: string): Doc {
 /** Pasted HTML -> model, via an inert document (scripts never run in a DOMParser document). */
 export function htmlToDoc(html: string, title = "Pasted"): Doc {
   const d = new DOMParser().parseFromString(html, "text/html");
+  // Pasted text is a copy: a comment stays on the text it was made on.
+  d.querySelectorAll("[data-comment]").forEach((x) => x.removeAttribute("data-comment"));
   return domToDoc(d.body, title);
+}
+
+/** Put a comment on what a range covers, one marked span per stretch of text. False when there
+ *  is nothing there that can hold one: no text, or only code blocks, which the model keeps plain. */
+export function markComment(range: Range, id: string): boolean {
+  const root = range.commonAncestorContainer;
+  const texts: Text[] = [];
+  if (root.nodeType === 3) texts.push(root as Text);
+  else { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) if (range.intersectsNode(w.currentNode)) texts.push(w.currentNode as Text); }
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  let marked = false;
+  for (const t of texts) {
+    const from = t === startContainer ? startOffset : 0, to = t === endContainer ? endOffset : t.length;
+    // White space between blocks is only the source's layout.
+    if (!t.data.slice(from, to).trim() || t.parentElement?.closest("pre")) continue;
+    // Cut the tail first, so the start still counts from the same place.
+    if (to < t.length) t.splitText(to);
+    const part = from > 0 ? t.splitText(from) : t;
+    const span = document.createElement("span");
+    span.dataset.comment = id;
+    part.replaceWith(span);
+    span.appendChild(part);
+    marked = true;
+  }
+  return marked;
 }
