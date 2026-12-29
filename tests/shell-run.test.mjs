@@ -222,6 +222,8 @@ test("ls: sizes on screen, bare names down a pipe, an error for what is not ther
   assert.equal(await s.$("ls -1 a* d"), "a b.md\n\nd:\nx");
   assert.match(await s.$("ls -z"), /unknown option -z/);
   assert.match(await s.$("ls --help"), /unknown option --help/);
+  assert.equal(await s.$("sort -k2 'a b.md'"), "err:sort: unknown option -k2");
+  assert.equal(await s.$("rm"), "err:usage: rm [-r] <file ...>");
 });
 
 test("grep over several files and folders", async () => {

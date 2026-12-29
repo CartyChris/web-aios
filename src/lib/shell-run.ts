@@ -153,7 +153,7 @@ function options(args: string[], known: string, valued = ""): Flags {
   const seen = end < 0 ? args : args.slice(0, end);
   for (const x of [...f.flags, ...Object.keys(f.values)]) if (!known.includes(x) && !valued.includes(x)) throw new Problem(`unknown option -${x}`, 2);
   for (const v of valued) if (seen.some((a) => a.endsWith(v) && /^-[A-Za-z]+$/.test(a)) && f.values[v] === undefined) throw new Problem(`-${v} needs a value`, 2);
-  const long = seen.find((a) => /^--./.test(a) && f.rest.includes(a));
+  const long = seen.find((a) => /^-(-.|[A-Za-z])/.test(a) && f.rest.includes(a));
   if (long) throw new Problem(`unknown option ${long}`, 2);
   return f;
 }
@@ -398,6 +398,9 @@ async function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   finally { signal.removeEventListener("abort", stop); }
 }
 
+/** Say which command an error is from; a usage line already does. */
+const from = (name: string, err: string): string => err.split("\n").map((l) => (l.startsWith("usage: ") ? l : `${name}: ${l}`)).join("\n");
+
 async function invoke(argv: string[], stdin: string | null, env: Env, info: RunInfo): Promise<Result> {
   await step(env);
   const [name, ...args] = argv;
@@ -407,11 +410,11 @@ async function invoke(argv: string[], stdin: string | null, env: Env, info: RunI
       ?? await orAbort(env.host.run(name, args, stdin, env.signal, info), env.signal);
     if (!r) return say("", 127, `${name}: command not found. Try \`help\`.`);
     cap(r.out);
-    return r.err ? { ...r, err: r.err.split("\n").map((l) => `${name}: ${l}`).join("\n") } : r;
+    return r.err ? { ...r, err: from(name, r.err) } : r;
   } catch (e) {
     if (e instanceof Halt || e instanceof Interrupted) throw e;
     if (env.signal.aborted) throw new Interrupted();
-    return say("", e instanceof Problem ? e.code : 1, `${name}: ${e instanceof Error ? e.message : "failed"}`);
+    return say("", e instanceof Problem ? e.code : 1, from(name, e instanceof Error ? e.message : "failed"));
   }
 }
 
