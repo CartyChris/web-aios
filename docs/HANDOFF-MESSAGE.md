@@ -11,18 +11,18 @@ Live:   https://web-aios.vercel.app     — Vercel auto-deploys main. A push to 
 Stack:  Next.js 16.4.6 App Router · React 19.3 · TypeScript 5.9 strict · Tailwind v4 over CSS vars · zustand 5 + persist
 ```
 
-**Verified state on 2026-12-29:** the code is at `117a363` on the branch `claude/overnight-upgrades`,
+**Verified state on 2026-12-29:** the code is at `159a330` on the branch `claude/overnight-upgrades`,
 with the docs commit for HANDOFF §26 after it. It was not merged to `main` when this was written:
-compare with `origin/main` (`git log origin/main..`). GitHub Actions ran everything on `117a363`:
+compare with `origin/main` (`git log origin/main..`). GitHub Actions ran everything on `159a330`:
 
 | Check | Result |
 |---|---|
 | `npm run check` | OK: 65 apps, 58 themes, 921 buttons with accessible names |
-| `npm test` | 2,539 tests: 2,536 passed, 3 skipped, 0 failed |
+| `npm test` | 2,578 tests: 2,575 passed, 3 skipped, 0 failed |
 | `npm run typecheck` | clean |
 | ESLint | 0 errors, 0 warnings |
 | `npm run build` | OK |
-| `npm run e2e` | 80/80 in Chrome, desktop and iPhone size |
+| `npm run e2e` | 82/82 in Chrome, desktop and iPhone size |
 
 Not covered by any of these: a real provider key, a real iPhone, Safari, the real Excel, Word or
 PowerPoint, and the bridge on a Mac.
@@ -109,7 +109,7 @@ There's no `docs/WORKLOG.md` here; that convention belongs to the sibling Eigens
 
 ```bash
 npm run check                      # integrity gate, under a second
-npm test                           # 2,539 tests (gate + tsc -p tsconfig.test.json + node --test)
+npm test                           # 2,578 tests (gate + tsc -p tsconfig.test.json + node --test)
 ./node_modules/.bin/tsc --noEmit
 npm run lint                       # must be 0 errors AND 0 warnings
 ./node_modules/.bin/next build
