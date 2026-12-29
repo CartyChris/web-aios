@@ -41,7 +41,7 @@ export function coerce(v: unknown, type: ColType): Cell {
   return String(v);
 }
 
-const NUMBER = /^-?(\d+|\d{1,3}(,\d{3})+|(?=\.\d))(\.\d+)?(e[+-]?\d+)?$/i;
+export const NUMBER = /^-?(\d+|\d{1,3}(,\d{3})+|(?=\.\d))(\.\d+)?(e[+-]?\d+)?$/i;
 
 /** Does this written number come back the same from a double? */
 export function fitsNumber(v: string): boolean {

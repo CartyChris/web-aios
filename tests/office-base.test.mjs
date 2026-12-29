@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { inferType, inferColumn, coerce, runQuery } from "../.test-build/office/basedb.js";
 import { FUNCTIONS } from "../.test-build/office/sqlfns.js";
 import { SQL_SYSTEM } from "../.test-build/office/ai.js";
-import { tableFromGrid } from "../.test-build/office/basetable.js";
+import { tableFromGrid, convertColumn, tableFromResult, chartFromResult } from "../.test-build/office/basetable.js";
 import { parseCsv } from "../.test-build/office/sheetio.js";
 import { parseBase } from "../.test-build/office/files.js";
 
@@ -181,4 +181,49 @@ test("SQL: every function the AI is told about exists", () => {
   const names = lines.match(/\b[A-Z][A-Z_]+\b/g);
   assert.equal(names.length, 27);
   for (const n of names) assert.ok(FUNCTIONS.has(n), n);
+});
+
+/* ── changing a column, and keeping a result ─────────────────────────────── */
+
+test("base: changing a column's type says how many values it would cost", () => {
+  const t = { name: "t", columns: col("a zip"), rows: [["1,200", "01234"], ["n/a", "5"], [null, "6"], ["1,5", "7"]] };
+  const n = convertColumn(t, 0, "number");
+  assert.equal(n.warning, '2 of 3 values in a will not convert to numbers and will be emptied, for example "n/a".');
+  assert.deepEqual(n.table.rows.map((r) => r[0]), [1200, null, null, null]);
+  assert.equal(n.table.columns[0].type, "number");
+  assert.equal(t.rows[1][0], "n/a", "the table it came from is untouched, so the change can be undone");
+  assert.equal(convertColumn(t, 1, "number").warning, '1 value in zip will be shortened, for example "01234" to "1234".');
+  assert.equal(convertColumn(n.table, 0, "text").warning, "");
+  const one = (v, type) => { const r = convertColumn({ name: "t", columns: col("a"), rows: [[v]] }, 0, type); return [r.table.rows[0][0], r.warning !== ""]; };
+  assert.deepEqual(one("maybe", "bool"), [null, true], "not silently false");
+  assert.deepEqual(one("no", "bool"), [false, false]);
+  assert.deepEqual(one(true, "number"), [1, false]);
+  assert.deepEqual(one("2026-01-02T10:30", "date"), ["2026-01-02", true]);
+  assert.deepEqual(one("2026-02-30", "date"), [null, true]);
+});
+
+test("base: a result becomes a table that can be queried and reopened", () => {
+  const r = runQuery(db, "SELECT c.name, c.id, o.id, SUM(o.amount), MAX(o.day) FROM customers c LEFT JOIN orders o ON o.customer = c.id GROUP BY c.id ORDER BY c.id");
+  const t = tableFromResult(r, "Orders", db);
+  assert.equal(t.name, "Orders_2");
+  assert.deepEqual(t.columns, col("name c_id:number o_id:number SUM_amount:number MAX_day:date"));
+  assert.deepEqual(runQuery([t], "SELECT SUM_amount FROM orders_2 WHERE c_id = 1").rows, [[120]]);
+  assert.deepEqual(parseBase(JSON.parse(JSON.stringify({ tables: [t] }))).tables[0], t);
+  assert.deepEqual(tableFromResult({ columns: ["zip", "zip"], rows: [["01234", 1], ["5", "x"]] }, "", []), { name: "result", columns: col("zip zip_2"), rows: [["01234", "1"], ["5", "x"]] });
+  assert.throws(() => tableFromResult({ columns: Array(65).fill("a"), rows: [] }, "x", []), /up to 64 columns/);
+});
+
+test("base: a result as a chart: labels, series, gaps and limits", () => {
+  const c = chartFromResult({ columns: ["n", "city", "m"], rows: [[1, "Oslo", 2], [null, null, 4]] }, "bar");
+  assert.deepEqual(c.panel, { type: "chart", kind: "bar", unit: "", title: "n, m by city", labels: ["Oslo", "(empty)"], series: [{ name: "n", values: [1, null] }, { name: "m", values: [2, 4] }] });
+  assert.equal(c.note, "");
+  const years = chartFromResult({ columns: ["y", "c"], rows: [[2025, 1], [2026, 2]] }, "line").panel;
+  assert.deepEqual([years.labels, years.series.length], [["2025", "2026"], 1], "all numbers: the first is the label");
+  assert.deepEqual(chartFromResult({ columns: ["c"], rows: [[7], [8]] }, "bar").panel.labels, ["1", "2"]);
+  assert.match(chartFromResult({ columns: ["a"], rows: [["x"]] }, "bar").error, /column of numbers/);
+  assert.match(chartFromResult({ columns: ["a"], rows: [] }, "bar").error, /column of numbers/);
+  const long = { columns: ["k", "a", "b", "c", "d"], rows: Array.from({ length: 300 }, (_, i) => [`a label far too long ${i}`, i, i, i, i]) };
+  assert.equal(chartFromResult(long, "bar").panel.labels.length, 24);
+  assert.equal(chartFromResult(long, "line").note, "Showing the first 200 of 300 rows. Showing the first 3 of 4 number columns.");
+  assert.ok(chartFromResult(long, "bar").panel.labels[0].length <= 14);
 });
