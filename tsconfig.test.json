@@ -128,6 +128,7 @@
     "src/lib/office/numfmt.ts",
     "src/lib/office/sheetrefs.ts",
     "src/lib/office/sheetcond.ts",
+    "src/lib/office/sheetcell.ts",
     "src/lib/office/xlsxstyle.ts",
     "src/lib/office/odsstyle.ts",
     "src/lib/office/doc.ts",

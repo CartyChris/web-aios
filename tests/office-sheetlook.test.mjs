@@ -74,6 +74,12 @@ test(".xlsx: text is an inline string marked as quoted, and dates are numbers wi
   assert.match(sheet, /<col min="1" max="1" width="27.8571" customWidth="1"\/>/);
 });
 
+test("a sheet with its freeze taken off again writes no pane", () => {
+  const file = cellsOf({ A1: "1" }, { freeze: { S: { rows: 0, cols: 0 } } });
+  assert.doesNotMatch(part(out(toXlsx, file), "xl/worksheets/sheet1.xml"), /<pane/);
+  assert.ok(!out(toOds, file).some((e) => e.path === "settings.xml"));
+});
+
 test(".xlsx: Excel's own styles are read: theme colours with a tint, built-in formats, 1904 dates", () => {
   const styles = `<styleSheet><numFmts><numFmt numFmtId="170" formatCode="[h]:mm"/></numFmts><fonts><font/><font><b val="0"/><i/><color rgb="FF000000"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor theme="4" tint="0.5"/></patternFill></fill></fills><cellXfs><xf/><xf numFmtId="14" fontId="1" fillId="2"/><xf numFmtId="170"/><xf numFmtId="9"/></cellXfs></styleSheet>`;
   const theme = `<a:theme><a:themeElements><a:clrScheme><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:accent1><a:srgbClr val="4080C0"/></a:accent1></a:clrScheme></a:themeElements></a:theme>`;

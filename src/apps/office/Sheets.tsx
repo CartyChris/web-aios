@@ -1,15 +1,20 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppProps } from "@/kernel/types";
-import { evaluateWorkbook, evaluateOne, displayValue, formatWithPattern, addr, indexToCol, parseAddr, isErr, FUNCTION_NAMES, type Workbook, type Scalar } from "@/lib/office/formula";
-import { parseSheetFile, type SheetFile, type CellFormat } from "@/lib/office/files";
-import { toXlsx, fromXlsx, toOds, fromOds, parseCsv, toCsv, cellsToGrid, gridToCells } from "@/lib/office/sheetio";
-import { shiftStructure, shiftKeyed, sortRange, fill, pasteBlock, autoSumRange, type Rect } from "@/lib/office/sheetops";
+import { evaluateWorkbook, evaluateOne, displayValue, addr, indexToCol, parseAddr, isErr, FUNCTION_NAMES, type Scalar } from "@/lib/office/formula";
+import { parseSheetFile, SHEET_VERSION, type SheetFile, type CellFormat, type Freeze } from "@/lib/office/files";
+import { toXlsx, fromXlsx, toOds, fromOds, parseCsv, toCsv, cellsToGrid, gridToCells, csvRaw } from "@/lib/office/sheetio";
+import { orderFromParts, type DateOrder } from "@/lib/office/numfmt";
+import { typedCell, shownText, plainText, pasteFormats, heldCount, columnsInView } from "@/lib/office/sheetcell";
+import { condLook, shiftRules, MAX_RULES } from "@/lib/office/sheetcond";
+import { renameSheets } from "@/lib/office/sheetrefs";
+import { shiftStructure, shiftKeyed, shiftWidths, hasHeaderRow, sortRange, fill, pasteBlock, autoSumRange, type Rect } from "@/lib/office/sheetops";
 import { FORMULA_SYSTEM, TABLE_SYSTEM, formulaPrompt, extractFormula, extractCsv, cleanReply } from "@/lib/office/ai";
 import { parsePanel } from "@/lib/aios-agent";
 import { PanelView } from "@/shell/PanelView";
 import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, MIME } from "./common";
+import { RulesPanel, Swatches, type RuleDraft } from "./SheetPanels";
 import { cn } from "@/lib/cn";
 
 /* Sheets: the spreadsheet (LibreOffice's Calc; "Calc" here is already the
@@ -17,12 +22,25 @@ import { cn } from "@/lib/cn";
    tested in lib/office; this file is the grid, the keyboard, the clipboard
    and the AI buttons. */
 
-const blank = (): SheetFile => ({ wb: { sheets: [{ name: "Sheet1", cells: {} }] }, formats: {}, colWidths: {} });
+const blank = (): SheetFile => ({ v: SHEET_VERSION, wb: { sheets: [{ name: "Sheet1", cells: {} }] }, formats: {}, colWidths: {} });
 const ROW_H = 22;
 const HEAD_W = 44;
 const DEF_W = 96;
-const NUMBER_FORMATS: Array<[string, string]> = [["", "General"], ["0", "0"], ["0.00", "0.00"], ["#,##0", "1,000"], ["#,##0.00", "1,000.00"], ["0%", "0%"], ["0.0%", "0.0%"], ["$#,##0.00", "$1,000.00"]];
-const FILLS = ["", "#fff3bf", "#d3f9d8", "#d0ebff", "#ffe3e3", "#f3d9fa", "#e9ecef"];
+const NUMBER_FORMATS: Array<[string, string]> = [["", "General"], ["0", "0"], ["0.00", "0.00"], ["#,##0", "1,000"], ["#,##0.00", "1,000.00"], ["0%", "0%"], ["0.0%", "0.0%"], ["$#,##0.00", "$1,000.00"],
+  ["yyyy-mm-dd", "2026-12-31"], ["d mmm yyyy", "31 Dec 2026"], ["m/d/yyyy", "12/31/2026"], ["dd/mm/yyyy", "31/12/2026"], ["yyyy-mm-dd hh:mm", "Date and time"], ["h:mm", "Time"], ["@", "Text"]];
+const FILLS: Array<[string, string]> = [["", "None"], ["#fff3bf", "Yellow"], ["#d3f9d8", "Green"], ["#d0ebff", "Blue"], ["#ffe3e3", "Red"], ["#f3d9fa", "Purple"], ["#e9ecef", "Grey"]];
+// Mid tones, readable on the light and the dark desktop.
+const INKS: Array<[string, string]> = [["", "Automatic"], ["#e03131", "Red"], ["#e8590c", "Orange"], ["#2f9e44", "Green"], ["#1c7ed6", "Blue"], ["#9c36b5", "Purple"], ["#868e96", "Grey"]];
+const NO_FREEZE: Freeze = { rows: 0, cols: 0 };
+
+/** Day, month and year in the order this browser's language writes them. */
+const localeOrder = (): DateOrder => orderFromParts(new Intl.DateTimeFormat().formatToParts(new Date(0)).map((x) => x.type));
+
+/** Everything a file keeps per sheet name, with one name changed or (without `to`) dropped. */
+function mapSheetKeys(d: SheetFile, from: string, to?: string): Pick<SheetFile, "formats" | "colWidths" | "freeze" | "cond"> {
+  const f = <T,>(m: Record<string, T> | undefined): Record<string, T> => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => to !== undefined || k !== from).map(([k, v]) => [k === from && to !== undefined ? to : k, v]));
+  return { formats: f(d.formats), colWidths: f(d.colWidths), freeze: f(d.freeze), cond: f(d.cond) };
+}
 
 type Pos = { c: number; r: number };
 const rectOf = (a: Pos, b: Pos): Rect => ({ c1: Math.min(a.c, b.c), r1: Math.min(a.r, b.r), c2: Math.max(a.c, b.c), r2: Math.max(a.r, b.r) });
@@ -37,7 +55,11 @@ export default function Sheets({ args }: AppProps) {
   const [focus, setFocus] = useState<Pos>({ c: 0, r: 0 });
   const [editing, setEditing] = useState<null | { text: string; fromBar: boolean }>(null);
   const [scrollTop, setScrollTop] = useState(0);
+  const [scrollLeft, setScrollLeft] = useState(0);
   const [viewH, setViewH] = useState(600);
+  const [viewW, setViewW] = useState(1200);
+  const [panel, setPanel] = useState<null | "fill" | "ink" | "rules">(null);
+  const [order] = useState(localeOrder);
   const [chart, setChart] = useState<null | ReturnType<typeof chartFromSelection>>(null);
   // Open by default where there is room; on a phone the document comes first.
   const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
@@ -45,24 +67,49 @@ export default function Sheets({ args }: AppProps) {
   const [answer, setAnswer] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
   const history = useRef<{ undo: SheetFile[]; redo: SheetFile[] }>({ undo: [], redo: [] });
-  const clip = useRef<{ block: string[][]; from: Pos } | null>(null);
+  const clip = useRef<{ block: string[][]; looks: Array<Array<CellFormat | undefined>>; from: Pos; text: string; cut: boolean } | null>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const closing = useRef(false);
+
+  useEffect(() => {
+    const el = grid.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => { setViewH(el.clientHeight); setViewW(el.clientWidth); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const [now] = useState(() => Date.now());
-  const values = useMemo(() => evaluateWorkbook(f.data.wb, { now, tzOffsetMin: new Date(now).getTimezoneOffset() }).values, [f.data.wb, now]);
+  const { values, patterns } = useMemo(() => evaluateWorkbook(f.data.wb, { now, tzOffsetMin: new Date(now).getTimezoneOffset(), formats: f.data.formats }), [f.data.wb, f.data.formats, now]);
   const vals = useMemo(() => values[sheet.name] ?? {}, [values, sheet.name]);
   const formats = f.data.formats[sheet.name] ?? {};
   const widths = f.data.colWidths[sheet.name] ?? {};
   const sel = rectOf(anchor, focus);
 
+  const natural = patterns[sheet.name] ?? {};
+  const patternOf = (a: string): string | undefined => formats[a]?.nf ?? natural[a];
+  const plain = (a: string): string => plainText(vals[a], patternOf(a));
+  const rules = f.data.cond?.[sheet.name] ?? [];
+  const look = useMemo(() => condLook(f.data.cond?.[sheet.name] ?? [], vals), [f.data.cond, sheet.name, vals]);
+  const freeze = f.data.freeze?.[sheet.name] ?? NO_FREEZE;
+
   // Size the grid to what is used, with room to grow.
-  let maxR = 0, maxC = 0;
-  for (const a of Object.keys(sheet.cells)) { const p = parseAddr(a); if (p) { maxR = Math.max(maxR, p.r); maxC = Math.max(maxC, p.c); } }
+  const [maxR, maxC] = useMemo(() => {
+    let r = 0, c = 0;
+    for (const a of Object.keys(sheet.cells)) { const p = parseAddr(a); if (p) { r = Math.max(r, p.r); c = Math.max(c, p.c); } }
+    return [r, c];
+  }, [sheet.cells]);
   const rows = Math.max(100, maxR + 50, focus.r + 20);
   const cols = Math.max(26, maxC + 5, focus.c + 3);
   const colW = (c: number) => widths[indexToCol(c)] ?? DEF_W;
-  const firstRow = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
-  const lastRow = Math.min(rows - 1, firstRow + Math.ceil(viewH / ROW_H) + 10);
+  const colLeft: number[] = [];
+  { let x = HEAD_W; for (let c = 0; c < cols; c++) { colLeft.push(x); x += colW(c); } colLeft.push(x); }
+  const totalW = colLeft[cols];
+  const heldR = heldCount(Math.min(freeze.rows, rows - 1), () => ROW_H, viewH - ROW_H);
+  const heldC = heldCount(Math.min(freeze.cols, cols - 1), colW, viewW - HEAD_W);
+  const firstRow = Math.max(heldR, Math.floor(scrollTop / ROW_H) - 5);
+  const lastRow = Math.min(rows - 1, Math.floor(scrollTop / ROW_H) + Math.ceil(viewH / ROW_H) + 5);
+  const [firstCol, lastCol] = columnsInView(colLeft, heldC, scrollLeft, viewW);
 
   const commit = useCallback((next: SheetFile) => {
     history.current.undo.push(f.data);
@@ -74,11 +121,13 @@ export default function Sheets({ args }: AppProps) {
   const setSheet = (s: typeof sheet, extra?: Partial<SheetFile>) =>
     commit({ ...f.data, ...extra, wb: { sheets: f.data.wb.sheets.map((x) => (x.name === sheet.name ? s : x)) } });
 
-  const setCell = (p: Pos, raw: string) => {
-    const cells = { ...sheet.cells };
-    if (raw === "") delete cells[addr(p.c, p.r)];
-    else cells[addr(p.c, p.r)] = raw;
-    setSheet({ ...sheet, cells });
+  const setCell = (p: Pos, text: string) => {
+    const a = addr(p.c, p.r), cells = { ...sheet.cells };
+    const { raw, nf } = typedCell(text, order, formats[a]?.nf);
+    if ((cells[a] ?? "") === raw) return;
+    if (raw === "") delete cells[a];
+    else cells[a] = raw;
+    setSheet({ ...sheet, cells }, nf ? { formats: { ...f.data.formats, [sheet.name]: { ...formats, [a]: { ...formats[a], nf } } } } : undefined);
   };
 
   const setFormat = (patch: Partial<CellFormat>) => {
@@ -99,24 +148,33 @@ export default function Sheets({ args }: AppProps) {
     const next = { c: Math.max(0, focus.c + dc), r: Math.max(0, focus.r + dr) };
     setFocus(next);
     if (!extend) setAnchor(next);
-    // Keep the moved-to cell visible.
+    // Keep the moved-to cell visible, clear of the frozen rows and columns.
     const el = grid.current;
-    if (el) {
-      const top = next.r * ROW_H, bottom = top + ROW_H + ROW_H;
+    if (el && next.r >= heldR) {
+      const top = (next.r - heldR) * ROW_H, bottom = (next.r + 2) * ROW_H;
       if (top < el.scrollTop) el.scrollTop = top;
       else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+    }
+    if (el && next.c >= heldC && next.c < cols) {
+      const left = colLeft[next.c] - colLeft[heldC], right = colLeft[next.c + 1];
+      if (left < el.scrollLeft) el.scrollLeft = left;
+      else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth;
     }
   };
 
   const startEdit = (initial?: string) => setEditing({ text: initial ?? sheet.cells[addr(anchor.c, anchor.r)] ?? "", fromBar: false });
+  // Moving the focus to the grid blurs the cell's own field, which would finish the edit a
+  // second time: after Escape it would keep the text, after Enter it would move back.
+  const focusGrid = () => { closing.current = true; grid.current?.focus(); closing.current = false; };
+  const cancelEdit = () => { setEditing(null); focusGrid(); };
   const finishEdit = (dc = 0, dr = 1) => {
-    if (!editing) return;
+    if (!editing || closing.current) return;
     setCell(anchor, editing.text);
     setEditing(null);
     const next = { c: Math.max(0, anchor.c + dc), r: Math.max(0, anchor.r + dr) };
     setAnchor(next);
     setFocus(next);
-    grid.current?.focus();
+    focusGrid();
   };
 
   const selectionBlock = (): string[][] => {
@@ -126,7 +184,7 @@ export default function Sheets({ args }: AppProps) {
   };
   const selectionValues = (): string[][] => {
     const out: string[][] = [];
-    for (let r = sel.r1; r <= sel.r2; r++) { const row: string[] = []; for (let c = sel.c1; c <= sel.c2; c++) row.push(displayValue(vals[addr(c, r)] ?? null)); out.push(row); }
+    for (let r = sel.r1; r <= sel.r2; r++) { const row: string[] = []; for (let c = sel.c1; c <= sel.c2; c++) row.push(plain(addr(c, r))); out.push(row); }
     return out;
   };
   const clearSelection = () => {
@@ -136,27 +194,26 @@ export default function Sheets({ args }: AppProps) {
   };
 
   const copy = async (cut: boolean) => {
+    const text = selectionValues().map((r) => r.join("\t")).join("\n");
     const block = selectionBlock();
-    clip.current = { block, from: { c: sel.c1, r: sel.r1 } };
-    try { await navigator.clipboard.writeText(selectionValues().map((r) => r.join("\t")).join("\n")); } catch { /* the internal clipboard still works */ }
+    clip.current = { block, looks: block.map((row, i) => row.map((_, j) => formats[addr(sel.c1 + j, sel.r1 + i)])), from: { c: sel.c1, r: sel.r1 }, text, cut };
     if (cut) clearSelection();
+    try { await navigator.clipboard.writeText(text); } catch { /* the internal clipboard still works */ }
   };
   const paste = async () => {
     let text = "";
     try { text = await navigator.clipboard.readText(); } catch { /* fall back to our own */ }
-    const own = clip.current;
-    // Our own copy, unchanged since: paste formulas (shifted). Anything else: values.
-    const ownText = own ? own.block.map((r) => r.join("\t")).join("\n") : null;
-    if (own && (!text || text === ownText || text === selectionValuesFrom(own))) {
-      setSheet(pasteBlock(sheet, own.block, { c: sel.c1, r: sel.r1 }, own.from));
+    const own = clip.current, at = { c: sel.c1, r: sel.r1 };
+    // Our own copy, unchanged since: paste formulas and formats. Anything else: values.
+    if (own && (!text || text.replace(/\r\n/g, "\n") === own.text)) {
+      // A copied formula follows its new place; a cut one is moved and keeps what it points at.
+      setSheet(pasteBlock(sheet, own.block, at, own.cut ? undefined : own.from), { formats: { ...f.data.formats, [sheet.name]: pasteFormats(formats, own.looks, at) } });
       return;
     }
     if (!text) return;
     const block = parseCsv(text.replace(/\r?\n$/, ""), text.includes("\t") ? "\t" : undefined);
-    setSheet(pasteBlock(sheet, block, { c: sel.c1, r: sel.r1 }));
+    setSheet(pasteBlock(sheet, block.map((r) => r.map(csvRaw)), at));
   };
-  const selectionValuesFrom = (own: { block: string[][]; from: Pos }) =>
-    own.block.map((row, i) => row.map((_, j) => displayValue(vals[addr(own.from.c + j, own.from.r + i)] ?? null)).join("\t")).join("\n");
 
   const onKey = (e: React.KeyboardEvent) => {
     if (editing) return;
@@ -193,19 +250,24 @@ export default function Sheets({ args }: AppProps) {
   };
 
   /* ── structure ── */
-  // Cells, every formula that points at them, and their formats all move together.
+  // Cells, every formula that points at them, their formats, widths and rules all move together.
   const structural = (axis: "row" | "col", at: number, count: number) => commit({
     ...f.data,
     wb: shiftStructure(f.data.wb, sheet.name, axis, at, count),
     formats: { ...f.data.formats, [sheet.name]: shiftKeyed(formats, axis, at, count) },
+    ...(axis === "col" ? { colWidths: { ...f.data.colWidths, [sheet.name]: shiftWidths(widths, at, count) } } : {}),
+    ...(rules.length ? { cond: { ...f.data.cond, [sheet.name]: shiftRules(rules, axis, at, count) } } : {}),
   });
+  const setFreeze = (to: Freeze) => commit({ ...f.data, freeze: { ...f.data.freeze, [sheet.name]: { rows: Math.min(100, to.rows), cols: Math.min(100, to.cols) } } });
+  const setRules = (next: typeof rules) => commit({ ...f.data, cond: { ...f.data.cond, [sheet.name]: next } });
+  const addRule = (d: RuleDraft) => { if (rules.length < MAX_RULES) setRules([...rules, { ...sel, ...d }]); };
   const insertRow = () => structural("row", sel.r1, sel.r2 - sel.r1 + 1);
   const deleteRow = () => structural("row", sel.r1, -(sel.r2 - sel.r1 + 1));
   const insertCol = () => structural("col", sel.c1, sel.c2 - sel.c1 + 1);
   const deleteCol = () => structural("col", sel.c1, -(sel.c2 - sel.c1 + 1));
   const sort = (desc: boolean) => {
     // With a header row selected, keep it in place.
-    const hasHeader = sel.r2 > sel.r1 && typeof vals[addr(anchor.c, sel.r1)] === "string" && typeof vals[addr(anchor.c, sel.r1 + 1)] === "number";
+    const hasHeader = hasHeaderRow(sel, vals, { bold: (a) => !!formats[a]?.b, frozenRows: freeze.rows });
     setSheet(sortRange(sheet, { ...sel, r1: hasHeader ? sel.r1 + 1 : sel.r1 }, anchor.c, desc, vals as Record<string, unknown>));
   };
   const autoSum = () => {
@@ -226,32 +288,20 @@ export default function Sheets({ args }: AppProps) {
     if (!clean || f.data.wb.sheets.some((s, k) => k !== i && s.name.toLowerCase() === clean.toLowerCase())) return;
     const old = f.data.wb.sheets[i].name;
     // Formulas elsewhere that name the old sheet follow the rename.
-    const re = new RegExp(`(^|[^A-Za-z0-9_'])('?)${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\2!`, "g");
-    const q = /^[A-Za-z_][\w.]*$/.test(clean) ? clean : `'${clean}'`;
-    commit({
-      ...f.data,
-      wb: { sheets: f.data.wb.sheets.map((s, k) => ({ name: k === i ? clean : s.name, cells: Object.fromEntries(Object.entries(s.cells).map(([a, v]) => [a, v.startsWith("=") ? v.replace(re, (_m, pre: string) => `${pre}${q}!`) : v])) })) },
-      formats: Object.fromEntries(Object.entries(f.data.formats).map(([k, v]) => [k === old ? clean : k, v])),
-      colWidths: Object.fromEntries(Object.entries(f.data.colWidths).map(([k, v]) => [k === old ? clean : k, v])),
-    });
+    commit({ ...f.data, wb: renameSheets(f.data.wb, f.data.wb.sheets.map((s, k) => (k === i ? clean : s.name))), ...mapSheetKeys(f.data, old, clean) });
   };
   const deleteSheet = (i: number) => {
     if (f.data.wb.sheets.length < 2) return;
-    commit({ ...f.data, wb: { sheets: f.data.wb.sheets.filter((_, k) => k !== i) } });
+    commit({ ...f.data, wb: { sheets: f.data.wb.sheets.filter((_, k) => k !== i) }, ...mapSheetKeys(f.data, f.data.wb.sheets[i].name) });
     setActive(0);
   };
 
   /* ── display ── */
-  const shown = (a: string): string => {
-    const v = vals[a];
-    const nf = formats[a]?.nf;
-    if (typeof v === "number" && nf) return formatWithPattern(v, nf);
-    return displayValue(v ?? null);
-  };
+  const shown = (a: string): string => shownText(vals[a], patternOf(a));
 
   /* ── AI ── */
   const contextText = () => {
-    const g = cellsToGrid(sheet.cells).slice(0, 40).map((r) => r.slice(0, 12));
+    const g = cellsToGrid(sheet.cells, 40, 12);
     return g.map((row, r) => row.map((raw, c) => (raw ? `${addr(c, r)}=${raw.slice(0, 40)}` : "")).filter(Boolean).join("  ")).filter(Boolean).join("\n") || "(the sheet is empty)";
   };
   const aiFormula = async (request: string) => {
@@ -260,7 +310,7 @@ export default function Sheets({ args }: AppProps) {
     const formula = extractFormula(reply);
     if (!formula) { ai.setError(`No formula in the reply: "${cleanReply(reply).slice(0, 120)}"`); return; }
     // Check it before it lands: a formula the engine cannot read is reported, not inserted.
-    const probe = evaluateOne(f.data.wb, sheet.name, formula);
+    const probe = evaluateOne(f.data.wb, sheet.name, formula, { now, tzOffsetMin: new Date(now).getTimezoneOffset() });
     if (isErr(probe) && (probe.error === "#NAME?" || probe.error === "#ERROR!")) { ai.setError(`The model wrote ${formula}, which this sheet cannot run (${probe.error}${probe.detail ? `: ${probe.detail}` : ""}).`); return; }
     setCell(anchor, formula);
     setAnswer(`Wrote ${formula} in ${addr(anchor.c, anchor.r)}.`);
@@ -270,13 +320,13 @@ export default function Sheets({ args }: AppProps) {
     if (reply === null) return;
     const csv = extractCsv(reply);
     if (!csv) { ai.setError("The reply had no table in it."); return; }
-    const block = parseCsv(csv, ",");
+    const block = parseCsv(csv, ",").map((r) => r.map(csvRaw));
     setSheet(pasteBlock(sheet, block, anchor));
     setAnswer(`Inserted ${block.length} rows at ${addr(anchor.c, anchor.r)}.`);
   };
   const aiAnswer = async (question: string) => {
     const data = selectionValues();
-    const body = sel.r2 > sel.r1 || sel.c2 > sel.c1 ? data.map((r) => r.join("\t")).join("\n") : cellsToGrid(Object.fromEntries(Object.keys(vals).map((a) => [a, displayValue(vals[a])]))).slice(0, 200).map((r) => r.join("\t")).join("\n");
+    const body = sel.r2 > sel.r1 || sel.c2 > sel.c1 ? data.map((r) => r.join("\t")).join("\n") : cellsToGrid(Object.fromEntries(Object.keys(vals).map((a) => [a, plain(a)])), 200, 100).map((r) => r.join("\t")).join("\n");
     const reply = await ai.run("You analyse spreadsheet data. Answer plainly and briefly; quote the numbers you rely on.", `${question}\n\nData (tab-separated):\n${body.slice(0, 20_000)}`, { name: "sheets.answer", maxTokens: 1500 });
     if (reply !== null) setAnswer(cleanReply(reply));
   };
@@ -288,21 +338,27 @@ export default function Sheets({ args }: AppProps) {
   };
 
   /* ── import / export ── */
+  // Another document: Undo must not bring back the last one, nor the cursor stay in its corner.
+  const started = () => {
+    history.current = { undo: [], redo: [] };
+    setActive(0);
+    setAnchor({ c: 0, r: 0 });
+    setFocus({ c: 0, r: 0 });
+    setEditing(null);
+  };
   const importFile = async (kind: "xlsx" | "ods" | "csv") => {
     const file = await pickFile({ xlsx: ".xlsx", ods: ".ods", csv: ".csv,.tsv,.txt" }[kind]);
     if (!file) return;
-    let wb: Workbook;
-    if (kind === "xlsx") wb = fromXlsx(await unzipPackage(file));
-    else if (kind === "ods") wb = fromOds(await unzipPackage(file));
-    else wb = { sheets: [{ name: "Sheet1", cells: gridToCells(parseCsv(await file.text())) }] };
-    f.createNew(parseSheetFile({ wb, formats: {}, colWidths: {} }), file.name.replace(/\.[^.]+$/, ""));
-    setActive(0);
+    const { sheets, ...looks } = kind === "xlsx" ? fromXlsx(await unzipPackage(file)) : kind === "ods" ? fromOds(await unzipPackage(file))
+      : { sheets: [{ name: "Sheet1", cells: gridToCells(parseCsv(await file.text()).map((r) => r.map(csvRaw))) }] };
+    f.createNew(parseSheetFile({ v: SHEET_VERSION, wb: { sheets }, ...looks }), file.name.replace(/\.[^.]+$/, ""));
+    started();
   };
   const base = f.name.replace(/[^\w .-]/g, "_") || "spreadsheet";
   const exportsMenu = [
-    { id: "xlsx", label: "Excel workbook (.xlsx)", run: () => downloadPackage(`${base}.xlsx`, toXlsx(f.data.wb, values, { when: new Date().toISOString() }), MIME.xlsx) },
-    { id: "ods", label: "OpenDocument spreadsheet (.ods)", run: () => downloadPackage(`${base}.ods`, toOds(f.data.wb, values, { title: f.name, when: new Date().toISOString() }), MIME.ods) },
-    { id: "csv", label: `This sheet as CSV (${sheet.name})`, run: () => downloadBytes(`${base} - ${sheet.name}.csv`, toCsv(cellsToGrid(Object.fromEntries(Object.keys(sheet.cells).map((a) => [a, displayValue(vals[a] ?? null)])))), "text/csv") },
+    { id: "xlsx", label: "Excel workbook (.xlsx)", run: () => downloadPackage(`${base}.xlsx`, toXlsx(f.data.wb, values, { ...f.data, patterns, when: new Date().toISOString() }), MIME.xlsx) },
+    { id: "ods", label: "OpenDocument spreadsheet (.ods)", run: () => downloadPackage(`${base}.ods`, toOds(f.data.wb, values, { ...f.data, patterns, title: f.name, when: new Date().toISOString() }), MIME.ods) },
+    { id: "csv", label: `This sheet as CSV (${sheet.name})`, run: () => downloadBytes(`${base} - ${sheet.name}.csv`, toCsv(cellsToGrid(Object.fromEntries(Object.keys(sheet.cells).map((a) => [a, plain(a)])))), "text/csv") },
   ];
   const importsMenu = [
     { id: "xlsx", label: "Excel workbook (.xlsx)", run: () => importFile("xlsx") },
@@ -311,6 +367,8 @@ export default function Sheets({ args }: AppProps) {
   ];
 
   const cur = addr(anchor.c, anchor.r);
+  const curNf = formats[cur]?.nf;
+  const frozenAs = !freeze.rows && !freeze.cols ? "none" : freeze.rows === 1 && !freeze.cols ? "row" : freeze.cols === 1 && !freeze.rows ? "col" : "now";
   const barText = editing ? editing.text : sheet.cells[cur] ?? "";
   const fnHint = editing && /^=.*?([A-Z]{2,})$/i.exec(editing.text);
   const suggestions = fnHint ? FUNCTION_NAMES.filter((n) => n.startsWith(fnHint[1].toUpperCase())).slice(0, 6) : [];
@@ -320,15 +378,90 @@ export default function Sheets({ args }: AppProps) {
     return { sum, count, n };
   }, [sel.r1, sel.r2, sel.c1, sel.c2, vals]);
 
-  const colLeft: number[] = [];
-  { let x = HEAD_W; for (let c = 0; c < cols; c++) { colLeft.push(x); x += colW(c); } colLeft.push(x); }
-  const totalW = colLeft[cols];
+  /* ── the grid ── */
+  // Frozen columns first, then a gap as wide as the columns scrolled past, then those in view.
+  const drawnCols = [...Array.from({ length: heldC }, (_, c) => c), -1, ...Array.from({ length: Math.max(0, lastCol - firstCol + 1) }, (_, k) => firstCol + k)];
+  const gapW = colLeft[firstCol] - colLeft[heldC];
+  // A frozen column sticks where it stands, over what scrolls beneath it.
+  const stick = (c: number): React.CSSProperties => (c < heldC ? { position: "sticky", left: colLeft[c], zIndex: 1, backgroundColor: "var(--panel-solid)", ...(c === heldC - 1 ? { boxShadow: "1px 0 0 var(--muted)" } : {}) } : {});
+  const headCell = (c: number) => (
+    <div key={c} className={cn("relative shrink-0 border-b border-r border-[var(--border)] text-center text-[10.5px] leading-[22px] text-[var(--muted)]", c >= sel.c1 && c <= sel.c2 && "bg-[var(--accent)]/15 text-[var(--text)]")} style={{ width: colW(c), ...stick(c) }}
+      onPointerDown={() => { setAnchor({ c, r: 0 }); setFocus({ c, r: rows - 1 }); }}>
+      {indexToCol(c)}
+      <span
+        className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          const startX = e.clientX, startW = colW(c);
+          const onMove = (ev: PointerEvent) => {
+            const w = Math.max(30, Math.min(800, startW + ev.clientX - startX));
+            f.update((d) => ({ ...d, colWidths: { ...d.colWidths, [sheet.name]: { ...(d.colWidths[sheet.name] ?? {}), [indexToCol(c)]: w } } }));
+          };
+          const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        }}
+        aria-hidden
+      />
+    </div>
+  );
+  const cell = (c: number, r: number) => {
+    const a = addr(c, r);
+    const v: Scalar | undefined = vals[a];
+    const fm = formats[a];
+    const lit = look(c, r, v);
+    const bg = lit?.bg ?? fm?.bg;
+    const isAnchor = c === anchor.c && r === anchor.r;
+    const inSel = inRect({ c, r }, sel);
+    const held = c < heldC;
+    return (
+      <div
+        key={c}
+        role="gridcell"
+        aria-colindex={c + 1}
+        aria-selected={inSel}
+        data-cell={a}
+        className={cn("shrink-0 overflow-hidden whitespace-nowrap border-b border-r border-[var(--border)]/60 px-1 text-[12px] leading-[21px]", !held && "relative", inSel && !isAnchor && !held && "bg-[var(--accent)]/12", isAnchor && "outline outline-2 -outline-offset-2 outline-[var(--accent)]", isErr(v) && "text-[var(--danger)]")}
+        style={{
+          width: colW(c), textAlign: fm?.align ?? (typeof v === "number" ? "right" : "left"), fontWeight: fm?.b ? 700 : undefined, fontStyle: fm?.i ? "italic" : undefined, ...stick(c), ...(bg ? { backgroundColor: bg } : {}),
+          // On a fill, text with no colour of its own is dark, whatever the desktop's theme.
+          color: lit?.bg ? lit.color ?? "#111" : fm?.color ?? (bg ? "#111" : undefined),
+          ...(held && inSel && !isAnchor ? { backgroundImage: "linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent) 0 0)" } : {}),
+        }}
+        onPointerDown={(e) => cellDown({ c, r }, e)}
+        onPointerEnter={() => { if (drag.current) setFocus({ c, r }); }}
+        onDoubleClick={() => { setAnchor({ c, r }); setFocus({ c, r }); setEditing({ text: sheet.cells[a] ?? "", fromBar: false }); }}
+        title={isErr(v) && v.detail ? v.detail : undefined}
+      >
+        {isAnchor && editing && !editing.fromBar ? (
+          <input
+            autoFocus
+            className="absolute inset-0 z-[2] w-full bg-[var(--panel-solid)] px-1 font-mono text-[12px] text-[var(--text)] outline-none"
+            value={editing.text}
+            onChange={(e) => setEditing({ text: e.target.value, fromBar: false })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); finishEdit(0, e.shiftKey ? -1 : 1); }
+              else if (e.key === "Tab") { e.preventDefault(); finishEdit(e.shiftKey ? -1 : 1, 0); }
+              else if (e.key === "Escape") cancelEdit();
+            }}
+            onBlur={() => finishEdit(0, 0)}
+            aria-label={`Edit ${a}`}
+          />
+        ) : shown(a)}
+      </div>
+    );
+  };
+  const rowCells = (r: number) => [
+    <div key="head" className={cn("sticky left-0 z-[2] shrink-0 border-b border-r border-[var(--border)] text-center text-[10.5px] leading-[22px] text-[var(--muted)]", r >= sel.r1 && r <= sel.r2 && "bg-[var(--accent)]/15 text-[var(--text)]")} style={{ width: HEAD_W, background: "var(--panel-solid)" }}
+      onPointerDown={() => { setAnchor({ c: 0, r }); setFocus({ c: cols - 1, r }); }}>{r + 1}</div>,
+    ...drawnCols.map((c) => (c < 0 ? <div key="gap" className="shrink-0" style={{ width: gapW }} /> : cell(c, r))),
+  ];
 
   return (
     <div className="flex h-full flex-col" data-office="sheets">
       <FileBar icon="sheets" name={f.name} savedAt={f.savedAt} onRename={f.rename} files={f.files} current={f.path}
-        onOpen={(p) => { f.open(p); setActive(0); history.current = { undo: [], redo: [] }; }}
-        onNew={() => { f.createNew(); setActive(0); history.current = { undo: [], redo: [] }; }}
+        onOpen={(p) => { f.open(p); started(); }}
+        onNew={() => { f.createNew(); started(); }}
         imports={importsMenu} exports={exportsMenu}
         extra={<TB label="AI assistant" icon="sparkles" active={showAi} onClick={() => setShowAi((v) => !v)} />}
       />
@@ -342,10 +475,19 @@ export default function Sheets({ args }: AppProps) {
         <TB label="Align right" text="Right" active={formats[cur]?.align === "right"} onClick={() => setFormat({ align: "right" })} />
         <select className="os-input !w-auto !py-0.5 text-[11.5px]" value={formats[cur]?.nf ?? ""} onChange={(e) => setFormat({ nf: e.target.value || undefined })} aria-label="Number format">
           {NUMBER_FORMATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {curNf && !NUMBER_FORMATS.some(([v]) => v === curNf) && <option value={curNf}>{shownText(typeof vals[cur] === "number" ? vals[cur] : 1234.5, curNf)}</option>}
         </select>
-        <span className="flex items-center gap-0.5" aria-label="Cell fill">
-          {FILLS.map((c) => <button key={c || "none"} className="h-4 w-4 rounded-sm border border-white/20" style={{ background: c || "transparent" }} onClick={() => setFormat({ bg: c || undefined })} aria-label={c ? `Fill ${c}` : "No fill"} title={c || "No fill"} />)}
-        </span>
+        <TB label="Fill colour" text="Fill" active={panel === "fill"} onClick={() => setPanel(panel === "fill" ? null : "fill")} />
+        <TB label="Text colour" text="Colour" active={panel === "ink"} onClick={() => setPanel(panel === "ink" ? null : "ink")} />
+        <TB label="Colour cells by value" text="Rules" active={panel === "rules"} onClick={() => setPanel(panel === "rules" ? null : "rules")} />
+        <select className="os-input !w-auto !py-0.5 text-[11.5px]" value={frozenAs} aria-label="Freeze rows and columns"
+          onChange={(e) => { const v = e.target.value; if (v !== "now") setFreeze(v === "row" ? { rows: 1, cols: 0 } : v === "col" ? { rows: 0, cols: 1 } : v === "here" ? { rows: anchor.r, cols: anchor.c } : NO_FREEZE); }}>
+          <option value="none">Nothing frozen</option>
+          <option value="row">Freeze first row</option>
+          <option value="col">Freeze first column</option>
+          {frozenAs === "now" && <option value="now">Frozen: {freeze.rows} rows, {freeze.cols} columns</option>}
+          {(anchor.r > 0 || anchor.c > 0) && <option value="here">Freeze above and left of {cur}</option>}
+        </select>
         <TB label="AutoSum" text="Sum" onClick={autoSum} />
         <TB label="Sort ascending" text="Sort A-Z" onClick={() => sort(false)} />
         <TB label="Sort descending" text="Sort Z-A" onClick={() => sort(true)} />
@@ -354,8 +496,11 @@ export default function Sheets({ args }: AppProps) {
         <TB label="Delete rows" text="-Row" onClick={deleteRow} />
         <TB label="Insert columns" text="+Col" onClick={insertCol} />
         <TB label="Delete columns" text="-Col" onClick={deleteCol} />
-        <TB label="Chart from selection" text="Chart" onClick={() => setChart(chartFromSelection(sel, vals))} />
+        <TB label="Chart from selection" text="Chart" onClick={() => setChart(chartFromSelection(sel, vals, plain))} />
       </div>
+      {panel === "fill" && <Swatches label="Fill" colors={FILLS} current={formats[cur]?.bg} onPick={(bg) => setFormat({ bg })} />}
+      {panel === "ink" && <Swatches label="Text" colors={INKS} current={formats[cur]?.color} onPick={(color) => setFormat({ color })} />}
+      {panel === "rules" && <RulesPanel rules={rules} target={sel.c1 === sel.c2 && sel.r1 === sel.r2 ? cur : `${addr(sel.c1, sel.r1)}:${addr(sel.c2, sel.r2)}`} onAdd={addRule} onRemove={(i) => setRules(rules.filter((_, k) => k !== i))} />}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border)] px-2 py-1">
         <span className="w-14 shrink-0 font-mono text-[11.5px] text-[var(--muted)]" aria-label="Active cell">{cur}</span>
         <div className="relative flex-1">
@@ -365,7 +510,7 @@ export default function Sheets({ args }: AppProps) {
             aria-label="Formula bar"
             onFocus={() => { if (!editing) setEditing({ text: sheet.cells[cur] ?? "", fromBar: true }); }}
             onChange={(e) => setEditing({ text: e.target.value, fromBar: true })}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finishEdit(0, 1); } if (e.key === "Escape") { setEditing(null); grid.current?.focus(); } }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finishEdit(0, 1); } if (e.key === "Escape") cancelEdit(); }}
           />
           {suggestions.length > 0 && (
             <div className="absolute left-0 top-full z-20 mt-0.5 flex gap-1 rounded border border-[var(--border)] p-1 text-[11px]" style={{ background: "var(--panel-solid)" }}>
@@ -380,7 +525,7 @@ export default function Sheets({ args }: AppProps) {
             ref={grid}
             tabIndex={0}
             className="absolute inset-0 overflow-auto outline-none"
-            onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); setViewH(e.currentTarget.clientHeight); }}
+            onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); setScrollLeft(e.currentTarget.scrollLeft); }}
             onKeyDown={onKey}
             onPointerUp={() => { drag.current = false; }}
             role="grid"
@@ -389,78 +534,19 @@ export default function Sheets({ args }: AppProps) {
             data-sheet-grid
           >
             <div style={{ width: totalW, height: (rows + 1) * ROW_H, position: "relative" }}>
-              {/* column headers */}
-              <div className="sticky top-0 z-10 flex" style={{ height: ROW_H, background: "var(--panel-solid)" }}>
-                <div className="sticky left-0 z-10 shrink-0 border-b border-r border-[var(--border)]" style={{ width: HEAD_W, background: "var(--panel-solid)" }} />
-                {Array.from({ length: cols }, (_, c) => (
-                  <div key={c} className={cn("relative shrink-0 border-b border-r border-[var(--border)] text-center text-[10.5px] leading-[22px] text-[var(--muted)]", c >= sel.c1 && c <= sel.c2 && "bg-[var(--accent)]/15 text-[var(--text)]")} style={{ width: colW(c) }}
-                    onPointerDown={() => { setAnchor({ c, r: 0 }); setFocus({ c, r: rows - 1 }); }}>
-                    {indexToCol(c)}
-                    <span
-                      className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        const startX = e.clientX, startW = colW(c);
-                        const onMove = (ev: PointerEvent) => {
-                          const w = Math.max(30, Math.min(800, startW + ev.clientX - startX));
-                          f.update((d) => ({ ...d, colWidths: { ...d.colWidths, [sheet.name]: { ...(d.colWidths[sheet.name] ?? {}), [indexToCol(c)]: w } } }));
-                        };
-                        const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
-                        window.addEventListener("pointermove", onMove);
-                        window.addEventListener("pointerup", onUp);
-                      }}
-                      aria-hidden
-                    />
-                  </div>
+              {/* column headers, and the frozen rows under them */}
+              <div className="sticky top-0 z-10" style={{ width: totalW, background: "var(--panel-solid)" }}>
+                <div className="flex" style={{ height: ROW_H }}>
+                  <div className="sticky left-0 z-10 shrink-0 border-b border-r border-[var(--border)]" style={{ width: HEAD_W, background: "var(--panel-solid)" }} />
+                  {drawnCols.map((c) => c < 0 ? <div key="gap" className="shrink-0" style={{ width: gapW }} /> : headCell(c))}
+                </div>
+                {Array.from({ length: heldR }, (_, r) => (
+                  <div key={r} className="flex" style={{ height: ROW_H, ...(r === heldR - 1 ? { boxShadow: "0 1px 0 var(--muted)" } : {}) }} role="row" aria-rowindex={r + 1}>{rowCells(r)}</div>
                 ))}
               </div>
-              {Array.from({ length: lastRow - firstRow + 1 }, (_, k) => {
-                const r = firstRow + k;
-                return (
-                  <div key={r} className="absolute left-0 flex" style={{ top: (r + 1) * ROW_H, height: ROW_H }} role="row" aria-rowindex={r + 1}>
-                    <div className={cn("sticky left-0 z-[1] shrink-0 border-b border-r border-[var(--border)] text-center text-[10.5px] leading-[22px] text-[var(--muted)]", r >= sel.r1 && r <= sel.r2 && "bg-[var(--accent)]/15 text-[var(--text)]")} style={{ width: HEAD_W, background: "var(--panel-solid)" }}
-                      onPointerDown={() => { setAnchor({ c: 0, r }); setFocus({ c: cols - 1, r }); }}>{r + 1}</div>
-                    {Array.from({ length: cols }, (_, c) => {
-                      const a = addr(c, r);
-                      const v: Scalar | undefined = vals[a];
-                      const fm = formats[a];
-                      const isAnchor = c === anchor.c && r === anchor.r;
-                      const inSel = inRect({ c, r }, sel);
-                      const right = fm?.align ? fm.align === "right" : typeof v === "number";
-                      return (
-                        <div
-                          key={c}
-                          role="gridcell"
-                          aria-selected={inSel}
-                          data-cell={a}
-                          className={cn("relative shrink-0 overflow-hidden whitespace-nowrap border-b border-r border-[var(--border)]/60 px-1 text-[12px] leading-[21px]", inSel && !isAnchor && "bg-[var(--accent)]/12", isAnchor && "outline outline-2 -outline-offset-2 outline-[var(--accent)]", isErr(v) && "text-[var(--danger)]")}
-                          style={{ width: colW(c), textAlign: fm?.align ?? (right ? "right" : "left"), fontWeight: fm?.b ? 700 : undefined, fontStyle: fm?.i ? "italic" : undefined, background: fm?.bg, color: fm?.bg ? "#111" : fm?.color }}
-                          onPointerDown={(e) => cellDown({ c, r }, e)}
-                          onPointerEnter={() => { if (drag.current) setFocus({ c, r }); }}
-                          onDoubleClick={() => { setAnchor({ c, r }); setFocus({ c, r }); setEditing({ text: sheet.cells[a] ?? "", fromBar: false }); }}
-                          title={isErr(v) && v.detail ? v.detail : undefined}
-                        >
-                          {isAnchor && editing && !editing.fromBar ? (
-                            <input
-                              autoFocus
-                              className="absolute inset-0 z-[2] w-full bg-[var(--panel-solid)] px-1 font-mono text-[12px] outline-none"
-                              value={editing.text}
-                              onChange={(e) => setEditing({ text: e.target.value, fromBar: false })}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") { e.preventDefault(); finishEdit(0, e.shiftKey ? -1 : 1); }
-                                else if (e.key === "Tab") { e.preventDefault(); finishEdit(e.shiftKey ? -1 : 1, 0); }
-                                else if (e.key === "Escape") { setEditing(null); grid.current?.focus(); }
-                              }}
-                              onBlur={() => finishEdit(0, 0)}
-                              aria-label={`Edit ${a}`}
-                            />
-                          ) : shown(a)}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+              {Array.from({ length: Math.max(0, lastRow - firstRow + 1) }, (_, k) => firstRow + k).map((r) => (
+                <div key={r} className="absolute left-0 flex" style={{ top: (r + 1) * ROW_H, height: ROW_H, width: totalW }} role="row" aria-rowindex={r + 1}>{rowCells(r)}</div>
+              ))}
             </div>
           </div>
           {chart && (
@@ -513,11 +599,11 @@ export default function Sheets({ args }: AppProps) {
 const stat = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 /** A chart panel spec from the selection: first column labels, the rest series (header row names them). */
-function chartFromSelection(sel: Rect, vals: Record<string, Scalar>) {
+function chartFromSelection(sel: Rect, vals: Record<string, Scalar>, text: (a: string) => string) {
   const header = sel.r2 > sel.r1 && sel.c2 > sel.c1 && typeof vals[addr(sel.c1 + 1, sel.r1)] === "string";
   const r0 = header ? sel.r1 + 1 : sel.r1;
   const labels: string[] = [];
-  for (let r = r0; r <= sel.r2 && labels.length < 24; r++) labels.push(displayValue(vals[addr(sel.c1, r)] ?? null) || String(r + 1));
+  for (let r = r0; r <= sel.r2 && labels.length < 24; r++) labels.push(text(addr(sel.c1, r)) || String(r + 1));
   const series = [];
   for (let c = sel.c1 + (sel.c2 > sel.c1 ? 1 : 0); c <= sel.c2 && series.length < 3; c++) {
     series.push({ name: header ? displayValue(vals[addr(c, sel.r1)] ?? null) : indexToCol(c), values: labels.map((_, i) => { const v = vals[addr(c, r0 + i)]; return typeof v === "number" ? v : null; }) });

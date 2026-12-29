@@ -230,7 +230,7 @@ export function toXlsx(book: Workbook, values: Record<string, Record<string, Sca
       rows.get(r)!.push(xml);
     }
     const fz = opts.freeze?.[name];
-    const pane = fz ? `<pane${fz.cols ? ` xSplit="${fz.cols}"` : ""}${fz.rows ? ` ySplit="${fz.rows}"` : ""} topLeftCell="${addr(fz.cols, fz.rows)}" activePane="${fz.cols && fz.rows ? "bottomRight" : fz.rows ? "bottomLeft" : "topRight"}" state="frozen"/>` : "";
+    const pane = fz && (fz.cols || fz.rows) ? `<pane${fz.cols ? ` xSplit="${fz.cols}"` : ""}${fz.rows ? ` ySplit="${fz.rows}"` : ""} topLeftCell="${addr(fz.cols, fz.rows)}" activePane="${fz.cols && fz.rows ? "bottomRight" : fz.rows ? "bottomLeft" : "topRight"}" state="frozen"/>` : "";
     const cols = Object.entries(opts.colWidths?.[name] ?? {}).map(([c, w]) => [colToIndex(c) + 1, w]).sort((x, y) => x[0] - y[0]);
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultColWidth="${DEFAULT_CHARS}" defaultRowHeight="15"/>${cols.length ? `<cols>${cols.map(([c, w]) => `<col min="${c}" max="${c}" width="${toChars(w)}" customWidth="1"/>`).join("")}</cols>` : ""}<sheetData>${[...rows.entries()].map(([r, cs]) => `<row r="${r + 1}">${cs.join("")}</row>`).join("")}</sheetData>${rulesXml(opts.cond?.[name] ?? [], styles)}</worksheet>`;
   };
@@ -416,7 +416,7 @@ export function toOds(book: Workbook, values: Record<string, Record<string, Scal
   const item = (name: string, type: string, v: string | number) => `<config:config-item config:name="${name}" config:type="${type}">${v}</config:config-item>`;
   const views = wb.sheets.map((s, i) => {
     const fz = opts.freeze?.[book.sheets[i].name];
-    if (!fz) return "";
+    if (!fz || !(fz.cols || fz.rows)) return "";
     const side = (way: string, n: number) => (n ? item(`${way}SplitMode`, "short", 2) + item(`${way}SplitPosition`, "int", n) : "");
     return `<config:config-item-map-entry config:name="${escapeXml(s.name)}">${side("Horizontal", fz.cols)}${side("Vertical", fz.rows)}${item("ActiveSplitRange", "short", fz.cols && fz.rows ? 3 : fz.rows ? 2 : 1)}${item("PositionRight", "int", fz.cols)}${item("PositionBottom", "int", fz.rows)}</config:config-item-map-entry>`;
   }).join("");
