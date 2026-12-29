@@ -232,3 +232,31 @@ test("every NEWS_SOURCES entry is https with a unique id, and there are enough t
   }
   assert.ok(new Set(NEWS_SOURCES.map((s) => s.category)).size >= 3, "spans several categories");
 });
+
+test("the named entities headlines use are decoded, letter case included; unknown ones are left as text", () => {
+  const [i] = parseFeed(rss(rssItem({ title: "It&rsquo;s here &mdash; caf&eacute;&hellip;", link: "https://x.test/a" })));
+  assert.equal(i.title, "It\u2019s here \u2014 caf\u00e9\u2026");
+  assert.equal(decodeEntities("&Eacute;&eacute; &iexcl;&yuml; &frac12; &szlig; &AMP; &NBSP;"), "\u00c9\u00e9 \u00a1\u00ff \u00bd \u00df &  ");
+  assert.equal(decodeEntities("&bogus; &constructor; R&D; "), "&bogus; &constructor; R&D; ");
+});
+
+test("a megabyte of anything left open is given up on quickly, not after freezing the desktop", () => {
+  const wrap = (s) => `<rss><channel><item><title>${s}</title><link>https://x.test/a</link></item></channel></rss>`;
+  const fill = (s) => s.repeat(Math.ceil(1_000_000 / s.length));
+  const hostile = {
+    items: `<rss><channel>${fill("<item>")}`, "items with no end": `<rss><channel>${fill("<item ")}`, entries: `<feed>${fill("<entry>")}`,
+    titles: `<rss><channel>${fill("<title>")}`, cdata: wrap(fill("<![CDATA[")), scripts: wrap(fill("<script>")), "tags with no end": wrap(fill("&lt;b ")),
+    comments: fill("<!--"), instructions: fill("<?"), doctypes: fill("<!DOCTYPE"),
+  };
+  for (const [what, body] of Object.entries(hostile)) {
+    const t = performance.now();
+    try { parseFeed(body); } catch (e) { assert.ok(e instanceof FeedParseError, `${what}: ${e}`); }
+    assert.ok(performance.now() - t < 2000, `${what}: ${Math.round(performance.now() - t)} ms`);
+  }
+});
+
+test("a declaration, comments and a doctype before the root are stepped over; one missing its end is not a feed", () => {
+  const body = rss(rssItem({ title: "Kept", link: "https://x.test/a" })).replace(/^<\?xml[^>]*>/, "");
+  assert.equal(parseFeed(`<?xml version="1.0"?>\n<!-- <html> -->\n<!DOCTYPE rss>\n<?style x?>${body}`)[0].title, "Kept");
+  assert.throws(() => parseFeed(`<!-- ${body}`), FeedParseError);
+});

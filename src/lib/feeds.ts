@@ -2,7 +2,12 @@
    Hacker News Algolia JSON, normalised into one small shape. Pure so the parts that
    decide what becomes an href can be tested without a browser. Items with no safe
    http(s) link are DROPPED rather than kept link-less: a headline the widget cannot
-   open is noise, and it keeps "every rendered url is safe" a one-line invariant. */
+   open is noise, and it keeps "every rendered url is safe" a one-line invariant.
+
+   A feed is a stranger's text of up to 5 MB, parsed on the desktop's own thread. Anything that looks
+   for a closer goes through html-scan.ts: `<item>[\s\S]*?</item>` took 39 s on 1 MB of unclosed items. */
+
+import { spans, replaceSpans } from "./html-scan";
 
 export interface FeedItem {
   id: string;
@@ -21,6 +26,8 @@ export class FeedParseError extends Error {
 }
 
 export const MAX_ITEMS = 50;
+/** Items read before the newest are picked. Real feeds hold at most a few hundred. */
+const MAX_READ = 5000;
 const SUMMARY_MAX = 200;
 
 /* Every entry here was fetched live and run through parseFeed on 2026-09-18. */
@@ -41,15 +48,31 @@ export const NEWS_SOURCES: Array<{ id: string; name: string; url: string; catego
 
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
+/** HTML's Latin-1 names in code point order from 161, then the punctuation that headlines use. Unlike the
+ *  basics above these are case-sensitive: &Eacute; and &eacute; are two letters. */
+const LATIN: Map<string, string> = new Map(
+  ("iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo "
+  + "frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde "
+  + "Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil "
+  + "egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml")
+    .split(" ").map((name, i) => [name, String.fromCharCode(161 + i)] as [string, string]),
+);
+for (const [name, code] of Object.entries({
+  ndash: 0x2013, mdash: 0x2014, lsquo: 0x2018, rsquo: 0x2019, sbquo: 0x201a, ldquo: 0x201c, rdquo: 0x201d, bdquo: 0x201e, bull: 0x2022, hellip: 0x2026,
+  prime: 0x2032, Prime: 0x2033, lsaquo: 0x2039, rsaquo: 0x203a, euro: 0x20ac, trade: 0x2122, larr: 0x2190, rarr: 0x2192, minus: 0x2212, ne: 0x2260,
+  le: 0x2264, ge: 0x2265, OElig: 0x152, oelig: 0x153, Scaron: 0x160, scaron: 0x161, ensp: 0x2002, emsp: 0x2003, thinsp: 0x2009, zwnj: 0x200c, zwj: 0x200d,
+})) LATIN.set(name, String.fromCharCode(code));
+
 export function decodeEntities(s: string): string {
-  return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, body: string) => {
+  return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi, (whole, body: string) => {
     if (body[0] === "#") {
       const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       // fromCodePoint throws outside the Unicode range; a hostile feed must not crash the parse.
       if (!Number.isFinite(code) || code < 1 || code > 0x10ffff) return "";
       return String.fromCodePoint(code);
     }
-    return NAMED[body.toLowerCase()] ?? whole;
+    const basic = body.toLowerCase();
+    return LATIN.get(body) ?? (Object.prototype.hasOwnProperty.call(NAMED, basic) ? NAMED[basic] : whole);
   });
 }
 
@@ -72,19 +95,18 @@ export function safeUrl(raw: string | undefined): string | undefined {
 function textOf(raw: string | undefined): string {
   if (raw == null) return "";
   let out = "";
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
   let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(raw))) {
-    out += decodeEntities(raw.slice(last, m.index)) + m[1];
-    last = m.index + m[0].length;
+  for (const c of spans(raw, /<!\[CDATA\[/g, () => /\]\]>/g)) {
+    out += decodeEntities(raw.slice(last, c.start)) + c.inner;
+    last = c.end;
   }
   out += decodeEntities(raw.slice(last));
   return clean(out);
 }
 
 function clean(html: string): string {
-  const noTags = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ");
+  const noTags = replaceSpans(html, /<(script|style)/gi, (m) => new RegExp(`</${m[1]}>`, "gi"), " ")
+    .replace(/<[^>]*(>?)/g, (m, close: string) => (close ? " " : m));
   return decodeEntities(noTags).replace(/\s+/g, " ").trim();
 }
 
@@ -97,15 +119,20 @@ function esc(name: string): string {
   return name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Inner text of the first <name ...>...</name> in xml. `<title` never matches `<media:title`. */
+/** Every <name ...>...</name> in xml. `<title` never matches `<media:title`. */
+const elements = (xml: string, name: string) =>
+  spans(xml, new RegExp(`<${esc(name)}(?=[\\s>])[^>]*>?`, "gi"), (m) => (m[0].endsWith(">") ? new RegExp(`</${esc(name)}>`, "gi") : null));
+
+/** Inner text of the first one. */
 function tag(xml: string, name: string): string | undefined {
-  const m = new RegExp(`<${esc(name)}(?:\\s[^>]*)?>([\\s\\S]*?)</${esc(name)}>`, "i").exec(xml);
-  return m ? m[1] : undefined;
+  const first = elements(xml, name).next();
+  return first.done ? undefined : first.value.inner;
 }
 
 function blocks(xml: string, name: string): string[] {
-  const re = new RegExp(`<${esc(name)}(?:\\s[^>]*)?>[\\s\\S]*?</${esc(name)}>`, "gi");
-  return xml.match(re) ?? [];
+  const out: string[] = [];
+  for (const e of elements(xml, name)) if (out.push(xml.slice(e.start, e.end)) >= MAX_READ) break;
+  return out;
 }
 
 function attr(tagText: string, name: string): string | undefined {
@@ -150,13 +177,16 @@ function finish(drafts: Draft[]): FeedItem[] {
 /* The root element decides the format. Searching for "<item" anywhere would let an
    HTML error page that happens to mention one sneak through as a feed. */
 function rootName(xml: string): string | undefined {
-  const s = xml
-    .replace(/^﻿/, "")
-    .replace(/<\?[\s\S]*?\?>/g, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<!DOCTYPE[^>]*>/gi, "");
-  const m = /^\s*<([A-Za-z_][\w:.-]*)/.exec(s);
-  return m ? m[1].toLowerCase() : undefined;
+  // What may stand before the root is stepped over once each, never searched for in the whole document.
+  let at = 0;
+  for (;;) {
+    while (/\s/.test(xml.charAt(at))) at++;
+    const close = xml.startsWith("<?", at) ? "?>" : xml.startsWith("<!--", at) ? "-->" : /^<!DOCTYPE/i.test(xml.slice(at, at + 9)) ? ">" : "";
+    if (!close) return /^<([A-Za-z_][\w:.-]*)/.exec(xml.slice(at, at + 200))?.[1].toLowerCase();
+    const end = xml.indexOf(close, at);
+    if (end < 0) return undefined;
+    at = end + close.length;
+  }
 }
 
 function parseRss(xml: string, sourceName?: string): FeedItem[] {
