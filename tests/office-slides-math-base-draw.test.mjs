@@ -113,6 +113,37 @@ test("math: output is always well-formed and never carries markup from the input
   assert.match(mm("\\foo"), /<merror>/);
 });
 
+test("math: a full stop, and commands named like an object's own parts, are shown and do not throw", () => {
+  assert.match(mm("x = 1."), /<mn>1<\/mn><mo>\.<\/mo>/);
+  assert.match(mm("a . b"), /<mo>\.<\/mo>/);
+  assert.match(mm(".5"), /<mn>\.5<\/mn>/);
+  assert.match(mm("\\toString"), /<merror>/);
+  assert.equal(wellFormed(mm("\\begin{constructor} a \\end{constructor}")), null);
+});
+
+test("math: half-typed input never throws: every prefix of real formulas, and each with a character missing", () => {
+  const formulas = [
+    "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.",
+    "e^{i\\pi} + 1 = 0",
+    "\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}",
+    "\\int_{0}^{\\infty} e^{-x^2} \\, dx = \\frac{\\sqrt{\\pi}}{2}",
+    "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1.0",
+    "P(A \\mid B) = \\frac{P(B \\mid A) P(A)}{P(B)}",
+    "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}^{-1}",
+    "f(x) = \\begin{cases} 1 & x > 0 \\\\ 0 & \\text{otherwise} \\end{cases}",
+    "\\left\\{ x \\in \\mathbb{R} : |x| < .5 \\right\\}",
+    "\\sqrt[ 3 ]{x_1^2 + y'} \\approx 3.14",
+    "\\nabla \\times \\vec{B} = \\mu_0 \\left( \\vec{J} + \\epsilon_0 \\frac{\\partial \\vec{E}}{\\partial t} \\right)",
+    "\\binom{n}{k} = \\frac{n!}{k!(n-k)!} \\quad \\mathbf{v} \\cdot \\hat{n} \\% \\operatorname{rank}",
+  ];
+  for (const f of formulas) for (let i = 0; i <= f.length; i++) for (const s of [f.slice(0, i), f.slice(i), f.slice(0, i) + f.slice(i + 1)]) {
+    const out = mm(s);
+    assert.equal(wellFormed(out), null, s);
+    assert.ok(!out.includes("undefined"), s);
+  }
+  for (const s of ["{", "\\frac", "\\sqrt[", "\\left(", "\\begin{matrix}", "x^", "\\hat"]) assert.equal(wellFormed(mm(s.repeat(5000))), null, s);
+});
+
 /* ── Base ────────────────────────────────────────────────────────────────── */
 
 const tables = [{
