@@ -478,7 +478,7 @@ export function webSendPrompt(convo: ReadonlyArray<{ role: string; content: unkn
   const first = turns[0]?.text ?? "";
   const at = first.indexOf(CONTEXT_MARK);
   gate.person(at < 0 ? first : first.slice(0, at));
-  if (at >= 0) gate.markPrivate();
+  if (at >= 0) gate.attached(first.slice(at));
   let last: Record<string, unknown> = {};
   for (const t of turns.slice(1)) {
     if (t.role === "assistant") {

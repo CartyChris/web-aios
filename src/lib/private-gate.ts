@@ -3,7 +3,7 @@
    The web tools only read, so they do not ask. But an address or a search is also something the
    model SENDS: after reading a file, it could be told (by that file, or a page) to fetch
    https://somewhere/?d=<the file>. So once an agent has read private data, a web address or search
-   that neither the user nor a web result gave is shown to the user first.
+   that neither the user nor an earlier result gave is shown to the user first.
 
    One gate per agent. AIOS Chat replays its conversation into one (webSendPrompt in aios-agent.ts);
    every other agent keeps one in memory (kernel/operator.ts, dsh/runtime.ts).
@@ -28,9 +28,11 @@ const PUBLIC_RESULT: ReadonlySet<string> = new Set([
   "web_search", "web_read", "web_fetch", "web_open", "list_apps", "open_app", "focus_window", "close_window", "set_theme",
   "notify", "write_file", "create_app", "create_calendar_event", "send_email", "run_js", "todo_write",
 ]);
-/* Results whose addresses count as found, not made up. Only the web's: an address in a private file
-   may have been put there to be followed, and the model can type on the screen and then "find" it. */
-const SOURCE_RESULT: ReadonlySet<string> = new Set(["web_search", "web_read", "web_fetch"]);
+/* Results whose addresses count as found, not made up: the web's, and the links written in the
+   person's own files, which "open the links in my notes" is about. An address copied whole carries
+   nothing out; one the model changes is a new address and asks. Screen readings are left out: the
+   model can type into a field and then "find" what it typed. */
+const SOURCE_RESULT: ReadonlySet<string> = new Set(["web_search", "web_read", "web_fetch", "read_file", "timeline"]);
 
 const SCHEME = /^https?:\/\//i;
 const BARE = /(?<![\w@./-])(?:(?:[a-z0-9-]+\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#][^\s<>"'`]*[^\s<>"'`.,;:!?)\]])?/gi;
@@ -96,8 +98,9 @@ export class PrivateGate {
     for (const bare of said.match(BARE) ?? []) { this.learn(bare); this.learn(`http://${bare}`); }
   }
 
-  /** Private data reached the agent without a tool: a file or a window attached to the question. */
-  markPrivate() { this.read = true; }
+  /** Private data reached the agent without a tool: a file or a window the person attached to the
+   *  question. The addresses in it are ones they handed over; its words are not theirs to search for. */
+  attached(content: string) { this.read = true; urlsIn(content).forEach((u) => this.learn(u)); }
 
   /** A call and what came back, or null when it did not run. An address the agent had already
    *  written itself is never learned from a result, because a result can repeat its argument. */

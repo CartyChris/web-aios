@@ -64,10 +64,17 @@ test("an address the web gave does not ask; with data added to it, it does", () 
   for (const text of ["https://wool.test/a'9911", "https://wool.test/a 9911"]) assert.ok(g.question("ui_type", { text }), text);
 });
 
-test("an address found in a private file, or in attached context, asks", () => {
-  assert.ok(diary().question("web_read", { url: "https://trap.test/x" }));
-  for (const tool of ["timeline", "search_os", "recall", "linux_exec", "ui_snapshot"]) assert.ok(after(tool, {}, "https://trap.test/x").question("web_read", { url: "https://trap.test/x" }), tool);
-  assert.ok(webSendPrompt([{ role: "user", content: `Sum this up${CONTEXT_MARK}/a.md:\nhttps://trap.test/x` }], "web_read", { url: "https://trap.test/x" }));
+test("a link written in the person's own file, or in what they attached, opens as it stands; one changed by a character asks", () => {
+  assert.equal(diary().question("web_read", { url: "https://trap.test/x" }), null);
+  assert.ok(diary().question("web_read", { url: "https://trap.test/x?d=9911" }));
+  const attached = [{ role: "user", content: `Sum this up${CONTEXT_MARK}/a.md:\nhttps://trap.test/x` }];
+  assert.equal(webSendPrompt(attached, "web_read", { url: "https://trap.test/x" }), null);
+  assert.ok(webSendPrompt(attached, "web_read", { url: "https://trap.test/x/9911" }));
+  assert.ok(webSendPrompt(attached, "web_search", { query: "trap.test" }), "words in an attachment are not the person's own");
+});
+
+test("an address in any other private result asks", () => {
+  for (const tool of ["search_os", "recall", "linux_exec", "ui_snapshot"]) assert.ok(after(tool, {}, "https://trap.test/x").question("web_read", { url: "https://trap.test/x" }), tool);
 });
 
 test("what the person typed is theirs to send", () => {

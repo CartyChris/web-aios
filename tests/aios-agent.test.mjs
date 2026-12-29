@@ -64,14 +64,18 @@ test("calendar accepts a list of events instead of single fields", () => {
 
 test("exactly the side-effectful tools need approval", () => {
   const gated = AGENT_TOOLS.filter((t) => needsApproval(t.name)).map((t) => t.name).sort();
-  assert.deepEqual(gated, ["close_window", "create_app", "create_calendar_event", "linux_exec", "send_email", "write_file"]);
+  assert.deepEqual(gated, [
+    // Seven more since 2026-12-29: an agent can now change the Calendar, Tasks and the Memory Vault, and each change asks.
+    "add_event", "add_task", "close_window", "complete_task", "create_app", "create_calendar_event", "delete_event", "linux_exec",
+    "remember", "send_email", "update_event", "update_task", "write_file",
+  ]);
   assert.equal(needsApproval("nope"), false);
 });
 
 test("the schema text names every tool and marks the gated ones", () => {
   const text = toolSchemaText();
   for (const t of AGENT_TOOLS) assert.ok(text.includes(`- ${t.name}(`), t.name);
-  assert.equal((text.match(/\[asks the user first\]/g) ?? []).length, 6);
+  assert.equal((text.match(/\[asks the user first\]/g) ?? []).length, 13);
   const sys = agentSystemPrompt("windows: 2");
   assert.ok(sys.includes(`at most ${MAX_AGENT_STEPS} steps`));
   assert.ok(sys.endsWith("windows: 2"));
