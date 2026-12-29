@@ -73,6 +73,7 @@
     "src/lib/harness/passed.ts",
     "src/lib/mediactl.ts",
     "src/lib/media-jobs.ts",
+    "src/lib/asset-io.ts",
     "src/lib/forge-doc.ts",
     "src/lib/loop-policy.ts",
     "src/lib/shell-mode.ts",

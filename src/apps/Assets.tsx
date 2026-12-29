@@ -8,7 +8,8 @@ import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { Empty, ErrorNote, Tabs, CopyButton, Spinner } from "./_ui";
-import { sanitizeParts } from "@/lib/forge-ops";
+import { PART_SHAPES, sanitizeParts, type PartShape } from "@/lib/forge-ops";
+import { readAsset, readAssets } from "@/lib/asset-io";
 import { trackJob } from "@/kernel/jobs";
 import { exportMeshes, saveBlob, type MeshFormat } from "./_forgeExport";
 import { ask } from "@/lib/useAI";
@@ -34,7 +35,7 @@ import { Icon } from "@/shell/icons";
 export interface AssetPart {
   id: string;
   name: string;
-  shape: "box" | "sphere" | "cylinder" | "cone" | "plane" | "capsule";
+  shape: PartShape;
   position: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number];
@@ -42,6 +43,7 @@ export interface AssetPart {
   metalness?: number;
   roughness?: number;
   emissive?: string;
+  opacity?: number;
 }
 
 export interface AssetPhysics {
@@ -127,7 +129,7 @@ interface AssetState {
 
 export const useAssets = create<AssetState>()(
   persist(
-    (set, get) => ({
+    (set, get): AssetState => ({
       assets: SEED,
       add: (a) => set((s) => ({ assets: [a, ...s.assets] })),
       patch: (id, p) => set((s) => ({ assets: s.assets.map((a) => (a.id === id ? { ...a, ...p, updatedAt: Date.now() } : a)) })),
@@ -137,11 +139,9 @@ export const useAssets = create<AssetState>()(
           const parsed = JSON.parse(text);
           // Accept either a library file or a single .asset.json, which is what
           // the original exporter produced.
-          const list: unknown[] = Array.isArray(parsed) ? parsed : parsed.assets ?? [parsed];
-          const valid = list.filter((x): x is Asset => Boolean(x && typeof x === "object" && "name" in (x as object) && "parts" in (x as object)));
-          if (!valid.length) return { ok: 0, error: "No assets found in that file." };
-          const existing = new Set(get().assets.map((a) => a.id));
-          const incoming = valid.map((a) => (existing.has(a.id) ? { ...a, id: uid("asset") } : a));
+          const list: unknown[] = Array.isArray(parsed) ? parsed : parsed?.assets ?? [parsed];
+          const incoming = readAssets(list, get().assets.map((a) => a.id));
+          if (!incoming.length) return { ok: 0, error: "No assets found in that file." };
           set((s) => ({ assets: [...incoming, ...s.assets] }));
           return { ok: incoming.length };
         } catch (e) {
@@ -150,7 +150,10 @@ export const useAssets = create<AssetState>()(
       },
       reseed: () => set({ assets: SEED }),
     }),
-    { name: "webaios.assets.v1", storage: createJSONStorage(() => localStorage) },
+    {
+      name: "webaios.assets.v1", storage: createJSONStorage(() => localStorage),
+      merge: (raw, now) => { const list = (raw as { assets?: unknown } | undefined)?.assets; return Array.isArray(list) ? { ...now, assets: readAssets(list) } : now; },
+    },
   ),
 );
 followTabs(useAssets);
@@ -232,16 +235,17 @@ function AssetForge({ onCreated, setError }: { onCreated: (a: Asset) => void; se
       if (clean.dropped || clean.reshaped) {
         setNote(`${clean.parts.length} part(s) kept.${clean.dropped ? ` ${clean.dropped} malformed part(s) dropped.` : ""}${clean.reshaped ? ` ${clean.reshaped} unknown shape(s) drawn as boxes.` : ""}`);
       }
-      onCreated({
+      const made = readAsset({
         id: uid("asset"),
         name: first.name || prompt.slice(0, 40),
         kind,
         icon: kind === "character" ? "agents" : kind === "light" ? "spark" : kind === "fx" ? "sparkles" : "assets",
         tags: ["ai", kind],
         physics: first.physics ?? { bodyType: "dynamic", collider: "box", mass: 1, friction: 0.5, restitution: 0.1, solid: true },
-        parts: clean.parts as AssetPart[],
+        parts: clean.parts,
         updatedAt: Date.now(),
-      });
+      }, new Set());
+      if (made) onCreated(made);
       });
       setPrompt("");
     } catch (e) {
@@ -561,7 +565,7 @@ export default function Assets({}: AppProps) {
                         onChange={(e) => edit(asset.id, { parts: asset.parts.map((x, j) => (j === i ? { ...x, shape: e.target.value as AssetPart["shape"] } : x)) })}
                         className="os-input !w-auto !py-0.5 text-[10.5px]"
                       >
-                        {["box", "sphere", "cylinder", "cone", "plane", "capsule"].map((v) => <option key={v}>{v}</option>)}
+                        {PART_SHAPES.map((v) => <option key={v}>{v}</option>)}
                       </select>
                       <input
                         type="color" value={p.color ?? "#8b8b95"}

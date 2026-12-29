@@ -78,3 +78,20 @@ test("forge: undo here keeps what another tab built", () => {
   const back = undo(h).present;
   assert.deepEqual(back.entities.map((e) => [e.id, e.position[0]]), [["house", 0], ["tree", 0]]);
 });
+
+import * as O from "../.test-build/forge-ops.js";
+import { SHAPES } from "../.test-build/forge-schema.js";
+import * as A from "../.test-build/asset-io.js";
+test("asset studio: every shape the brief offers is kept, and so is glass", () => {
+  const r = O.sanitizeParts(SHAPES.map((shape) => ({ shape, opacity: 0.25 })));
+  assert.deepEqual([r.parts.map((p) => p.shape), r.reshaped, r.parts[0].opacity], [[...SHAPES], 0, 0.25]);
+});
+test("asset studio: an import with the wrong types can still be opened", () => {
+  const [a, b, ...rest] = A.readAssets([{ name: 5, tags: "wood", parts: [null, { shape: "wedge", position: "x", scale: [0, 1, 1], color: {} }, { id: "p1" }, { id: "p1" }] }, { id: "asset", parts: [] }, { name: "no parts" }, { parts: {} }, null], ["asset"]);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([a.id, b.id], ["asset_2", "asset_3"]);
+  assert.deepEqual([a.name, a.tags, a.physics.bodyType, a.kind], ["Asset", [], "dynamic", "prop"]);
+  assert.deepEqual(a.parts[0], { id: "p1", name: "Part 1", shape: "wedge", position: [0, 0, 0], scale: [0, 1, 1] });
+  assert.equal(new Set(a.parts.map((p) => p.id)).size, 3);
+  assert.deepEqual(A.readAssets([JSON.parse(JSON.stringify(a))]), [a], "reading what was read changes nothing");
+});
