@@ -9,6 +9,8 @@ import { openStores, ts } from "./store-harness.mjs";
 import { occurrences } from "../.test-build/recur.js";
 import { parseSheetFile, parseDoc, parseDeck, parseDrawing, parseMath, parseBase } from "../.test-build/office/files.js";
 import { evaluateWorkbook } from "../.test-build/office/formula.js";
+import { shownText } from "../.test-build/office/sheetcell.js";
+import { toXlsx, fromXlsx, toOds, fromOds } from "../.test-build/office/sheetio.js";
 import { runQuery } from "../.test-build/office/basedb.js";
 import { fromJsonl, deriveMessages } from "../.test-build/dsh/session.js";
 import { parseCheckpoint, planResume } from "../.test-build/aios-resume.js";
@@ -17,6 +19,7 @@ import { openBackup } from "../.test-build/backup.js";
 
 const opts = { skip: ts ? false : "TypeScript is not installed" };
 const file = (n) => JSON.parse(readFileSync(new URL(`./fixtures/live-2026-12-29/${n}`, import.meta.url), "utf8"));
+const filesOf = (entries) => new Map(entries.map((e) => [e.path, e.content]));
 const text = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.stringify(v)]));
 const old = file("storage.json"), expected = file("expected.json");
 const saved = (key) => old[key].state;
@@ -89,6 +92,35 @@ test("an office file of each kind opens as it was saved, and a sheet shows the s
   assert.deepEqual(JSON.parse(JSON.stringify(evaluateWorkbook(sheet.wb).values)), expected.sheets);
   assert.deepEqual(parseSheetFile(JSON.parse(JSON.stringify(sheet))), sheet, "saved again, the apostrophes are not doubled twice");
   assert.deepEqual(lost(JSON.parse(node("/documents/Budget.wsheet")).formats, sheet.formats), []);
+});
+
+test("dates that were text in an old sheet stay text, so every formula over them answers as it did", () => {
+  const cells = {
+    A1: "2026-01-02", A2: "2026-01-10", A3: " 2026-02-03 ", A4: "9:30", A5: "2026-03-04 10:30", A6: "2026-01-02", D1: "2026-01-05", D2: "2026-02-30", D3: "1/2/2026", D4: "5%", D5: "true",
+    B1: "1", B2: "2", B3: "3", B4: "4", B5: "5", B6: "6",
+  };
+  // What the engine of 777787f gave for each.
+  const was = {
+    "=A1": "2026-01-02", "=A3": " 2026-02-03 ", "=LEFT(A1,7)": "2026-01", '=A1="2026-01-02"': true, "=A1=DATE(2026,1,2)": false, "=A1<A2": true, '=A5&"x"': "2026-03-04 10:30x", "=ISTEXT(A4)": true,
+    '=VLOOKUP("2026-01-10",A1:B6,2,FALSE)': 2, "=MATCH(D1,A1:A3,1)": 1, '=XLOOKUP("9:30",A1:A6,B1:B6)': 4,
+    '=COUNTIF(A1:A6,"2026-01*")': 3, '=COUNTIF(A1:A6,"2026-01-02")': 2, '=COUNTIF(A1:A6,"<>2026-01-02")': 4,
+    '=COUNTIF(A1:A2,">=2026-01-03")': 1, '=SUMIF(A1:A2,"<"&D1,B1:B2)': 1, '=COUNTIF(A5:A6,"<=2026-01-02")': 1,
+    "=SUM(A1:A6)": 0, "=COUNT(A1:A6)": 0, "=COUNT(A1,A2)": 0, "=COUNTA(A1:A6)": 6, "=D4*2": 0.1, "=D5": true, "=D2": "2026-02-30", "=D3": "1/2/2026",
+  };
+  const fs = Object.keys(was), at = (i) => `H${i + 1}`;
+  const file = { wb: { sheets: [{ name: "S", cells: { ...cells, ...Object.fromEntries(fs.map((f, i) => [at(i), f])) } }] }, formats: {}, colWidths: {} };
+  const now = parseSheetFile(file), values = evaluateWorkbook(now.wb).values.S;
+  assert.deepEqual(Object.fromEntries(fs.map((f, i) => [f, values[at(i)]])), was);
+  assert.deepEqual(["A1", "D2", "B1", "D4"].map((a) => now.wb.sheets[0].cells[a]), ["'2026-01-02", "2026-02-30", "1", "5%"], "only what would be read differently is marked");
+  assert.equal(shownText(values.A1, undefined), "2026-01-02", "shown without the mark");
+  assert.deepEqual(parseSheetFile(JSON.parse(JSON.stringify(now))), now, "marked once");
+  assert.equal(parseSheetFile({ ...file, v: 2 }).wb.sheets[0].cells.A1, "2026-01-02", "a date typed in this version is a date");
+  for (const back of [fromXlsx(filesOf(toXlsx(now.wb, { S: values }))), fromOds(filesOf(toOds(now.wb, { S: values })))]) assert.equal(back.sheets[0].cells.A1, "'2026-01-02");
+});
+
+test("a date in text works in date functions and sums, as in Excel", () => {
+  const { S } = evaluateWorkbook({ sheets: [{ name: "S", cells: { A1: "'2026-01-02", A2: "'2026-01-10", B1: '=YEAR("2026-01-02")', B2: "=A2-A1", B3: "=A1+1", B4: "=MONTH(A2)" } }] }).values;
+  assert.deepEqual([S.B1, S.B2, S.B3, S.B4], [2026, 8, 46025, 1]);
 });
 
 test("saved Base queries still run and answer the same", () => {

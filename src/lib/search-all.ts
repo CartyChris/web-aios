@@ -484,7 +484,7 @@ export function officeText(app: string, content: string, read: OfficeReaders): s
   const lines = (xs: Array<string | undefined>) => xs.filter(Boolean).join("\n");
   switch (app) {
     case "writer": return read.docText(v);
-    case "sheets": return lines(read.parseSheetFile(v).wb.sheets.flatMap((s) => [s.name, ...Object.values(s.cells)]));
+    case "sheets": return lines(read.parseSheetFile(v).wb.sheets.flatMap((s) => [s.name, ...Object.values(s.cells).map((c) => c.replace(/^'/, ""))]));
     case "impress": return lines(read.parseDeck(v).slides.flatMap((s) => [s.title, s.subtitle, ...s.bullets.map((b) => b.text), ...(s.right ?? []).map((b) => b.text), s.notes]));
     case "draw": return lines(read.parseDrawing(v).shapes.map((s) => s.text));
     case "math": return lines(read.parseMath(v).formulas.flatMap((f) => [f.label, f.latex]));
