@@ -17,15 +17,15 @@ test("every template names a real build target", () => {
   for (const t of TEMPLATES) assert.ok(ids.has(t.target), `${t.id} -> ${t.target}`);
 });
 
-test("the bridge goes first inside <head>, addressed to the parent origin only", () => {
+test("the bridge leads the document, whatever its markup, addressed to the parent origin only", () => {
   const out = injectBridge("<!doctype html><html><head><title>x</title></head><body></body></html>", "tok1", "https://os.example");
-  const i = out.indexOf("<script>");
-  assert.ok(i > out.indexOf("<head>") && i < out.indexOf("<title>"));
   assert.ok(out.includes('"o":"https://os.example"'));
   assert.ok(out.includes('"t":"tok1"'));
-  // No head: after <html>. Nothing at all: prepended.
-  assert.ok(injectBridge("<html><body>x</body></html>", "t", "o").startsWith("<html><script>"));
-  assert.ok(injectBridge("<p>x</p>", "t", "o").startsWith("<script>"));
+  const own = "<script>boom()</script>";
+  for (const app of ["<!doctype html><html><head><title>x</title></head></html>", `<!-- <head> -->${own}`, `<header>x</header>${own}`, `${own}<html><head></head></html>`, "<p>x</p>"]) {
+    const doc = injectBridge(app, "t", "o");
+    assert.ok(doc.startsWith("<!doctype html><script>(function(){") && doc.endsWith(app), app);
+  }
 });
 
 test("a token cannot break out of the bridge script", () => {

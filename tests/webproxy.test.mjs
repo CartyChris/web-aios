@@ -96,13 +96,12 @@ test("srcset candidates are each rewritten", () => {
   assert.equal(rewriteSrcset("a.png 1x, /b.png 2x", BASE, P), `${P}/https/site.test/a/b/a.png 1x, ${P}/https/site.test/b.png 2x`);
 });
 
-test("HTML: links, sources, forms, styles, meta refresh; CSP meta, base and SRI removed; shim injected first in head", () => {
+test("HTML: links, sources, forms, styles, meta refresh; CSP meta, base and SRI removed; shim injected before everything but the doctype", () => {
   const html = `<!doctype html><html><head><meta charset="utf-8"><base href="/a/"><meta http-equiv="Content-Security-Policy" content="default-src 'self'"><meta http-equiv="refresh" content="3; url=/next"><link rel="stylesheet" href="s.css" integrity="sha384-x"><style>.x{background:url(bg.png)}</style><script src="app.js"></script><script>var s = '<a href="/raw">';</script></head>
 <body><a href="/x?a=1&amp;b=2" target="_top">x</a><img src="i.png" srcset="i.png 1x, i2.png 2x"><form action="/search" method="post"></form><div style="background:url(/d.png)"></div><a href="#frag">f</a><video poster="p.jpg" src="v.mp4"></video></body></html>`;
   const inject = headInjection("https://site.test/a/page", P, "");
   const out = rewriteHtml(html, "https://site.test/a/page", P, inject);
-  // Injection is the first thing inside <head>.
-  assert.ok(out.includes(`<head>${inject}`), "shim must run before page scripts");
+  assert.ok(out.startsWith(`<!doctype html>${inject}<html><head>`), "shim must run before page scripts, and the doctype must still count");
   assert.ok(out.includes('<base href="https://site.test/a/page">'));
   assert.ok(!/<base href="\/a\/"/.test(out), "the page's own base tag is replaced");
   assert.ok(!/http-equiv="Content-Security-Policy"/i.test(out), "meta CSP removed");
@@ -125,9 +124,13 @@ test("HTML: links, sources, forms, styles, meta refresh; CSP meta, base and SRI 
 
 test("HTML without a head still gets the shim", () => {
   const out = rewriteHtml("<html><body>hi</body></html>", BASE, P, "<!--INJ-->");
-  assert.ok(out.startsWith("<html><head><!--INJ--></head>"));
+  assert.ok(out.startsWith("<!--INJ--><html>"));
   assert.ok(rewriteHtml("hello", BASE, P, "<!--INJ-->").startsWith("<!--INJ-->"));
   assert.ok(!rewriteHtml("<header><head>", BASE, P, "X").startsWith("<header>X"), "<header> is not <head>");
+  const own = "<script>x()</script>";
+  for (const [page, want] of [[`<!-- <head> -->${own}`, `<!-- <head> -->INJ${own}`], [`<!doctype html>\n${own}<html><head></head></html>`, `<!doctype html>\nINJ${own}<html><head></head></html>`]]) {
+    assert.equal(rewriteHtml(page, BASE, P, "INJ"), want, "a script before the head runs after the shim");
+  }
 });
 
 test("effectiveBase honours a page's own base tag", () => {
