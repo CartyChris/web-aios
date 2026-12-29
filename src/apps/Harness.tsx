@@ -6,12 +6,15 @@ import { useHarness, type RunSummary } from "@/kernel/harness";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { startRun, installHarness } from "@/lib/harness-runtime";
+import { costLabel } from "@/lib/ai-cost";
 import { createRegistry, builtinTools } from "@/lib/harness/tools";
 import { FIXTURES } from "@/lib/harness/fixtures";
 import { DEFAULT_LOOP_CONFIG, DOD_EXPLORATORY } from "@/lib/harness/config";
 import { SEED_TASKS } from "@/lib/harness/tasks";
 import type { DefinitionOfDone, RunResult, ToolDef } from "@/lib/harness/types";
 import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
+import { RunReviewPanel } from "./_harness-review";
+import { needsSignOff } from "@/lib/harness/sign-off";
 import { useTriggers } from "@/kernel/triggers";
 import { gateProposal, scoresFrom, sealEval } from "@/lib/harness/frozen-eval";
 import { runGoldenSet, allTasks, invalidTasks, baselineFrom, compare, currentFingerprint, installEvals, DEFAULT_EVAL_CONCURRENCY } from "@/lib/harness-evals";
@@ -21,6 +24,7 @@ import type { EvalBaseline, EvalSuiteResult } from "@/lib/harness/types";
 import { download } from "@/lib/format";
 import { fireNow } from "@/lib/harness-triggers";
 import { newTrigger, validateTrigger, MIN_INTERVAL_MS } from "@/lib/harness/triggers";
+import { isAutomation } from "@/lib/automations";
 import type { TriggerKind, TriggerSpec } from "@/lib/harness/types";
 import { relTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -86,8 +90,9 @@ export default function Harness({}: AppProps) {
         onSpan: (s) => setLive((prev) => [...prev, `${s.role ?? s.kind} · ${s.name}`].slice(-40)),
       });
       setResult(r);
+      const waiting = r.status === "finished" && (r.verdict?.pendingHuman.length ?? 0) > 0;
       bus.emit("notify", {
-        title: r.verdict?.pass ? "Run passed its definition of done" : `Run ${r.status}`,
+        title: r.verdict?.pass ? "Run passed its definition of done" : waiting ? "Run needs your sign-off" : `Run ${r.status}`,
         body: r.verdict?.reason,
         kind: r.verdict?.pass ? "success" : "warn",
       });
@@ -106,7 +111,7 @@ export default function Harness({}: AppProps) {
           { id: "done", label: "Definition of done", icon: "gate" },
           { id: "golden", label: `Golden set (${store.tasks.length + SEED_TASKS.length})`, icon: "doubleCheck" },
           { id: "patterns", label: "Patterns", icon: "signals" },
-          { id: "triggers", label: `Triggers (${triggers.triggers.length})`, icon: "trigger" },
+          { id: "triggers", label: `Triggers (${triggers.triggers.filter((t) => !isAutomation(t)).length})`, icon: "trigger" },
         ]}
         active={tab}
         onChange={setTab}
@@ -126,13 +131,14 @@ export default function Harness({}: AppProps) {
               value={objective}
               onChange={(e) => setObjective(e.target.value)}
               rows={3}
+              aria-label="Objective"
               placeholder="What should the agent achieve? e.g. What was Q1 2026 ARR for enterprise, and which policy governs exporting it?"
               className="os-input mb-2 resize-y !py-1.5 text-[12.5px]"
             />
 
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <span className="os-label">Done when</span>
-              <select value={dodId} onChange={(e) => setDodId(e.target.value)} className="os-input !w-auto !py-1 text-[11px]">
+              <select aria-label="Definition of done" value={dodId} onChange={(e) => setDodId(e.target.value)} className="os-input !w-auto !py-1 text-[11px]">
                 {store.dods.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
               </select>
               <span className="os-chip">{dod.criteria.length} criteria · owner {dod.owner}</span>
@@ -160,7 +166,7 @@ export default function Harness({}: AppProps) {
               </div>
             )}
 
-            {result && <RunReport result={result} />}
+            {result && <RunReport result={result} saved={store.runs.find((r) => r.runId === result.runId)} />}
           </div>
         )}
 
@@ -187,9 +193,12 @@ export default function Harness({}: AppProps) {
                   </div>
                   <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-[var(--muted)]">
                     <span>{r.steps} steps</span><span>·</span>
-                    <span>${r.costUsd.toFixed(4)}</span><span>·</span>
+                    <span>{costLabel({ costUsd: r.costUsd, priceKnown: !r.priceUnknown })}</span><span>·</span>
                     <span>{relTime(r.startedAt)}</span>
-                    {r.pendingHuman.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9px]">awaiting a person</span>}
+                    {needsSignOff(r) && <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--os-warn)" }}>Needs your sign-off</span>}
+                    {r.status === "finished" && r.pendingHuman.length > 0 && !r.review && (
+                      <span className="os-chip !px-1.5 !py-0 !text-[9px]" title="Too little was kept about this run to sign it. Run it again to decide on it.">not signed</span>
+                    )}
                     {r.flags.map((f) => <span key={f} className="os-chip !px-1.5 !py-0 !text-[9px]">{f}</span>)}
                     <div className="flex-1" />
                     <button
@@ -199,6 +208,7 @@ export default function Harness({}: AppProps) {
                       {openTrace === r.runId ? "Hide trace" : "Read the trace"}
                     </button>
                   </div>
+                  <RunReviewPanel run={r} showAnswer />
                   {openTrace === r.runId && (
                     <div className="mt-2 max-h-96 overflow-y-auto border-t border-[var(--border)] pt-2">
                       <Markdown text={vfs.read(r.tracePath)?.content ?? "The trace is no longer in Files."} className="!text-[11px]" />
@@ -411,7 +421,7 @@ function GoldenPanel() {
                 {result.nonDiscriminating} non-discriminating
               </span>
             )}
-            <span className="os-chip !px-1.5 !py-0 !text-[9px]">${result.totals.costUsd.toFixed(4)}</span>
+            <span className="os-chip !px-1.5 !py-0 !text-[9px]">{costLabel({ costUsd: result.totals.costUsd, priceKnown: !result.totals.priceUnknown })}</span>
             <div className="flex-1" />
             <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={pin}>Pin as baseline</button>
             <button
@@ -521,6 +531,8 @@ const TRIGGER_KINDS: Array<{ id: TriggerKind; label: string; hint: string; place
 
 function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
   const t = useTriggers();
+  // The Automations app has its own, in the same store and behind the same switch.
+  const mine = t.triggers.filter((x) => !isAutomation(x)), others = t.triggers.length - mine.length;
   const [kind, setKind] = useState<TriggerKind>("event");
   const [match, setMatch] = useState("");
   const [objective, setObjective] = useState("");
@@ -554,6 +566,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
             Disarmed, triggers are evaluated and their decisions recorded, but no run starts and nothing is spent.
             A page that begins paying for model calls because it was left open in a background tab is not a page
             you can leave open in a background tab.
+            {others > 0 && ` The same switch is for the ${others} in the Automations app.`}
           </p>
         </div>
       </div>
@@ -573,6 +586,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
         </div>
         <input
           className="os-input mb-1.5 w-full text-[12px]"
+          aria-label="When to run"
           placeholder={meta?.placeholder}
           value={match}
           onChange={(e) => setMatch(e.target.value)}
@@ -581,6 +595,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
         <textarea
           className="os-input mb-1.5 w-full resize-none text-[12px]"
           rows={2}
+          aria-label="Objective for the triggered run"
           placeholder={kind === "schedule" ? "Summarise what changed since {{now}}" : "Read {{payload.path}} and list what it commits us to"}
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
@@ -601,11 +616,11 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
         {problem && <p className="mt-1.5 text-[11px] text-[var(--danger)]">{problem}</p>}
       </div>
 
-      {t.triggers.length === 0 ? (
+      {mine.length === 0 ? (
         <Empty icon="trigger" title="No triggers." body="Layer 1 is what lets a run start without someone watching it start." />
       ) : (
         <div className="mb-3 space-y-1.5">
-          {t.triggers.map((spec) => (
+          {mine.map((spec) => (
             <div key={spec.id} className="os-card !p-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="os-chip !px-1.5 !py-0 !text-[9px]">{spec.kind}</span>
@@ -656,6 +671,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
               <span className="shrink-0 text-[var(--muted)]">{relTime(a.at)}</span>
               <span className="shrink-0 font-medium">{a.reason}</span>
               <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{a.detail}</span>
+              {a.times !== undefined && a.times > 1 && <span className="shrink-0 text-[var(--muted)]">{a.times} times in a row</span>}
             </div>
           ))}
         </div>
@@ -665,8 +681,10 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
 }
 
 /** What a finished run actually produced, with its verdict spelled out. */
-function RunReport({ result }: { result: RunResult }) {
-  const verdict = result.verdict;
+function RunReport({ result, saved }: { result: RunResult; saved?: RunSummary }) {
+  // The saved copy has the signature, if someone has signed since.
+  const verdict = saved?.review?.verdict ?? result.verdict;
+  const waiting = !!saved && needsSignOff(saved);
   const failed = useMemo(
     () => (verdict?.outcomes ?? []).filter((o) => o.met === false),
     [verdict],
@@ -676,11 +694,11 @@ function RunReport({ result }: { result: RunResult }) {
       <div className="mb-1.5 flex items-center gap-1.5">
         <Icon name={verdict?.pass ? "check" : "warning"} size={13} style={{ color: verdict?.pass ? "var(--os-ok)" : "var(--os-warn)" }} />
         <span className="text-[12.5px] font-medium">
-          {verdict?.pass ? "Passed its definition of done" : `Did not pass · ${result.status}`}
+          {verdict?.pass ? "Passed its definition of done" : waiting ? "Finished, not decided yet" : `Did not pass · ${result.status}`}
         </span>
         <div className="flex-1" />
         <span className="os-chip !px-1.5 !py-0 !text-[9px]">{result.totals.steps} steps</span>
-        <span className="os-chip !px-1.5 !py-0 !text-[9px]">${result.totals.costUsd.toFixed(4)}</span>
+        <span className="os-chip !px-1.5 !py-0 !text-[9px]">{costLabel({ costUsd: result.totals.costUsd, priceKnown: !result.totals.priceUnknown })}</span>
       </div>
 
       {result.answer
@@ -697,9 +715,10 @@ function RunReport({ result }: { result: RunResult }) {
           {failed.map((o) => <div key={o.criterionId} className="text-[11px] text-[var(--muted)]">· {o.observed || o.criterionId}</div>)}
         </div>
       )}
-      {(verdict?.pendingHuman.length ?? 0) > 0 && (
+      {saved && <RunReviewPanel run={saved} />}
+      {(verdict?.pendingHuman.length ?? 0) > 0 && !waiting && (
         <div className="mt-2 text-[11px] text-[var(--muted)]">
-          Waiting on a person for: {verdict!.pendingHuman.join(", ")}. The agent advises; a named person decides.
+          Not decided: {verdict!.pendingHuman.join(", ")}. {result.status === "finished" ? "The agent advises; a named person decides." : "The run stopped before there was a result to sign."}
         </div>
       )}
     </div>

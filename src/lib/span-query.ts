@@ -12,6 +12,8 @@ export interface SpanLike {
   startedAt: number;
   endedAt?: number;
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
   tokensIn?: number;
   tokensOut?: number;
   text?: string;
@@ -61,6 +63,8 @@ export interface TaskRow {
   label: string;
   spans: number;
   costUsd: number;
+  /** Part of `costUsd` is a stand-in. */
+  priceUnknown: boolean;
   status: "completed" | "failed" | "running";
 }
 
@@ -95,15 +99,16 @@ export function costPerTask(spans: SpanLike[]): TaskCost {
   }
   const tasks: TaskRow[] = [];
   for (const [key, g] of groups) {
-    const cost = g.list.reduce((a, s) => a + (s.costUsd ?? 0), 0);
+    // A harness step and its run repeat what their model calls cost.
+    const calls = g.list.filter((s) => s.kind === "model");
+    const cost = (calls.length ? calls : g.list).reduce((a, s) => a + (s.costUsd ?? 0), 0);
     let status: TaskRow["status"];
     if (g.list.some((s) => s.endedAt === undefined && !s.error)) status = "running";
     else if (g.list.some((s) => s.error)) status = "failed";
     else {
-      const models = g.list.filter((s) => s.kind === "model");
-      status = models.length && models.every((s) => !(s.text ?? "").trim()) ? "failed" : "completed";
+      status = calls.length && calls.every((s) => !(s.text ?? "").trim()) ? "failed" : "completed";
     }
-    tasks.push({ key, label: g.label, spans: g.list.length, costUsd: cost, status });
+    tasks.push({ key, label: g.label, spans: g.list.length, costUsd: cost, priceUnknown: calls.some((s) => s.priceUnknown), status });
   }
   const completed = tasks.filter((t) => t.status === "completed").length;
   const failed = tasks.filter((t) => t.status === "failed").length;

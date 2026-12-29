@@ -102,6 +102,26 @@ export const DOD_EXPLORATORY: DefinitionOfDone = {
   ],
 };
 
+/** What the Harness Router holds a ReAct run to. Nobody is there to sign, so
+ *  code decides: the run has to finish with an answer in it. */
+export const ROUTER_DOD: DefinitionOfDone = {
+  id: "router",
+  label: "Router: it answered",
+  owner: "the operator",
+  passThreshold: 1,
+  criteria: [
+    {
+      id: "answered",
+      label: "There is an answer",
+      expectation: "The run finished with text in its answer, not an empty one.",
+      check: { kind: "regex", pattern: "\\S" },
+      by: "fixed",
+      weight: 1,
+      required: true,
+    },
+  ],
+};
+
 /** Priors for the bidding auction.
  *
  *  Laplace smoothing is load-bearing rather than decorative: with raw counts a

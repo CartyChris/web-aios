@@ -40,6 +40,7 @@ export function planSync(local: SideFile[], remote: SideFile[], base: Record<str
   const actions: SyncAction[] = [];
   const nextBase: Record<string, BaseEntry> = {};
   let inSync = 0;
+  const taken = new Set([...L.keys(), ...R.keys()]);
   const paths = [...new Set([...L.keys(), ...R.keys(), ...Object.keys(base)])].sort();
 
   for (const path of paths) {
@@ -52,7 +53,10 @@ export function planSync(local: SideFile[], remote: SideFile[], base: Record<str
       else if (!lChanged && rChanged) { actions.push({ kind: "pull", path }); nextBase[path] = { l: r.sha, r: r.sha }; }
       else {
         // Both changed since they last agreed: keep both, the local one wins the name.
-        const copyPath = conflictCopyPath(path);
+        // An earlier conflict's copy may still be there, with someone's work in it.
+        let copyPath = conflictCopyPath(path);
+        for (let n = 2; taken.has(copyPath); n++) copyPath = conflictCopyPath(path, `from computer ${n}`);
+        taken.add(copyPath);
         actions.push({ kind: "conflict", path, copyPath });
         nextBase[path] = { l: l.sha, r: l.sha };
         // No history for the copy: it is a new file here, and the next sync sends it

@@ -5,7 +5,7 @@ import type { AppProps } from "@/kernel/types";
 import { shapeSvg, toSvg, toOdg, align, distribute, snap, parseDiagram, layoutGraph, bounds, type Shape, type ShapeKind } from "@/lib/office/draw";
 import { parseDrawing } from "@/lib/office/files";
 import { DIAGRAM_SYSTEM, extractJson } from "@/lib/office/ai";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, downloadPackage, downloadBytes, MIME } from "./common";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, downloadPackage, downloadBytes, MIME } from "./common";
 import { cn } from "@/lib/cn";
 
 /* Draw: vector drawing and diagrams. Shapes are plain data (lib/office/draw.ts);
@@ -22,8 +22,8 @@ const PALETTE = ["#ffffff", "#e8eefc", "#fff3bf", "#d3f9d8", "#ffe3e3", "#f3d9fa
 let seq = 0;
 const newId = () => `s${Date.now().toString(36)}${(++seq).toString(36)}`;
 
-export default function Draw({ args }: AppProps) {
-  const f = useOfficeFile("draw", args, parseDrawing, blank);
+export default function Draw({ args, win }: AppProps) {
+  const f = useOfficeFile("draw", args, parseDrawing, blank, win);
   const ai = useAiCall();
   const svg = useRef<SVGSVGElement>(null);
   const [tool, setTool] = useState<Tool>("select");
@@ -33,9 +33,11 @@ export default function Draw({ args }: AppProps) {
   const [style, setStyle] = useState({ fill: "#e8eefc", stroke: "#1f2937", strokeW: 2, dash: false });
   const [editingText, setEditingText] = useState<string | null>(null);
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const history = useRef<{ undo: Doc[]; redo: Doc[] }>({ undo: [], redo: [] });
+  // Undo must not write the previous drawing into the one just opened.
+  useEffect(() => { history.current = { undo: [], redo: [] }; }, [f.doc]);
   const gesture = useRef<null | { kind: "move" | "create" | "resize" | "pan" | "pen"; start: [number, number]; orig: Shape[]; id?: string; handle?: string }>(null);
   const [draftPen, setDraftPen] = useState<Array<[number, number]> | null>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -273,7 +275,7 @@ export default function Draw({ args }: AppProps) {
         <TB label="Zoom out" text="-" onClick={() => setView((v) => ({ ...v, z: Math.max(0.1, v.z / 1.2) }))} />
         <TB label="Fit to drawing" text="Fit" onClick={fit} />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <div className="app-split flex min-h-0 flex-1">
         <div className="relative min-h-0 flex-1 overflow-hidden" style={{ background: "#9aa3b2" }}>
           <svg
             ref={svg}
@@ -313,7 +315,7 @@ export default function Draw({ args }: AppProps) {
           )}
         </div>
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Diagram assistant" busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder="Describe a diagram: 'the checkout flow with a payment-failed branch'"
             onFree={(t) => void diagram(t)}

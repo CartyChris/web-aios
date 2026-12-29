@@ -8,19 +8,24 @@ existing feature and test working.
 Repo:   /Users/chriscarty/Desktop/All Finished Apps/Web-AIOS
 Remote: https://github.com/CartyChris/web-aios.git   (branch: main)
 Live:   https://web-aios.vercel.app     — Vercel auto-deploys main. A push to main is a production deploy.
-Stack:  Next.js 16.3.5 App Router · React 19.3 · TypeScript 5.9 strict · Tailwind v4 over CSS vars · zustand 5 + persist
+Stack:  Next.js 16.4.6 App Router · React 19.3 · TypeScript 5.9 strict · Tailwind v4 over CSS vars · zustand 5 + persist
 ```
 
-**Verified state on 2026-12-15:** HEAD is the docs commit for HANDOFF §25. Compare with `origin/main`
-(`git status -sb`) to see whether it has been pushed. All five checks were green together:
+**Verified state on 2026-12-29:** the code is at `159a330` on the branch `claude/overnight-upgrades`,
+with the docs commit for HANDOFF §26 after it. It was not merged to `main` when this was written:
+compare with `origin/main` (`git log origin/main..`). GitHub Actions ran everything on `159a330`:
 
 | Check | Result |
 |---|---|
-| `npm run check` | OK: 63 apps, 58 themes, 756 buttons with accessible names |
-| `npm test` | 1536/1536 |
-| `tsc --noEmit` | clean |
+| `npm run check` | OK: 65 apps, 58 themes, 921 buttons with accessible names |
+| `npm test` | 2,578 tests: 2,575 passed, 3 skipped, 0 failed |
+| `npm run typecheck` | clean |
 | ESLint | 0 errors, 0 warnings |
-| `next build` | OK |
+| `npm run build` | OK |
+| `npm run e2e` | 82/82 in Chrome, desktop and iPhone size |
+
+Not covered by any of these: a real provider key, a real iPhone, Safari, the real Excel, Word or
+PowerPoint, and the bridge on a Mac.
 
 `git log` explains each commit in prose, including how it was verified.
 
@@ -31,7 +36,7 @@ Stack:  Next.js 16.3.5 App Router · React 19.3 · TypeScript 5.9 strict · Tail
 1. **Rematerialize the repo from iCloud**, before anything else (see §1a).
 2. **Read these, in this order:**
    - `docs/LESSONS.md`: one page of do/don't rules, each learned the hard way.
-   - `docs/HANDOFF-2026-09-20.md` §16–§25. That's everything built in the last nine sessions, what was verified, and what wasn't.
+   - `docs/HANDOFF-2026-09-20.md` §16–§26. That's everything built since 2026-09-23, what was verified, and what wasn't.
    - `docs/ROADMAP-2026-09-25.md`. It lists the 10 roadmap features and their sources. All 10 have a first slice.
 3. **Prove the baseline yourself** (§1c). If a number differs from the table above, find out why before you change anything.
 4. **Write a numbered stage plan**, giving each stage a check that can fail. Then build.
@@ -74,7 +79,7 @@ mkdir -p .next && xattr -w 'com.apple.fileprovider.ignore#P' 1 .next
 
 ### b) The living source of truth
 
-`docs/HANDOFF-2026-09-20.md` (~880 lines). Section map:
+`docs/HANDOFF-2026-09-20.md` (~1,330 lines). Section map:
 
 | § | Contents |
 |---|---|
@@ -94,6 +99,8 @@ mkdir -p .next && xattr -w 'com.apple.fileprovider.ignore#P' 1 .next
 | 22 | iPhone fit, office suite, Bridge CLI provider, ThreeUI + Effects, pets, resumable AIOS Chat |
 | 23 | iPhone app fills the screen (opaque status bar), top bar takes taps, main model on phones, Restore from backup |
 | 24 | Linux in a tab (unkernel), Agent Console (Claude Code, Codex, Kimi Code...), Bridge 2.0, Computer-mode browsing, desktop sync, linux_exec, Resources |
+| 25 | Speed, Operator, fifteen new apps |
+| 26 | Repair pass, Find, day tools, Automations, GitHub projects, the private-data gate, whole backup, browser checks and CI |
 
 `HANDOFF.md` at the repo root is stale and has a banner pointing to the docs file.
 There's no `docs/WORKLOG.md` here; that convention belongs to the sibling Eigenstate project.
@@ -102,11 +109,15 @@ There's no `docs/WORKLOG.md` here; that convention belongs to the sibling Eigens
 
 ```bash
 npm run check                      # integrity gate, under a second
-npm test                           # 1446 pass (gate + tsc -p tsconfig.test.json + node --test)
+npm test                           # 2,578 tests (gate + tsc -p tsconfig.test.json + node --test)
 ./node_modules/.bin/tsc --noEmit
 npm run lint                       # must be 0 errors AND 0 warnings
 ./node_modules/.bin/next build
+npm run e2e                        # after the build: every app and the main tasks, in Chrome
 ```
+
+GitHub Actions runs the same on every push (`.github/workflows/ci.yml`). How to add a browser
+check is in `docs/LESSONS.md`.
 
 ---
 
@@ -242,7 +253,14 @@ npm run lint                       # must be 0 errors AND 0 warnings
 
 | Subsystem | Where | § |
 |---|---|---|
-| **Your own model file (GGUF)** on phone or computer: import a .gguf, it is copied to private storage (OPFS) and run in the page by llama.cpp in WebAssembly (wllama; compat build for iPhone Safari). Single thread (the page is not cross-origin isolated). NOT verified with a real model | `src/lib/gguf.ts`, `src/kernel/gguf-engine.ts`, `src/shell/GgufSetup.tsx`, `scripts/copy-linux-assets.mjs`, `public/sw.js` | 26 |
+| **Find** and `search_os`; **day tools** over Calendar, Tasks and Vault | `src/lib/search-all.ts`, `src/kernel/search.ts`, `src/lib/day-tools.ts` | 26 |
+| **Automations:** the assistant on a schedule, on Harness's trigger layer | `src/lib/automations.ts`, `src/kernel/automation-run.ts` | 26 |
+| **GitHub projects in Code Studio**, with changes out as a patch | `src/lib/repo.ts`, `src/kernel/repos.ts`, `src/apps/_project.tsx` | 26 |
+| **Private-data gate** for every agent | `src/lib/private-gate.ts`, `src/kernel/operator-run.ts` | 26 |
+| **Whole backup and restore**, keys removed | `src/lib/backup-secrets.ts`, `src/kernel/backup.ts` | 26 |
+| **Resumable Agent Loop**, Chat versions and model comparison, a real shell in the Terminal | `src/kernel/looprun.ts`, `src/lib/chat-thread.ts`, `src/lib/shell-run.ts` | 26 |
+| **Browser checks** | `e2e/`, `scripts/e2e.mjs` | 26 |
+| **Your own model file (GGUF)** on phone or computer: import a .gguf, it is copied to private storage (OPFS) and run in the page by llama.cpp in WebAssembly (wllama; compat build for iPhone Safari). Single thread (the page is not cross-origin isolated). NOT verified with a real model | `src/lib/gguf.ts`, `src/kernel/gguf-engine.ts`, `src/shell/GgufSetup.tsx`, `scripts/copy-linux-assets.mjs`, `public/sw.js` | LESSONS |
 | **Chris's HTML apps**, framed with their own storage; AI Studio apps get it too | `src/lib/framed.ts`, `src/kernel/frames.ts`, `scripts/port-html.py`, `public/ported/` | 25 |
 | **Operator:** agents see and use the whole desktop, also over MCP through bridge 2.1 | `src/lib/operator*.ts`, `src/kernel/operator*.ts` | 25 |
 | **Games and stock apps:** 11 new, rules in pure tested modules; alarms ring with the window closed | `src/lib/`, `src/apps/`, `src/kernel/alarms.ts` | 25 |
@@ -264,7 +282,7 @@ npm run lint                       # must be 0 errors AND 0 warnings
 | **One dock on phones:** minimized windows live inside the dock under 768px (`NARROW_DOCK`); the tray only on wide screens | `src/shell/Dock.tsx`, `Desktop.tsx` | 20 |
 | **Video with sound:** cloud (Steel) live view is picture-only, so "Play with sound here" opens YouTube, Vimeo or direct media in its official player locally | `src/lib/media-embed.ts`, `src/apps/Browser.tsx` | 20 |
 | **Rewind:** IndexedDB snapshots every 10 min when changed; exact diff, restore, undo | `src/kernel/rewind.ts`, `src/apps/Rewind.tsx`, `src/lib/rewind.ts` | 19 |
-| **WebMCP:** 6 read-only tools via `document.modelContext.registerTool`, feature-detected | `src/shell/webmcp.ts` | 19 |
+| **WebMCP:** 14 `aios_` tools, 6 of which write and ask every time, besides the shared operator and web tools, via `document.modelContext.registerTool`, feature-detected | `src/shell/webmcp.ts` | 19 |
 | **On-device model:** provider "browser" = Chrome Prompt API; status and download button in Settings > AI | `src/lib/ondevice.ts`, `src/shell/OnDeviceSetup.tsx` | 19 |
 | **Timeline memory:** dated, sourced entries; "yesterday", "tuesday notes", "last week loop" | `src/lib/timeline.ts`, Desk, WebMCP `aios_timeline` | 19 |
 | **Generative panels in AIOS Chat:** allowlisted table, checklist, choices and form; text only | `parsePanel` in `src/lib/aios-agent.ts` | 19 |
@@ -290,7 +308,9 @@ npm run lint                       # must be 0 errors AND 0 warnings
 
 ### A. Close the "not verified" gaps (live evidence; most need Chris's keys or devices)
 
-Ask Chris to supply these. Never go looking for keys yourself.
+Ask Chris to supply these. Never go looking for keys yourself. The browser checks cover many of
+these flows against the scripted stub only. Also open: a real iPhone and Safari with the 2026-12-29
+work, exported files in the real Excel, Word and PowerPoint, and bridge 2.2.0 folder sync on a Mac.
 
 1. A **real model** driving AIOS Chat, the Agent Loop (including judges) and System One. So far
    they've only been driven by the scripted stub.
@@ -306,24 +326,28 @@ Ask Chris to supply these. Never go looking for keys yourself.
 
 ### B. Known debt (small, real)
 
-Done since the last hand-off: **24** backwards window cycling. Still open:
+Done since the last hand-off: **10** `wm.setArgs` has callers, **24** backwards window cycling,
+**25** DNS-rebinding pinning, and most of **27**. Still open:
 
-10. **`wm.setArgs` has no callers.** Give it one (Files opening a path in an open Notes window).
-25. **DNS-rebinding pinning** for custom base URLs (review #7, second half).
 26. **Drag re-renders:** only if a slow device shows jank (1.45 ms per move with 15 windows).
-27. **Office fidelity:** docx/odt carry no comments, tracked changes, headers/footers or page size
-    choices; pptx exports no speaker notes (odp does); xlsx exports no cell styles beyond a percent
-    format; Draw imports nothing. Each is a bounded exporter change with a round-trip test.
+27. **Office fidelity:** docx/odt carry no tracked changes, and Draw imports nothing. Each is a bounded
+    change with a round-trip test.
 28. **Gemini CLI** in the Bridge allowlist: install it, read its `--help`, add fixed arguments and a
     test with a fake binary, as for claude/codex.
+29. **Prices:** 44 of the 78 cloud models in `src/lib/providers.ts` have no built-in price. Unless
+    the provider's live list gives one, their cost reads as unknown.
+30. **The private-data gate** does not catch an address typed key by key on the operated screen
+    (`ui_key`), nor private words that the person themselves searches from the Browser app.
+31. **A strict page policy.** Previews and generated apps inherit the desktop's policy, so it still
+    allows inline scripts and eval. Give previews a route of their own first.
 
 ### C. Second slices still open
 
-14. WebMCP write tools. 16. The self-improvement proposer. 20. On-device beyond Chrome (Chris
-tests). 21. C2PA (verify a signer exists first). 22. Realtime voice (Chris's key). 23. Third-party
-MCP Apps. And 15b: **Agent Loop checkpoints**, the other half of resumable runs.
+Done in §26: WebMCP write tools (item 14) and Agent Loop checkpoints (item 15b). Still open:
+16. The self-improvement proposer. 20. On-device beyond Chrome (Chris tests). 21. C2PA (verify a
+signer exists first). 22. Realtime voice (Chris's key). 23. Third-party MCP Apps.
 
-### D. Implementation map (updated 2026-12-14)
+### D. Implementation map (updated 2026-12-29)
 
 **0. Check the 2026-12-14 work live (minutes, Chris).** On the live site, run the bridge
 command from the Bridge app and click its link. Open the Agent Console and start Claude Code.
@@ -335,25 +359,7 @@ build time). Note what Safari does with http://127.0.0.1.
 Screen icon, add it again from Safari, then check Settings > Phone & Screen: "Installed with"
 should read "standard status bar" and there should be no band. Record the numbers in HANDOFF.
 
-**2. C15b Agent Loop checkpoints (half a session).** Reuse `lib/aios-resume.ts`: checkpoint each
-round in `src/lib/agent-loop.ts`'s caller, clear on completion, offer "Resume from round N" in
-`src/apps/Loop.tsx`. A round that was building code re-runs; a round that was spending money asks
-first. Check: a stub-driven loop reloaded mid-round resumes and the stub log shows the rounds
-carried.
-
-**3. Office second slices (a session).**
-- Stage 1: pptx speaker notes (notesMaster + notesSlide parts), with a python-pptx read-back.
-- Stage 2: xlsx cell styles (bold, fills, number formats) via a real styles.xml, with an
-  openpyxl read-back of the styles.
-- Stage 3: Writer headers/footers and page size/margins.
-- Stage 4: Writer comments (docx comments.xml; odt office:annotation).
-- Stage 5: Sheets conditional formatting and freeze panes.
-
-Every stage must keep the round-trip tests exact.
-
-**4. C14 WebMCP write tools (half a session).** As in the previous map: re-read the spec, register
-write tools behind `requestApproval` (export an `approveThenRun` from AIOS Chat), tests for
-denial and timeout.
+**2 to 4. Done in §26:** Agent Loop checkpoints, the five office slices, and WebMCP write tools.
 
 **5. C16 self-improvement proposer (a session).** As in the previous map (proposal prompt and
 parser, run on a copy through `gateProposal`, a Proposals tab); needs a real model to mean
@@ -363,7 +369,7 @@ anything.
 (key, microphone), and C21 (confirm a browser-side C2PA signer exists first).
 
 When you finish a stage, append a numbered section to `docs/HANDOFF-2026-09-20.md` (next is
-**§23**). Use the format of §16–§22: what was built, how it was verified, and what was **not** verified.
+**§27**). Use the format of §16–§26: what was built, how it was verified, and what was **not** verified.
 
 ---
 
@@ -413,7 +419,7 @@ When you finish a stage, append a numbered section to `docs/HANDOFF-2026-09-20.m
 2. **When a test fails, first ask whether the *test* is wrong.** It has been, several times.
 3. **Re-run all five checks and state the counts.**
 4. **Update the docs:**
-   - Append §23+ to `docs/HANDOFF-2026-09-20.md`.
+   - Append §27+ to `docs/HANDOFF-2026-09-20.md`.
    - Update this file's "Verified state" block and §6–§7.
    - Keep `docs/ROADMAP-2026-09-25.md` status honest.
 5. **Commit with a prose message** (`git commit -F`). Push only if asked, then ask Chris to confirm
@@ -440,5 +446,5 @@ deployment keys with curl, by design; a real iPhone and real GGUF models are unt
 
 All 63 apps, the Browser and Claude Drive checks and the two-tab script pass in WebKit 27.2 as well as Chromium.
 Thirty saved stores now merge what another tab saved (src/kernel/follow-tabs.ts). Dropdowns are drawn by us,
-min-w-* classes work, and the offline copy of the app is only ever the home page. Known gap: two Atlas windows
-in two tabs can still overwrite each other's draft.
+min-w-* classes work, and the offline copy of the app is only ever the home page. The gap named here
+then, two Atlas windows overwriting each other's draft, was closed on 2026-12-29.

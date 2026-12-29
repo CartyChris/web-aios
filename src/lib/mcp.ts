@@ -25,9 +25,10 @@ import { followTabs } from "@/kernel/follow-tabs";
    ──────────────────────────────────────────────────────────────────────────── */
 
 import {
-  LATEST_PROTOCOL, negotiate, buildRequest, listTtl, isFresh, listCacheKey,
+  LATEST_PROTOCOL, negotiate, buildRequest, listTtl, isFresh, listCacheKey, readPages,
   type ListCacheEntry, type ProtocolVersion,
 } from "./mcp-wire";
+import { parseRpcBody } from "./mcp-mrtr";
 
 /** What we advertise. The version actually spoken is whatever the server
  *  answers `initialize` with — see negotiate() in mcp-wire.ts. */
@@ -69,13 +70,13 @@ export interface McpConnection {
   sessionId?: string;
   serverName?: string;
   tools: McpTool[];
+  /** The server has more tools than could be read. */
+  partial?: boolean;
   error?: string;
   connectedAt: number;
 }
 
 /* ── Wire ─────────────────────────────────────────────────────────────────── */
-
-interface RpcResult { result?: unknown; error?: { code: number; message: string } }
 
 const isLocal = (url: string) => {
   try {
@@ -118,23 +119,7 @@ async function rpc(
   const cacheControl = res.headers.get("cache-control");
   const etag = res.headers.get("etag");
   const ctype = res.headers.get("content-type") ?? "";
-  const raw = await res.text();
-
-  let payload: RpcResult | null = null;
-  if (ctype.includes("text/event-stream")) {
-    // Take the last data: frame that parses as a JSON-RPC response — a server
-    // may interleave progress notifications before the actual result.
-    for (const frame of raw.split(/\n\n/)) {
-      const line = frame.split("\n").find((l) => l.startsWith("data:"));
-      if (!line) continue;
-      try {
-        const evt = JSON.parse(line.slice(5).trim()) as RpcResult & { id?: unknown };
-        if ("result" in evt || "error" in evt) payload = evt;
-      } catch { /* progress frames are not always JSON */ }
-    }
-  } else if (raw.trim()) {
-    payload = JSON.parse(raw) as RpcResult;
-  }
+  const payload = parseRpcBody(ctype, await res.text());
 
   if (!payload) {
     // 202 with an empty body is the legal answer to a notification.
@@ -174,18 +159,27 @@ export async function connect(server: McpServer, signal?: AbortSignal): Promise<
   const key = listCacheKey(server.id, "tools/list", protocol);
   const cached = listCache.get(key);
   let tools: McpTool[];
+  let partial = false;
   if (isFresh(cached, Date.now())) {
     tools = cached!.value;
   } else {
-    const listed = await rpc(server, "tools/list", {}, sessionId, signal, protocol);
-    tools = ((listed.result as { tools?: McpTool[] })?.tools ?? []).filter((t) => typeof t?.name === "string");
-    const maxAgeMs = listTtl(listed.cacheControl);
-    if (maxAgeMs > 0) {
-      listCache.set(key, { value: tools, etag: listed.etag ?? undefined, storedAt: Date.now(), maxAgeMs });
+    let head: { cacheControl?: string | null; etag?: string | null } | undefined;
+    const listed = await readPages<McpTool>(async (cursor) => {
+      const page = await rpc(server, "tools/list", cursor ? { cursor } : {}, sessionId, signal, protocol);
+      head ??= page;
+      const body = page.result as { tools?: McpTool[]; nextCursor?: unknown } | null;
+      return { items: Array.isArray(body?.tools) ? body.tools : [], nextCursor: body?.nextCursor };
+    });
+    tools = listed.items.filter((t) => typeof t?.name === "string");
+    partial = listed.partial;
+    const maxAgeMs = listTtl(head?.cacheControl);
+    // Half a list is not worth remembering: the next connect may get all of it.
+    if (maxAgeMs > 0 && !partial) {
+      listCache.set(key, { value: tools, etag: head?.etag ?? undefined, storedAt: Date.now(), maxAgeMs });
     }
   }
 
-  return { serverId: server.id, protocol, sessionId, serverName: res?.serverInfo?.name, tools, connectedAt: Date.now() };
+  return { serverId: server.id, protocol, sessionId, serverName: res?.serverInfo?.name, tools, ...(partial ? { partial } : {}), connectedAt: Date.now() };
 }
 
 export interface ToolOutcome {

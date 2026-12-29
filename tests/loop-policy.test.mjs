@@ -119,3 +119,12 @@ test("stop-when-done: off runs every round; on stops at the first pass; a gauntl
   assert.equal(shouldStop(true, { stopOnPass: true, gauntlet: true, round: 2 }), false);
   assert.equal(shouldStop(true, { stopOnPass: true, gauntlet: true, round: 3 }), true);
 });
+
+test("a file in a longer fence keeps the fences inside it", () => {
+  const files = extractFiles("README.md\n````md\n# Setup\n```sh\nnpm start\n```\nDone.\n````\nmain.js\n```js\nrun();\n```");
+  assert.deepEqual(files.map((f) => [f.path, f.content]), [["README.md", "# Setup\n```sh\nnpm start\n```\nDone."], ["main.js", "run();"]]);
+});
+
+test("a longer fence cut off before it closes still gives what was written", () => {
+  assert.equal(extractFiles("README.md\n````md\n# Setup\n```sh\nnpm start\n```\nmore")[0].path, "README.md");
+});

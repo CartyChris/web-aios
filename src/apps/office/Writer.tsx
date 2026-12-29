@@ -5,8 +5,12 @@ import type { AppProps } from "@/kernel/types";
 import { toHtml, toDocx, toOdt, toMarkdown, fromMarkdown, fromDocx, fromOdt, wordCount, docText, type Doc } from "@/lib/office/doc";
 import { parseDoc } from "@/lib/office/files";
 import { WRITER_ACTIONS, TRANSLATE_TO, EDIT_SYSTEM, writerPrompt, cleanReply } from "@/lib/office/ai";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
-import { domToDoc, htmlToDoc } from "./dom";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
+import { PageDialog } from "./PageDialog";
+import { DEFAULT_PAGE, headerParts, pageSize } from "@/lib/office/page";
+import { CommentsPanel } from "./CommentsPanel";
+import { placedComments, type Comment } from "@/lib/office/comments";
+import { domToDoc, htmlToDoc, markComment } from "./dom";
 import { cn } from "@/lib/cn";
 
 /* Writer: a word processor. The page is contentEditable; the document is the
@@ -21,15 +25,24 @@ const STYLES: Array<[string, string]> = [["p", "Body text"], ["h1", "Heading 1"]
 const FONTS = ["Georgia, serif", "system-ui, sans-serif", "'Times New Roman', serif", "Inter, system-ui, sans-serif", "'Courier New', monospace"];
 const COLORS = ["#111111", "#c0392b", "#d35400", "#b7950b", "#1e8449", "#1f618d", "#7d3c98", "#566573"];
 
+let seq = 0;
+const newCommentId = () => `n${Date.now().toString(36)}-${(++seq).toString(36)}`;
+
 const exec = (cmd: string, value?: string) => document.execCommand(cmd, false, value);
 
-export default function Writer({ args }: AppProps) {
-  const f = useOfficeFile("writer", args, parseDoc, blank);
+export default function Writer({ args, win }: AppProps) {
+  const f = useOfficeFile("writer", args, parseDoc, blank, win);
   const ai = useAiCall();
   const page = useRef<HTMLDivElement>(null);
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const [showNav, setShowNav] = useState(false);
+  const [showPage, setShowPage] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
+  /** The text a comment is being written about, in the document it is in. */
+  const [draft, setDraft] = useState<null | { range: Range; quote: string; doc: number }>(null);
+  const [activeNote, setActiveNote] = useState<string | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [font, setFont] = useState(FONTS[0]);
   const [paper, setPaper] = useState<"white" | "theme">("white");
@@ -38,18 +51,19 @@ export default function Writer({ args }: AppProps) {
   const [translateTo, setTranslateTo] = useState("Spanish");
 
   // Render the stored document into the page when a file opens -- and only
-  // then: re-rendering on every keystroke would throw the caret away.
-  const renderedFor = useRef<string | null | undefined>(undefined);
+  // then: re-rendering on every keystroke, or when the first save gives the
+  // document its path, would throw the caret away.
+  const renderedFor = useRef<number | null>(null);
   useEffect(() => {
-    if (!page.current || renderedFor.current === f.path) return;
-    renderedFor.current = f.path;
+    if (!page.current || renderedFor.current === f.doc) return;
+    renderedFor.current = f.doc;
     page.current.innerHTML = toHtml(f.data);
-  }, [f.path, f.data]);
+  }, [f.doc, f.data]);
 
   const sync = useCallback(() => {
     if (!page.current) return;
-    const d = domToDoc(page.current, f.name);
-    f.update(d);
+    const text = domToDoc(page.current, f.name);
+    f.update((d) => ({ ...d, ...text }));
   }, [f]);
 
   const onInput = () => sync();
@@ -149,6 +163,38 @@ export default function Writer({ args }: AppProps) {
     if (reply !== null) applyResult(reply, sel?.range ?? null);
   };
 
+  /* ── comments ── */
+
+  // One side panel at a time: the document needs the room.
+  const toggleAi = () => { setShowAi(!showAi); if (!showAi) setShowNotes(false); };
+  const openNotes = (on: boolean) => { setShowNotes(on); setNoteError(null); if (on) setShowAi(false); else setDraft(null); };
+  const startComment = () => {
+    const sel = selection();
+    openNotes(true);
+    if (sel?.text.trim()) setDraft({ range: sel.range.cloneRange(), quote: sel.text.trim(), doc: f.doc });
+    else setNoteError("Select the text to comment on first.");
+  };
+  const setNotes = (change: (list: Comment[]) => Comment[]) => f.update((d) => ({ ...d, comments: change(d.comments ?? []) }));
+  const addComment = (text: string) => {
+    if (!draft) return;
+    const id = newCommentId();
+    setDraft(null);
+    if (!page.current?.contains(draft.range.commonAncestorContainer) || !markComment(draft.range, id)) {
+      setNoteError("A comment cannot go there. Select some text outside a code block and try again.");
+      return;
+    }
+    setNoteError(null);
+    setActiveNote(id);
+    setNotes((list) => [...list, { id, text, author: "Me", at: new Date().toISOString() }]);
+    sync();
+  };
+  const spansOf = (id: string) => Array.from(page.current?.querySelectorAll<HTMLElement>(`[data-comment="${id}"]`) ?? []);
+  const deleteComment = (id: string) => {
+    for (const x of spansOf(id)) x.replaceWith(...Array.from(x.childNodes));
+    setNotes((list) => list.filter((c) => c.id !== id));
+    sync();
+  };
+
   /* ── find and replace (text nodes only, so formatting survives) ── */
 
   const doFind = (replaceAll: boolean) => {
@@ -179,7 +225,6 @@ export default function Writer({ args }: AppProps) {
     else if (kind === "odt") doc = fromOdt(await unzipPackage(file), title);
     else if (kind === "html") doc = htmlToDoc(await file.text(), title);
     else doc = fromMarkdown(await file.text(), title);
-    renderedFor.current = undefined;
     f.createNew(parseDoc(doc), title);
   };
 
@@ -199,6 +244,10 @@ export default function Writer({ args }: AppProps) {
     { id: "html", label: "Web page (.html)", run: () => importFile("html") },
   ];
 
+  const notes = useMemo(() => placedComments(f.data), [f.data]);
+  // Comments are drawn by a stylesheet, so resolving one never touches the page being edited.
+  const sheet = `[data-writer-sheet=${JSON.stringify(win.id)}]`;
+  const noteCss = notes.filter((c) => !c.done).map((c) => `${sheet} [data-comment="${c.id}"]{background:color-mix(in srgb,var(--accent) ${activeNote === c.id ? 40 : 20}%,transparent);border-bottom:1px solid var(--accent)}`).join("");
   const stats = useMemo(() => wordCount(f.data), [f.data]);
   const headings = f.data.blocks.map((b, i) => ({ b, i })).filter((x) => x.b.t === "h") as Array<{ b: Extract<Doc["blocks"][number], { t: "h" }>; i: number }>;
 
@@ -208,16 +257,31 @@ export default function Writer({ args }: AppProps) {
     hs?.[k]?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
+  // The sheet is the paper at 96 px to the inch. Its margins are a share of its width, so they
+  // keep their proportion when the window is narrower than the paper. Its height belongs to the whole
+  // sheet, and the text takes what a header and a footer leave.
+  const setup = f.data.page ?? DEFAULT_PAGE;
+  const [sheetW, sheetH] = pageSize(setup).map((n) => n * 96 * zoom);
+  const share = (inches: number) => `${(inches / pageSize(setup)[0]) * 100}%`;
+  const pageLine = (kind: "header" | "footer", margin: number) => setup[kind] && (
+    <div className="h-0 shrink-0" style={kind === "header" ? { paddingTop: share(margin / 2) } : { paddingBottom: share(margin / 2) }} data-writer-line={kind}>
+      <button className="relative block min-h-[28px] w-full -translate-y-1/2 truncate px-6 text-center opacity-70 hover:opacity-100" style={{ fontFamily: font, fontSize: `${12 * zoom}px` }} onClick={() => setShowPage(true)} aria-label={`Edit the ${kind}: ${setup[kind]}`} title={`Edit the ${kind}`}>
+        {headerParts(setup[kind]).map((x) => ("field" in x ? "#" : x.text)).join("")}
+      </button>
+    </div>
+  );
+
   return (
-    <div className="flex h-full flex-col" data-office="writer">
+    <div className="relative flex h-full flex-col" data-office="writer">
       <FileBar
         icon="writer" name={f.name} savedAt={f.savedAt} onRename={f.rename} files={f.files} current={f.path}
-        onOpen={(p) => { renderedFor.current = undefined; f.open(p); }}
-        onNew={() => { renderedFor.current = undefined; f.createNew(); }}
+        onOpen={f.open}
+        onNew={() => { f.createNew(); }}
         imports={importsMenu} exports={exportsMenu}
         extra={<>
           <TB label="Navigator" icon="layout" active={showNav} onClick={() => setShowNav((v) => !v)} />
-          <TB label="AI assistant" icon="sparkles" active={showAi} onClick={() => setShowAi((v) => !v)} />
+          <TB label="Comments" icon="chat" text={notes.length ? String(notes.length) : undefined} active={showNotes} onClick={() => openNotes(!showNotes)} />
+          <TB label="AI assistant" icon="sparkles" active={showAi} onClick={toggleAi} />
         </>}
       />
       <div className="os-office-toolbar flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border)] px-2 py-1" role="toolbar" aria-label="Formatting">
@@ -250,6 +314,8 @@ export default function Writer({ args }: AppProps) {
         <TB label="Insert image" icon="image" onClick={() => void insertImage()} />
         <TB label="Horizontal rule" text="Rule" onClick={() => cmd("insertHorizontalRule")} />
         <TB label="Page break" text="Break" onClick={() => cmd("insertHTML", `<div style="page-break-after:always" data-pagebreak="1" class="os-pagebreak"></div><p><br></p>`)} />
+        <TB label="Comment on the selected text" text="Comment" onClick={startComment} />
+        <TB label="Page setup" text="Page" active={showPage} onClick={() => setShowPage(true)} />
         <TB label="Clear formatting" text="Clear" onClick={() => cmd("removeFormat")} />
         <TB label="Find and replace" icon="search" active={!!find} onClick={() => setFind(find ? null : { q: "", r: "", n: null })} />
         <select className="os-input !w-auto !py-0.5 text-[11.5px]" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
@@ -266,38 +332,57 @@ export default function Writer({ args }: AppProps) {
           {find.n !== null && <span className="text-[var(--muted)]" aria-live="polite">{find.n} match{find.n === 1 ? "" : "es"}</span>}
         </form>
       )}
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <div className="app-split flex min-h-0 flex-1">
         {showNav && (
-          <nav className="max-h-40 shrink-0 overflow-y-auto border-b border-[var(--border)] p-2 text-[11.5px] sm:max-h-none sm:w-44 sm:border-b-0 sm:border-r" aria-label="Headings">
+          <nav className="app-sidebar app-short w-44 shrink-0 overflow-y-auto border-r border-[var(--border)] p-2 text-[11.5px]" aria-label="Headings">
             <div className="os-label mb-1">Navigator</div>
             {headings.length ? headings.map(({ b, i }) => (
               <button key={i} className="block w-full truncate rounded px-1 py-0.5 text-left hover:bg-[var(--hover)]" style={{ paddingLeft: `${(b.level - 1) * 10 + 4}px` }} onClick={() => jumpTo(i)}>{b.runs.map((r) => r.text).join("") || "(empty heading)"}</button>
             )) : <div className="text-[var(--muted)]">No headings yet.</div>}
           </nav>
         )}
-        <div className="min-h-0 flex-1 overflow-auto bg-black/20 p-3 sm:p-6" onClick={(e) => { if (e.target === e.currentTarget) page.current?.focus(); }}>
-          <div
-            ref={page}
-            className={cn("os-writer-page mx-auto min-h-full max-w-[816px] rounded-sm px-6 py-8 shadow-2xl outline-none sm:px-[72px] sm:py-[72px]", paper === "white" ? "bg-white text-[#1a1a1a]" : "bg-[var(--panel-solid)] text-[var(--text)]")}
-            style={{ fontFamily: font, fontSize: `${16 * zoom}px`, lineHeight: 1.6 }}
-            contentEditable
-            suppressContentEditableWarning
-            spellCheck
-            role="textbox"
-            aria-multiline="true"
-            aria-label={`Document: ${f.name}`}
-            onInput={onInput}
-            onPaste={onPaste}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "b") { e.preventDefault(); cmd("bold"); }
-              if ((e.metaKey || e.ctrlKey) && e.key === "i") { e.preventDefault(); cmd("italic"); }
-              if ((e.metaKey || e.ctrlKey) && e.key === "u") { e.preventDefault(); cmd("underline"); }
-              if ((e.metaKey || e.ctrlKey) && e.key === "f") { e.preventDefault(); setFind({ q: document.getSelection()?.toString() ?? "", r: "", n: null }); }
-            }}
-          />
+        <div className="min-h-0 flex-1 overflow-auto bg-black/20 p-3 @min-[621px]:p-6" onClick={(e) => { if (e.target === e.currentTarget) page.current?.focus(); }}>
+          <div className={cn("mx-auto flex flex-col rounded-sm shadow-2xl", paper === "white" ? "bg-white text-[#1a1a1a]" : "bg-[var(--panel-solid)] text-[var(--text)]")} style={{ maxWidth: sheetW, minHeight: sheetH }} data-writer-sheet={win.id}>
+            <style>{noteCss}</style>
+            {pageLine("header", setup.margins.top)}
+            <div
+              ref={page}
+              className="os-writer-page grow outline-none"
+              style={{
+                fontFamily: font, fontSize: `${16 * zoom}px`, lineHeight: 1.6,
+                paddingTop: share(setup.margins.top / (setup.header ? 2 : 1)), paddingBottom: share(setup.margins.bottom / (setup.footer ? 2 : 1)),
+                paddingLeft: share(setup.margins.left), paddingRight: share(setup.margins.right),
+              }}
+              contentEditable
+              suppressContentEditableWarning
+              spellCheck
+              role="textbox"
+              aria-multiline="true"
+              aria-label={`Document: ${f.name}`}
+              onInput={onInput}
+              onPaste={onPaste}
+              onClick={(e) => { const id = (e.target as Element).closest<HTMLElement>("[data-comment]")?.dataset.comment; if (id) setActiveNote(id); }}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "b") { e.preventDefault(); cmd("bold"); }
+                if ((e.metaKey || e.ctrlKey) && e.key === "i") { e.preventDefault(); cmd("italic"); }
+                if ((e.metaKey || e.ctrlKey) && e.key === "u") { e.preventDefault(); cmd("underline"); }
+                if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); startComment(); }
+                if ((e.metaKey || e.ctrlKey) && e.key === "f") { e.preventDefault(); setFind({ q: document.getSelection()?.toString() ?? "", r: "", n: null }); }
+              }}
+            />
+            {pageLine("footer", setup.margins.bottom)}
+          </div>
         </div>
+        {showNotes && (
+          <CommentsPanel
+            comments={notes} draft={draft?.doc === f.doc ? draft.quote : null} active={activeNote} error={noteError}
+            onAdd={addComment} onCancel={() => setDraft(null)} onClose={() => openNotes(false)} onDelete={deleteComment}
+            onJump={(id) => { setActiveNote(id); spansOf(id)[0]?.scrollIntoView({ block: "center", behavior: "smooth" }); }}
+            onResolve={(id, done) => setNotes((list) => list.map((c) => (c.id === id ? { ...c, done } : c)))}
+          />
+        )}
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Writing assistant"
             busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder="Ask for anything: draft a section, rewrite the selection..."
@@ -322,6 +407,7 @@ export default function Writer({ args }: AppProps) {
         <span>{stats.chars} characters</span>
         <span>{f.data.blocks.filter((b) => b.t === "pagebreak").length + 1} section{f.data.blocks.some((b) => b.t === "pagebreak") ? "s" : ""}</span>
       </div>
+      {showPage && <PageDialog page={setup} onApply={(next) => { f.update((d) => ({ ...d, page: next })); setShowPage(false); }} onClose={() => setShowPage(false)} />}
     </div>
   );
 }

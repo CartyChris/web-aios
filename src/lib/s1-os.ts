@@ -8,11 +8,11 @@ import { ask } from "./useAI";
 import { runAgentLoop } from "./agent-loop";
 import { startRun } from "./harness-runtime";
 import { runPassed } from "./harness/passed";
+import { ROUTER_DOD } from "./harness/config";
 import { makeZip } from "./zip";
 import { useSettings } from "@/kernel/settings";
 import { useWM } from "@/kernel/wm";
 import { useVFS, aiMark, notifySaved } from "@/kernel/vfs";
-import { useHarness } from "@/kernel/harness";
 import { bus } from "@/kernel/bus";
 import { trackJob } from "@/kernel/jobs";
 import { APPS } from "@/kernel/registry";
@@ -67,7 +67,7 @@ export function emulatedDecider(signal?: AbortSignal): Decider {
       });
       // An unparseable reply becomes an empty map: every question then shows
       // up as a problem and the gate refuses, which is the honest outcome.
-      return { raw: parseEmulatedReply(res.text) ?? {}, costUsd: res.costUsd };
+      return { raw: parseEmulatedReply(res.text) ?? {}, costUsd: res.costUsd, priceUnknown: !res.priceKnown };
     },
   };
 }
@@ -138,9 +138,7 @@ async function runOne(id: HarnessId, task: string, d: RouterRunDeps): Promise<Ha
     return { id, ok: r.final.source !== "fallback", text: `${r.final.text}\n\n(stopped: ${r.stopped}, source: ${r.final.source})`, files: r.final.files };
   }
   if (id === "react") {
-    const dod = useHarness.getState().dods[0];
-    if (!dod) throw new Error("No definition of done is saved in the Harness app.");
-    const r = await startRun({ objective: task, dod, signal: d.signal });
+    const r = await startRun({ objective: task, dod: ROUTER_DOD, signal: d.signal });
     // Judged by the run's definition-of-done verdict, not by the model saying finish.
     const judged = runPassed(r);
     return { id, ok: judged.pass && !!r.answer, text: `${r.answer || "(no answer)"}\n\n(ReAct: ${judged.why})` };

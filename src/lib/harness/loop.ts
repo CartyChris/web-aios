@@ -24,7 +24,7 @@ import type {
 import { assembleContext } from "./context";
 import { dodValidate, evaluateDod, type JudgeFn } from "./dod";
 import { checkTrace, endSpan, startSpan } from "./trace";
-import { runTool, validateArgs } from "./tools";
+import { isMemoizable, runTool, validateArgs } from "./tools";
 import {
   actionVerb,
   availableVerbs,
@@ -113,6 +113,9 @@ export interface LlmResponse {
 export type LlmFn = (req: LlmRequest) => Promise<LlmResponse>;
 
 export interface LoopDeps {
+  /** Set when the caller already files the run under an id. Two ids for one run
+   *  show up as two tasks in Observatory. */
+  runId?: string;
   llm: LlmFn;
   tools: ToolRegistry;
   facts: FactStore;
@@ -260,7 +263,7 @@ export async function runReAct(
   deps: LoopDeps,
 ): Promise<RunResult> {
   const startedAt = deps.now();
-  const runId = deps.uid("run");
+  const runId = deps.runId ?? deps.uid("run");
   const spans: Span[] = [];
   const spanAt = new Map<string, number>();
   const flags: RunFlag[] = [];
@@ -749,13 +752,12 @@ export async function runReAct(
                   cache,
                 };
                 const key = `${tool.name}|${canon}`;
-                // Only a deterministic tool may be memoised. A tool declared
-                // non-deterministic is exactly one whose second call can
-                // legitimately differ, so serving it from a memo would
-                // fabricate an observation the world never produced.
-                const hit = tool.deterministic ? cache.get(key) : undefined;
+                // Only a memoizable tool: one whose second call can legitimately
+                // differ would get an observation the world never produced, and
+                // read_doc would leave `lookup` on the document opened after it.
+                const hit = isMemoizable(tool) ? cache.get(key) : undefined;
                 const result: ToolResult = hit ? { ...hit, cached: true } : await runTool(tool, checked.args, ctx);
-                if (!hit && tool.deterministic && result.status === "ok") cache.set(key, result);
+                if (!hit && isMemoizable(tool) && result.status === "ok") cache.set(key, result);
 
                 totals.toolCalls += 1;
                 close(toolSpan, {

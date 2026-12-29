@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { batchedStorage } from "@/kernel/storage";
+import { followTabs } from "@/kernel/follow-tabs";
+import { useWM } from "@/kernel/wm";
 import { useAssets, type Asset, type AssetPart } from "./Assets";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
@@ -17,6 +22,7 @@ import type { Light, Emitter, Vec3 } from "@/lib/forge-render";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { initHistory, record, undo as undoStep, redo as redoStep, canUndo, canRedo, type History } from "@/lib/undo-history";
+import { readScene, takeIn } from "@/lib/forge-doc";
 import { snapVec, dropToGround, duplicatePosition, alignTo, type V3, type AlignAxis } from "@/lib/forge-ops";
 import { exportMeshes, saveBlob, type MeshFormat } from "./_forgeExport";
 
@@ -139,52 +145,56 @@ function toEmitter(raw: unknown): Emitter | null {
 
 /* ══════════════════════════════════════════════════════════════════════════ */
 
-/** The open scene survives a reload.
+/** The open scene, shared by every Forge window and kept in step with other tabs.
  *
- *  It did not before, and closing the window threw away however long you had
- *  spent building — which makes a scene feel disposable and stops anyone
- *  investing in one. Stored under its own key rather than in the settings
- *  store because a scene is work, not a preference. */
-const SCENE_KEY = "webaios.forge.scene.v1";
-
-function loadScene(): Scene {
-  if (typeof localStorage === "undefined") return BLANK;
-  try {
-    const raw = localStorage.getItem(SCENE_KEY);
-    if (!raw) return BLANK;
-    const parsed = JSON.parse(raw) as Partial<Scene>;
-    if (!Array.isArray(parsed.entities)) return BLANK;
-    return {
-      ...BLANK,
-      ...parsed,
-      lights: parsed.lights?.length ? parsed.lights : DEFAULT_LIGHTS.map((l) => ({ ...l })),
-      fx: parsed.fx ?? [],
-    };
-  } catch {
-    return BLANK;
-  }
+ *  Each window used to load its own copy and save it whole, so a second window or tab put back
+ *  the scene as it was when that one opened. The undo history sits here too: it is one scene, so
+ *  Undo means the same in every window. Only the scene itself is saved, and batched storage
+ *  writes what is pending when the page closes. */
+/** The scene's own fields at the top of what is saved. Until 2026-12-29 that was all there was, and
+ *  they are still written beside the store's own (`beside` below): a tab open on that version, or
+ *  going back to it, finds the scene instead of saving an empty one over it. Whichever version
+ *  wrote last, these are the newest. */
+function bareScene(): Scene | null {
+  try { return readScene(JSON.parse(localStorage.getItem("webaios.forge.scene.v1") ?? "null"), BLANK); } catch { return null; }
 }
 
-export default function Forge3D({ args }: AppProps) {
+const wrappedScene = (state: unknown) => readScene((state as { scene?: unknown } | undefined)?.scene, BLANK);
+const withScene = <S extends { hist: History<Scene> }>(now: S, scene: Scene | null): S => (scene ? { ...now, hist: takeIn(now.hist, scene) } : now);
+
+const useForge = create<{ hist: History<Scene> }>()(
+  persist(
+    (): { hist: History<Scene> } => ({ hist: initHistory(BLANK) }),
+    {
+      name: "webaios.forge.scene.v1", storage: batchedStorage(),
+      partialize: (s) => ({ scene: s.hist.present }) as unknown as { hist: History<Scene> },
+      merge: (raw, now) => withScene(now, bareScene() ?? wrappedScene(raw)),
+    },
+  ),
+);
+followTabs(useForge, { load: (state, now) => withScene(now, wrappedScene(state)), beside: (s) => s.hist.present });
+
+const setHist = (u: (h: History<Scene>) => History<Scene>) => useForge.setState((s) => ({ hist: u(s.hist) }));
+const setScene: React.Dispatch<React.SetStateAction<Scene>> = (u) => {
+  const now = Date.now();
+  setHist((h) => record(h, typeof u === "function" ? u(h.present) : u, { now, key: "edit" }));
+};
+const commitScene = (u: (s: Scene) => Scene) => {
+  const now = Date.now();
+  setHist((h) => record(h, u(h.present), { now }));
+};
+const doUndo = () => setHist((h) => undoStep(h));
+const doRedo = () => setHist((h) => redoStep(h));
+
+export default function Forge3D({ win, args }: AppProps) {
   const assets = useAssets();
   const vfs = useVFS();
-  /* The scene lives inside an undo history. Children still receive a plain
-     setScene: their edits are recorded under one key, so a slider drag or a
-     number being typed folds into a single step. Discrete actions (duplicate,
-     align, delete, import) go through `commitScene`, which is always its own
-     step. */
-  const [hist, setHist] = useState<History<Scene>>(() => initHistory(loadScene()));
+  /* The scene lives inside an undo history. Children receive a plain setScene:
+     their edits are recorded under one key, so a slider drag or a number being
+     typed folds into a single step. Discrete actions (duplicate, align, delete,
+     import) go through `commitScene`, which is always its own step. */
+  const hist = useForge((s) => s.hist);
   const scene = hist.present;
-  const setScene = useCallback<React.Dispatch<React.SetStateAction<Scene>>>((u) => {
-    const now = Date.now();
-    setHist((h) => record(h, typeof u === "function" ? (u as (s: Scene) => Scene)(h.present) : u, { now, key: "edit" }));
-  }, []);
-  const commitScene = useCallback((u: (s: Scene) => Scene) => {
-    const now = Date.now();
-    setHist((h) => record(h, u(h.present), { now }));
-  }, []);
-  const doUndo = useCallback(() => setHist((h) => undoStep(h)), []);
-  const doRedo = useCallback(() => setHist((h) => redoStep(h)), []);
   /** Grid snap for moves (metres) and turns (degrees). 0 is off. */
   const [snap, setSnap] = useState<{ move: number; turn: number }>({ move: 0, turn: 0 });
   const [exporting, setExporting] = useState<MeshFormat | null>(null);
@@ -210,15 +220,6 @@ export default function Forge3D({ args }: AppProps) {
 
   useEffect(() => { viewportRef.current?.setScene(scene); }, [scene]);
 
-  // Persist on a trailing timer: a slider drag fires this thirty times a
-  // second, and writing a whole scene to localStorage that often is a
-  // measurable stall.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      try { localStorage.setItem(SCENE_KEY, JSON.stringify(scene)); } catch { /* quota — not worth interrupting for */ }
-    }, 600);
-    return () => clearTimeout(t);
-  }, [scene]);
   useEffect(() => { viewportRef.current?.select(sel); }, [sel]);
   useEffect(() => { viewportRef.current?.setGridVisible(grid); }, [grid]);
 
@@ -242,14 +243,17 @@ export default function Forge3D({ args }: AppProps) {
       return { ...s, entities: [...s.entities, e] };
     });
     setSel(id);
-  }, [assets.assets, commitScene]);
+  }, [assets.assets]);
 
-  const spawnArg = args?.spawnAsset as string | undefined;
-  const [spawnedArg, setSpawnedArg] = useState<string | undefined>(undefined);
-  if (spawnArg && spawnArg !== spawnedArg) {
-    setSpawnedArg(spawnArg);
-    spawn(spawnArg);
-  }
+  /* Asset Studio asks for an asset through the window's args. They are saved with the window, so
+     the request is cleared once met: it used to run again on every reload, and asking for the
+     same asset a second time did nothing. */
+  const spawnArg = args?.spawnAsset, setArgs = useWM((s) => s.setArgs);
+  useEffect(() => {
+    if (typeof spawnArg !== "string") return;
+    const t = setTimeout(() => { setArgs(win.id, { spawnAsset: undefined }); spawn(spawnArg); }, 0);
+    return () => clearTimeout(t);
+  }, [spawnArg, spawn, setArgs, win.id]);
 
   const entity = scene.entities.find((e) => e.id === sel) ?? null;
   const patch = useCallback((id: string, p: Partial<Entity>) => {
@@ -257,7 +261,7 @@ export default function Forge3D({ args }: AppProps) {
     if (snap.move > 0 && q.position) q.position = snapVec(q.position as V3, snap.move);
     if (snap.turn > 0 && q.rotation) q.rotation = snapVec(q.rotation as V3, snap.turn);
     setScene((s) => ({ ...s, entities: s.entities.map((e) => (e.id === id ? { ...e, ...q } : e)) }));
-  }, [snap, setScene]);
+  }, [snap]);
 
   /* ── discrete edits, each its own undo step ── */
 
@@ -271,16 +275,16 @@ export default function Forge3D({ args }: AppProps) {
       return { ...s, entities: [...s.entities, c] };
     });
     setSel(nid);
-  }, [commitScene]);
+  }, []);
 
   const removeEntity = useCallback((id: string) => {
     commitScene((s) => ({ ...s, entities: s.entities.filter((x) => x.id !== id) }));
     setSel((cur) => (cur === id ? null : cur));
-  }, [commitScene]);
+  }, []);
 
   const ground = useCallback((id: string) => {
     commitScene((s) => ({ ...s, entities: s.entities.map((e) => (e.id === id ? { ...e, position: dropToGround(e.position as V3, e.parts, e.scale as V3) } : e)) }));
-  }, [commitScene]);
+  }, []);
 
   const alignOthers = useCallback((id: string, axis: AlignAxis) => {
     commitScene((s) => {
@@ -288,7 +292,7 @@ export default function Forge3D({ args }: AppProps) {
       if (!ref) return s;
       return { ...s, entities: s.entities.map((e) => (e.id === id ? e : { ...e, position: alignTo([e.position as V3], ref.position as V3, axis)[0] })) };
     });
-  }, [commitScene]);
+  }, []);
 
   const exportAs = useCallback(async (format: MeshFormat, only?: string[]) => {
     setExporting(format);
@@ -312,7 +316,7 @@ export default function Forge3D({ args }: AppProps) {
     else if (mod && k === "d" && sel) { e.preventDefault(); duplicate(sel); }
     else if ((e.key === "Delete" || e.key === "Backspace") && sel) { e.preventDefault(); removeEntity(sel); }
     else if (k === "g" && sel && !mod) { e.preventDefault(); ground(sel); }
-  }, [doUndo, doRedo, duplicate, removeEntity, ground, sel]);
+  }, [duplicate, removeEntity, ground, sel]);
 
   const capture = useCallback((max?: number) => viewportRef.current?.capture(max) ?? null, []);
   const exportScene = useCallback(() => JSON.stringify({ __forge3d: 3, scene }, null, 2), [scene]);
@@ -333,7 +337,7 @@ export default function Forge3D({ args }: AppProps) {
     // Undoable, which is what makes it safe to leave in a menu without a confirm.
     commitScene((s) => ({ ...BLANK, name: s.name, lights: DEFAULT_LIGHTS.map((l) => ({ ...l })) }));
     setSel(null);
-  }, [commitScene]);
+  }, []);
 
   const partCount = useMemo(() => scene.entities.reduce((a, e) => a + e.parts.length, 0), [scene.entities]);
 
@@ -371,7 +375,7 @@ export default function Forge3D({ args }: AppProps) {
         </span>
         <span className="os-chip tabular-nums hidden sm:inline-flex" title="Viewport frame rate">{fps} fps</span>
         <div className="relative">
-          <button className="os-btn !py-1 text-[11px]" onClick={() => setMenu((m) => !m)} title="Scene menu">
+          <button className="os-btn !py-1 text-[11px]" onClick={() => setMenu((m) => !m)} title="Scene menu" aria-label="Scene menu" aria-expanded={menu}>
             <Icon name="menu" size={12} />
           </button>
           {menu && (
@@ -395,9 +399,9 @@ export default function Forge3D({ args }: AppProps) {
                       if (!f) return;
                       try {
                         const parsed = JSON.parse(await f.text());
-                        const sc = parsed.scene ?? parsed;
-                        if (!Array.isArray(sc.entities)) throw new Error("No entities array found.");
-                        commitScene(() => ({ ...BLANK, ...sc, lights: sc.lights?.length ? sc.lights : DEFAULT_LIGHTS, fx: sc.fx ?? [] }));
+                        const sc = readScene(parsed?.scene ?? parsed, BLANK);
+                        if (!sc) throw new Error("No entities array found.");
+                        commitScene(() => (sc.lights.length ? sc : { ...sc, lights: DEFAULT_LIGHTS.map((l) => ({ ...l })) }));
                         setTimeout(frameScene, 60);
                       } catch (err) { setError(err instanceof Error ? err.message : "Import failed."); }
                       e.target.value = "";
@@ -634,7 +638,7 @@ Say what is actually visible and what is wrong with it. Be specific and concrete
             onClick={() => setKindId(k.id)}
             title={k.blurb}
             className={cn(
-              "flex flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[10px] transition",
+              "flex flex-col items-center gap-1 rounded-lg border px-1 py-2 !text-[11.5px] transition",
               kindId === k.id
                 ? "border-[var(--accent)] bg-[var(--accent)]/14"
                 : "border-[var(--border)] hover:bg-white/5",
@@ -778,6 +782,7 @@ function ScenePanel({ scene, sel, setSel, entity, patch, assets, spawn, ops }: {
         <div className="mb-3 rounded-lg border border-[var(--accent)] p-2">
           <input
             value={entity.name}
+            aria-label="Object name"
             onChange={(e) => patch(entity.id, { name: e.target.value })}
             className="os-input mb-2 !py-1 text-[12px] font-medium"
           />

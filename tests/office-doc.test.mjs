@@ -135,3 +135,83 @@ test("images keep their proportions, capped at 600 wide", () => {
   const back = fromDocx(new Map(toDocx(d).map((e) => [e.path, e.content])), "t");
   assert.deepEqual(back.blocks[0], { t: "img", src: PNG, alt: "a", w: 320, h: 180 }, "size survives .docx");
 });
+
+/* ── files written by Word and LibreOffice ── */
+
+const wordFile = (body, extra = {}) => new Map(Object.entries({
+  "word/document.xml": `<w:document><w:body>${body}</w:body></w:document>`,
+  "word/_rels/document.xml.rels": '<Relationships><Relationship Id="r1" Target="media/a.png"/><Relationship Id="r2" Target="media/b.png"/><Relationship Id="r3" Target="media/c.emf"/></Relationships>',
+  "word/media/a.png": new Uint8Array([1, 2, 3]), "word/media/b.png": new Uint8Array([4, 5, 6]), "word/media/c.emf": new Uint8Array([7]),
+  ...extra,
+}));
+const pic = (r) => `<w:r><w:drawing><wp:docPr descr="${r}"/><a:blip r:embed="${r}"/></w:drawing></w:r>`;
+const run = (t) => `<w:r><w:t>${t}</w:t></w:r>`;
+const styled = (id, t, extra = "") => `<w:p><w:pPr><w:pStyle w:val="${id}"/>${extra}</w:pPr>${run(t)}</w:p>`;
+const part = (entries, path) => entries.find((e) => e.path === path).content;
+const text = (b) => b.runs.map((r) => r.text).join("");
+
+test("docx: words beside a picture and every picture in a paragraph are kept", () => {
+  const { blocks } = fromDocx(wordFile(`<w:p>${run("before ")}${pic("r1")}${run("after")}${pic("r2")}</w:p><w:p>${pic("r1")}</w:p>`));
+  assert.deepEqual(blocks.map((b) => b.t), ["p", "img", "img", "img"]);
+  assert.equal(text(blocks[0]), "before after");
+  assert.deepEqual(blocks.slice(1).map((b) => b.alt), ["r1", "r2", "r1"]);
+  assert.notEqual(blocks[1].src, blocks[2].src);
+});
+
+test("docx: a picture no browser can draw leaves a line saying so, and one in a table is kept", () => {
+  assert.equal(text(fromDocx(wordFile(`<w:p>${pic("r3")}</w:p>`)).blocks[0]), "[image: r3]");
+  assert.deepEqual(fromDocx(wordFile(`<w:tbl><w:tr><w:tc><w:p>${run("cell")}${pic("r1")}</w:p></w:tc></w:tr></w:tbl>`)).blocks.map((b) => b.t), ["table", "img"]);
+});
+
+test("docx: content controls are read wherever they wrap: paragraphs, rows, cells, runs", () => {
+  const sdt = (x) => `<w:sdt><w:sdtPr/><w:sdtContent>${x}</w:sdtContent></w:sdt>`;
+  const { blocks } = fromDocx(wordFile(sdt(`<w:p>${sdt(run("inside"))}</w:p>`) + `<w:tbl>${sdt(`<w:tr>${sdt(`<w:tc>${sdt(`<w:p>${run("cell")}</w:p>`)}</w:tc>`)}</w:tr>`)}</w:tbl>`));
+  assert.equal(text(blocks[0]), "inside");
+  assert.equal(blocks[1].rows[0][0][0].text, "cell");
+});
+
+test("docx: Word's list styles are lists, by name or by the list the style carries", () => {
+  const { blocks } = fromDocx(wordFile(styled("ListBullet", "a") + styled("ListBullet2", "b") + styled("ListNumber", "c") + styled("Aufzhlung", "d") + styled("Kid", "e"), {
+    "word/styles.xml": '<w:styles><w:style w:styleId="Aufzhlung"><w:name w:val="List Bullet"/></w:style><w:style w:styleId="Base"><w:name w:val="x"/><w:pPr><w:numPr><w:numId w:val="9"/></w:numPr></w:pPr></w:style><w:style w:styleId="Kid"><w:name w:val="y"/><w:basedOn w:val="Base"/></w:style></w:styles>',
+    "word/numbering.xml": '<w:numbering><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="9"><w:abstractNumId w:val="1"/></w:num></w:numbering>',
+  }));
+  assert.deepEqual(blocks.map((b) => [b.t, b.ordered, b.items.map((i) => `${i.level}${text(i)}`).join()]), [["list", false, "0a,1b"], ["list", true, "0c"], ["list", false, "0d"], ["list", true, "0e"]]);
+});
+
+test("docx: numId 0 takes a paragraph out of its style's list; a translated heading is still one", () => {
+  const { blocks } = fromDocx(wordFile(styled("ListBullet", "a", '<w:numPr><w:numId w:val="0"/></w:numPr>') + styled("berschrift2", "b"), { "word/styles.xml": '<w:styles><w:style w:styleId="berschrift2"><w:name w:val="heading 2"/></w:style></w:styles>' }));
+  assert.equal(blocks[0].t, "p");
+  assert.deepEqual([blocks[1].t, blocks[1].level], ["h", 2]);
+});
+
+test("docx: a page break inside a paragraph keeps its side of the words", () => {
+  const br = '<w:r><w:br w:type="page"/></w:r>';
+  assert.deepEqual(fromDocx(wordFile(`<w:p>${br}${run("next")}</w:p><w:p>${run("last")}${br}</w:p><w:p>${br}</w:p>`)).blocks.map((b) => b.t), ["pagebreak", "p", "p", "pagebreak", "pagebreak"]);
+});
+
+test("docx: each numbered list starts at 1 and stays a list of its own", () => {
+  const li = (t) => ({ t: "list", ordered: true, items: [{ runs: [{ text: t }], level: 0 }] });
+  const doc = { title: "t", blocks: [li("a"), { t: "p", runs: [{ text: "between" }] }, li("b"), li("c")] };
+  const out = toDocx(doc);
+  const ids = [...part(out, "word/document.xml").matchAll(/<w:numId w:val="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, 3);
+  for (const id of ids) assert.match(part(out, "word/numbering.xml"), new RegExp(`<w:num w:numId="${id}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/>`));
+  assert.deepEqual(fromDocx(asMap(out), "t"), doc);
+});
+
+test("odt: heading alignment survives", () => {
+  const doc = { title: "t", blocks: ["center", "right", "justify"].map((align, i) => ({ t: "h", level: i + 1, runs: [{ text: "H" }], align })) };
+  assert.deepEqual(fromOdt(asMap(toOdt(doc)), "t"), doc);
+});
+
+test("odt: LibreOffice's own style names resolve through their parents", () => {
+  const p = (name, parent, props = "") => `<style:style style:name="${name}" style:family="paragraph" style:parent-style-name="${parent}"><style:paragraph-properties ${props}/></style:style>`;
+  const { blocks } = fromOdt(new Map([
+    ["content.xml", `<office:document-content><office:automatic-styles>${p("P1", "Standard", 'fo:text-align="center"')}${p("P2", "Quotations")}${p("P3", "Standard", 'fo:break-before="page"')}<text:list-style style:name="L1"><text:list-level-style-number text:level="1"/></text:list-style></office:automatic-styles><office:body><office:text><text:section><text:p text:style-name="P1">mid<draw:frame svg:width="1in" svg:height="1in"><draw:image xlink:href="Pictures/a.gif"/></draw:frame></text:p></text:section><text:p text:style-name="P2">q</text:p><text:p text:style-name="P3">n</text:p><text:list text:style-name="L1"><text:list-item><text:p>one</text:p></text:list-item></text:list></office:text></office:body></office:document-content>`],
+    ["Pictures/a.gif", new Uint8Array([1])],
+  ]));
+  assert.deepEqual(blocks.map((b) => b.t), ["p", "img", "quote", "pagebreak", "p", "list"]);
+  assert.equal(blocks[0].align, "center");
+  assert.match(blocks[1].src, /^data:image\/gif;/);
+  assert.equal(blocks[5].ordered, true);
+});

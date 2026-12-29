@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSettings, DEFAULT_KEYBINDS } from "@/kernel/settings";
+import { useUnpricedNote } from "@/kernel/ai-spend";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { ModelRefreshButton, ModelRefreshStatus } from "@/shell/ModelRefresh";
 import { OnDeviceSetup } from "@/shell/OnDeviceSetup";
@@ -12,15 +13,15 @@ import { PROVIDERS, getProvider } from "@/lib/providers";
 import { APPS } from "@/kernel/registry";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
-import { bytes, download } from "@/lib/format";
+import { bytes } from "@/lib/format";
 import { Tabs, Slider, Field, ErrorNote, Spinner } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { findConflicts, actionLabel, searchSettings, type SettingEntry } from "@/lib/keyhelp";
 import { ShortcutSheet } from "@/shell/ShortcutSheet";
 import { ScreenFit } from "@/shell/ScreenFit";
-import { readBackup } from "@/lib/backup";
-import { dropPendingSaves, flushStorage } from "@/kernel/storage";
+import { BackupPanel } from "./_backup";
+import { dropPendingSaves } from "@/kernel/storage";
 import { eraseEverywhere } from "@/kernel/wipe";
 
 const TAB_LABELS: Record<string, string> = {
@@ -52,7 +53,8 @@ const SETTINGS_INDEX: SettingEntry[] = [
   E("privacy", "Erase everything", "reset wipe delete clear data"),
   E("storage", "Filesystem usage", "storage files bytes quota vfs"),
   E("storage", "Local storage keys", "localstorage persist keys size"),
-  E("storage", "Export and import", "backup export import json"),
+  E("storage", "Backup and restore", "backup export import json download restore undo"),
+  E("storage", "Clear all files", "delete files filesystem empty"),
   E("about", "Version and runtime", "about version pwa runtime build"),
 ];
 
@@ -60,7 +62,7 @@ const SETTINGS_INDEX: SettingEntry[] = [
 
 /** Settings — providers and keys, AI tuning, keybindings, privacy and storage. */
 export default function Settings({ args }: AppProps) {
-  const s = useSettings();
+  const s = useSettings(), unpriced = useUnpricedNote();
   const vfs = useVFS();
   const wm = useWM();
   // Opened at a tab by name (the screen-fit notice opens "screen").
@@ -220,6 +222,7 @@ export default function Settings({ args }: AppProps) {
                       value={s.ai.baseUrls[p.id] ?? ""}
                       onChange={(e) => s.setAI("baseUrls", { ...s.ai.baseUrls, [p.id]: e.target.value })}
                       placeholder={p.baseUrl || "Base URL (OpenAI-compatible)"}
+                      aria-label={`Base URL for ${p.name}`}
                       className="os-input !py-1 font-[family-name:var(--font-mono)] text-[11px]"
                     />
 
@@ -266,6 +269,7 @@ export default function Settings({ args }: AppProps) {
               <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full" style={{ width: `${Math.min(100, (s.ai.spentUsd / Math.max(0.0001, s.ai.budgetUsd)) * 100)}%`, background: "var(--accent)" }} />
               </div>
+              {unpriced && <p className="mb-2 text-[11px] text-[var(--muted)]">{unpriced}</p>}
               <div className="flex items-center gap-2">
                 <button className="os-btn !py-0.5 text-[11px]" onClick={() => s.setAI("spentUsd", 0)}>Reset counter</button>
                 <span className="text-[11px] text-[var(--muted)]">
@@ -417,51 +421,25 @@ export default function Settings({ args }: AppProps) {
                 <div className="h-full rounded-full" style={{ width: `${Math.min(100, (usage.bytes / (5 * 1024 * 1024)) * 100)}%`, background: usage.bytes > 4e6 ? "var(--warn)" : "var(--ok)" }} />
               </div>
               <p className="text-[11px] text-[var(--muted)]">
-                Browsers cap local storage at roughly 5 MB per origin. Export regularly if you are storing much.
+                Browsers cap local storage at roughly 5 MB per origin. Download a backup regularly if you are storing much.
               </p>
             </div>
+
+            <BackupPanel />
 
             <div className="flex flex-wrap gap-1.5">
               <button
                 className="os-btn !py-1 text-[11px]"
+                disabled={usage.count === 0}
                 onClick={() => {
-                  const backup = JSON.stringify({ __webaios_backup: 1, at: Date.now(), settings: JSON.parse(s.exportProfile()), vfs: JSON.parse(vfs.exportAll()) }, null, 2);
-                  download(`web-aios-backup-${new Date().toISOString().slice(0, 10)}.json`, backup, "application/json");
+                  const files = Object.values(vfs.nodes).filter((n) => n.kind !== "dir").length;
+                  if (!confirm(`Delete all notes and files (${files}) from this browser? Download a full backup first if you may want them again.`)) return;
+                  vfs.clear();
+                  bus.emit("notify", { title: "All files cleared", kind: "warn" });
                 }}
               >
-                Download full backup
+                Clear all files
               </button>
-              <label className="os-btn cursor-pointer !py-1 text-[11px]" data-restore-backup>
-                Restore from backup
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  className="sr-only"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!f) return;
-                    const r = readBackup(await f.text());
-                    if (!r.ok) { bus.emit("notify", { title: "Not restored", body: r.error, kind: "error" }); return; }
-                    const n = r.vfs ? vfs.importAll(r.vfs) : 0;
-                    const prof = r.settings ? s.importProfile(r.settings) : { ok: true };
-                    // A reload would throw away whatever did not reach storage.
-                    if (flushStorage().some((k) => k === "webaios.vfs.v1" || k === "webaios.settings.v1")) {
-                      bus.emit("notify", { title: "Backup not saved", body: "Storage is full. The restored data is on screen but not saved, so the page was not reloaded. Free some space, then restore again. Your backup file is unchanged.", kind: "error" });
-                      return;
-                    }
-                    bus.emit("notify", {
-                      title: "Backup restored",
-                      body: `${n} file${n === 1 ? "" : "s"}${r.settings ? (prof.ok ? " and your settings" : "; settings were not readable") : ""}. API keys are never in a backup: add them again in AI. Reloading.`,
-                      kind: "success",
-                    });
-                    // A reload runs the restored settings through the store's
-                    // own validation on the way back in.
-                    setTimeout(() => location.reload(), 1200);
-                  }}
-                />
-              </label>
-              <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.clear(); bus.emit("notify", { title: "Filesystem cleared", kind: "warn" }); }}>Clear filesystem</button>
               <button className="os-btn !py-1 text-[11px]" onClick={() => { wm.closeAll(); wm.clearNotifications(); }}>Close all windows</button>
             </div>
 

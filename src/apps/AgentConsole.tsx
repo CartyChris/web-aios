@@ -8,6 +8,7 @@ import { useBridge, bridgeFetch } from "@/kernel/bridge";
 import { OperatorSwitch } from "./_operator";
 import { useOperatorLink } from "@/kernel/operator-link";
 import { bus } from "@/kernel/bus";
+import { useWM } from "@/kernel/wm";
 import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
 import { Empty, ErrorNote } from "./_ui";
@@ -53,7 +54,7 @@ const useConsolePrefs = create<{ cwd: string; fontSize: number; set: (p: Partial
   }),
 );
 
-export default function AgentConsole({ args }: AppProps) {
+export default function AgentConsole({ win, args }: AppProps) {
   const b = useBridge();
   const prefs = useConsolePrefs();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -103,9 +104,14 @@ export default function AgentConsole({ args }: AppProps) {
   const wanted = typeof args?.start === "string" ? args.start : null;
   useEffect(() => {
     if (!online || !wanted) return;
-    const t = setTimeout(() => { void start(wanted); }, 0);
+    const t = setTimeout(() => {
+      // Used up first: a window keeps its args, so a reload or coming back from another
+      // desktop would start a second copy of the agent.
+      useWM.getState().setArgs(win.id, { start: undefined });
+      void start(wanted);
+    }, 0);
     return () => clearTimeout(t);
-  }, [online, wanted, start]);
+  }, [online, wanted, start, win.id]);
 
   const end = useCallback(async (id: string) => {
     await bridgeFetch(`/pty/${id}`, { method: "DELETE" }).catch(() => {});

@@ -101,13 +101,17 @@ export async function trackJob<T>(
 }
 
 /** Take the user to a job's or notification's target: focus the exact window
- *  if it still exists, otherwise open the app. Emits `shell:show-app` so the
- *  phone shell leaves its home screen for the app view. */
+ *  if it still exists, on whichever desktop it is, otherwise open the app.
+ *  Emits `shell:show-app` so the phone shell leaves its home screen for the
+ *  app view. */
 export function goTo(target: JobTarget | undefined): void {
   if (!target) return;
   const wm = useWM.getState();
   const win = target.windowId ? wm.windows.find((w) => w.id === target.windowId) : undefined;
-  if (win) wm.restore(win.id);
+  if (win) {
+    if (!win.pinned) wm.setWorkspace(win.workspace);
+    wm.restore(win.id);
+  }
   else bus.emit("app:open", { appId: target.appId, args: target.args });
   bus.emit("shell:show-app", { appId: target.appId });
 }

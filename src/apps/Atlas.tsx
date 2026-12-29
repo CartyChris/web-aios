@@ -2,11 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { followTabs } from "@/kernel/follow-tabs";
+import { batchedStorage } from "@/kernel/storage";
+import { useWM } from "@/kernel/wm";
 import { useJobs } from "@/kernel/jobs";
 import { parseUrlBatch } from "@/lib/run-resume";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
+import { useViewport } from "@/lib/useViewport";
+import { noteFileName } from "@/lib/notelinks";
+import { uniquePath } from "@/lib/vfsops";
+import {
+  readMissions, missionsFromDraft, storedMissions, blankMission, isBlank, missionTitle, editMission, ensureMission, insertMission, copyOf,
+  missionToOpen, nextSourceId, claimsFrom, missionNote, MAX_MISSIONS, MAX_SOURCES, STORED_SOURCE_CHARS,
+  type Claim, type Mission, type MissionFields, type Source,
+} from "@/lib/atlas-missions";
 import type { AppProps } from "@/kernel/types";
 import { uid, download, relTime } from "@/lib/format";
 import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner } from "./_ui";
@@ -22,34 +33,6 @@ import { Icon } from "@/shell/icons";
    audit rather than an essay you have to trust. That structure is preserved
    here; the fetching goes through the OS's SSRF-guarded proxy.
    ──────────────────────────────────────────────────────────────────────────── */
-
-export interface Source {
-  id: string;
-  url: string;
-  title: string;
-  text: string;
-  host: string;
-  fetchedAt: number;
-  trust: "high" | "medium" | "low" | "unknown";
-  bytes: number;
-  error?: string;
-}
-
-export interface Claim {
-  id: string;
-  text: string;
-  sourceIds: string[];
-  confidence: "corroborated" | "single-source" | "uncorroborated" | "contested";
-}
-
-export interface Mission {
-  id: string;
-  question: string;
-  sources: Source[];
-  claims: Claim[];
-  brief: string;
-  createdAt: number;
-}
 
 /** Domain heuristics for a first-pass trust label. Deliberately crude and
  *  labelled as a heuristic in the UI — the point is to make the user look, not
@@ -74,57 +57,73 @@ Rules:
 - Emit at most 25 claims. Prefer the load-bearing ones.
 - Output nothing but the JSON array.`;
 
-/** The open mission, persisted so closing the window or reloading does not
- *  throw away fetched sources, claims and a half-written brief. Source text is
- *  capped per source for storage; the cap is shown on the source. */
-const STORED_SOURCE_CHARS = 20_000;
-interface AtlasDraft {
-  question: string;
-  sources: Source[];
-  claims: Claim[];
-  brief: string;
-  savedAt: number;
-  save: (d: Pick<AtlasDraft, "question" | "sources" | "claims" | "brief">) => void;
+interface MissionStore { missions: Mission[] }
+
+/** What the version with a single draft left under its own key. Only read: that version can still open it. */
+function draftMissions(): Mission[] {
+  if (typeof window === "undefined") return [];
+  try { return missionsFromDraft(window.localStorage.getItem("webaios.atlas.v1")); } catch { return []; }
 }
-const useAtlasDraft = create<AtlasDraft>()(
+
+const useMissions = create<MissionStore>()(
   persist(
-    (set) => ({
-      question: "", sources: [], claims: [], brief: "", savedAt: 0,
-      save: (d) => set({
-        ...d,
-        sources: d.sources.map((s) => (s.text.length > STORED_SOURCE_CHARS ? { ...s, text: s.text.slice(0, STORED_SOURCE_CHARS) } : s)),
-        savedAt: Date.now(),
-      }),
-    }),
-    { name: "webaios.atlas.v1", storage: createJSONStorage(() => localStorage), partialize: (s) => ({ question: s.question, sources: s.sources, claims: s.claims, brief: s.brief, savedAt: s.savedAt }) },
+    () => ({ missions: draftMissions() }),
+    {
+      name: "webaios.atlas.missions.v1",
+      storage: batchedStorage(),
+      partialize: (s) => ({ missions: storedMissions((s as MissionStore).missions) }),
+      merge: (raw, now) => (raw ? { missions: readMissions((raw as { missions?: unknown }).missions) } : (now as MissionStore)),
+    },
   ),
 );
+followTabs(useMissions);
 
-export default function Atlas({}: AppProps) {
+const allMissions = () => useMissions.getState().missions;
+const setMissions = (missions: Mission[]) => { if (missions !== allMissions()) useMissions.setState({ missions }); };
+const edit = (id: string, change: (m: Mission) => MissionFields) => setMissions(editMission(allMissions(), id, Date.now(), change));
+/** A new mission enters the list with its first change. False: the list is full. */
+function begin(id: string): boolean {
+  setMissions(ensureMission(allMissions(), id, Date.now()));
+  return allMissions().some((m) => m.id === id);
+}
+const FULL = `Atlas keeps ${MAX_MISSIONS} missions. Delete one on the Missions tab first.`;
+const shownElsewhere = (winId: string) =>
+  useWM.getState().windows.flatMap((w) => (w.appId === "atlas" && w.id !== winId && typeof w.args?.mission === "string" ? [w.args.mission] : []));
+
+export default function Atlas({ args, win }: AppProps) {
   const vfs = useVFS();
+  const { touch } = useViewport();
+  const missions = useMissions((s) => s.missions);
+  // Which mission a window shows is part of the window, so it comes back with it.
+  const [firstId] = useState(() => missionToOpen(allMissions(), shownElsewhere(win.id)) ?? uid("mission"));
+  const openId = typeof args?.mission === "string" && args.mission ? args.mission : firstId;
+  const openMission = useCallback((id: string) => useWM.getState().setArgs(win.id, { mission: id }), [win.id]);
+  useEffect(() => { if (args?.mission !== openId) openMission(openId); }, [args, openId, openMission]);
+  const mission = useMemo(() => missions.find((m) => m.id === openId) ?? blankMission(openId, 0), [missions, openId]);
+  const { question, sources, claims, brief } = mission;
+  /** For work that ends after the person opened another mission here. */
+  const openRef = useRef(openId);
+  useEffect(() => { openRef.current = openId; }, [openId]);
+
   const [tab, setTab] = useState("mission");
-  const [question, setQuestion] = useState(() => useAtlasDraft.getState().question);
   const [urlInput, setUrlInput] = useState("");
   const [batchInput, setBatchInput] = useState("");
-  const [sources, setSources] = useState<Source[]>(() => useAtlasDraft.getState().sources);
-  const [claims, setClaims] = useState<Claim[]>(() => useAtlasDraft.getState().claims);
-  const [brief, setBrief] = useState(() => useAtlasDraft.getState().brief);
-  const [restoredAt] = useState(() => useAtlasDraft.getState().savedAt);
-  const [restored] = useState(() => useAtlasDraft.getState().sources.length > 0 || Boolean(useAtlasDraft.getState().question));
-
-  // Every change is written through, which is what makes a mission resumable.
-  useEffect(() => {
-    useAtlasDraft.getState().save({ question, sources, claims, brief });
-  }, [question, sources, claims, brief]);
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
+  const [deleted, setDeleted] = useState<{ mission: Mission; at: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const setQuestion = (text: string) => { if (begin(openId)) edit(openId, () => ({ question: text })); else setError(FULL); };
+
   const addSource = useCallback(
-    async (raw: string, fixedId?: string): Promise<boolean> => {
+    async (raw: string, missionId: string): Promise<boolean> => {
       const url = raw.trim();
       if (!url) return false;
-      const id = fixedId ?? `S${sources.length + 1}`;
+      if (!begin(missionId)) { setError(FULL); return false; }
+      if ((allMissions().find((m) => m.id === missionId)?.sources.length ?? 0) >= MAX_SOURCES) { setError(`A mission holds ${MAX_SOURCES} sources. Remove one first.`); return false; }
+      // The id is given when the page arrives, from what the mission holds then.
+      const add = (s: Omit<Source, "id">) => edit(missionId, (m) => ({ sources: [...m.sources, { ...s, id: nextSourceId(m) }] }));
       setBusy(`Fetching ${url}…`);
       setError(null);
       try {
@@ -132,50 +131,73 @@ export default function Atlas({}: AppProps) {
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error ?? `${res.status}`);
         const host = new URL(data.url).hostname;
-        setSources((s) => [
-          ...s,
-          {
-            id, url: data.url, title: data.title || host, text: data.text ?? "",
-            host, fetchedAt: Date.now(), trust: inferTrust(host), bytes: (data.text ?? "").length,
-          },
-        ]);
+        add({ url: data.url, title: data.title || host, text: data.text ?? "", host, fetchedAt: Date.now(), trust: inferTrust(host), bytes: (data.text ?? "").length });
         setUrlInput("");
         return true;
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Fetch failed.";
         setError(`${url} — ${msg}`);
-        setSources((s) => [...s, { id, url, title: url, text: "", host: safeHost(url), fetchedAt: Date.now(), trust: "unknown", bytes: 0, error: msg }]);
+        add({ url, title: url, text: "", host: safeHost(url), fetchedAt: Date.now(), trust: "unknown", bytes: 0, error: msg });
         return false;
       } finally {
         setBusy(null);
       }
     },
-    [sources.length],
+    [],
   );
 
   /** Fetch many sources as one live job with a real k/n progress bar. */
   const addBatch = useCallback(async () => {
     const urls = parseUrlBatch(batchInput, sources.map((s) => s.url));
     if (!urls.length) { setError("No new http(s) URLs found in that text."); return; }
-    const base = sources.length;
     const jobs = useJobs.getState();
     const jobId = jobs.start({ title: `Atlas: fetching ${urls.length} sources`, detail: `0/${urls.length}`, kind: "task", progress: 0, target: { appId: "atlas" } });
     let failed = 0;
+    const id = openId;
     for (const [i, u] of urls.entries()) {
+      // Deleted while its sources were coming in: the next one would bring it back.
+      if (i && !allMissions().some((m) => m.id === id)) { jobs.finish(jobId, "error", "The mission was deleted"); return; }
       jobs.update(jobId, { detail: `${i}/${urls.length} · ${u}` });
-      if (!(await addSource(u, `S${base + i + 1}`))) failed++;
+      if (!(await addSource(u, id))) failed++;
       jobs.update(jobId, { progress: (i + 1) / urls.length, detail: `${i + 1}/${urls.length}` });
     }
     setBatchInput("");
     jobs.finish(jobId, failed === urls.length ? "error" : "done", `${urls.length - failed} fetched, ${failed} failed`);
-  }, [batchInput, sources, addSource]);
+  }, [batchInput, sources, openId, addSource]);
 
-  const newMission = useCallback(() => {
-    abortRef.current?.abort();
-    setQuestion(""); setSources([]); setClaims([]); setBrief(""); setError(null); setTab("mission");
-  }, []);
+  // Work still running goes on and lands in the mission it was started in.
+  const show = useCallback((id: string) => { openMission(id); setError(null); setTab("mission"); }, [openMission]);
+  const newMission = useCallback(() => show(uid("mission")), [show]);
+
+  const duplicate = (m: Mission) => {
+    const now = Date.now(), copy = copyOf(m, uid("mission"), now);
+    const r = insertMission(allMissions(), copy, 0, copy.id);
+    if (!r) { setError(FULL); return; }
+    setMissions(r.missions);
+    show(r.id);
+  };
+  const remove = (m: Mission) => {
+    const list = allMissions(), at = list.findIndex((x) => x.id === m.id);
+    if (at < 0) return;
+    const rest = list.filter((x) => x.id !== m.id);
+    setDeleted({ mission: list[at], at });
+    setMissions(rest);
+    if (m.id === openId) openMission(missionToOpen(rest, shownElsewhere(win.id)) ?? uid("mission"));
+  };
+  const undoDelete = () => {
+    if (!deleted) return;
+    const r = insertMission(allMissions(), deleted.mission, deleted.at, uid("mission"));
+    if (!r) { setError(FULL); return; }
+    setMissions(r.missions);
+    setDeleted(null);
+  };
+  const saveName = () => {
+    if (renaming) edit(renaming.id, () => ({ name: renaming.text.trim() }));
+    setRenaming(null);
+  };
 
   const extractClaims = useCallback(async () => {
+    const id = openId;
     const usable = sources.filter((s) => s.text && !s.error);
     if (!usable.length) { setError("Add at least one source that fetched successfully."); return; }
     setBusy("Extracting claims…");
@@ -202,37 +224,22 @@ export default function Atlas({}: AppProps) {
       const parsed = parseJsonArray(res.text);
       if (!parsed) throw new Error("The model did not return parseable JSON. Try again or use a stronger model.");
 
-      const next: Claim[] = parsed.map((c) => {
-        const ids = (Array.isArray(c.sources) ? c.sources : []).filter((x): x is string => typeof x === "string" && usable.some((s) => s.id === x));
-        return {
-          id: uid("c"),
-          text: String(c.text ?? "").trim(),
-          sourceIds: ids,
-          confidence: (ids.length >= 2 ? "corroborated" : ids.length === 1 ? "single-source" : "uncorroborated") as Claim["confidence"],
-        };
-      }).filter((c) => c.text);
-
-      // A claim that another claim directly negates is marked contested rather
-      // than left looking as solid as an unchallenged one.
-      const marked = next.map((c) => {
-        const negated = next.some((o) => o.id !== c.id && contradicts(c.text, o.text));
-        return negated ? { ...c, confidence: "contested" as const } : c;
-      });
-
-      setClaims(marked);
-      setTab("claims");
+      const made = claimsFrom(parsed, usable.map((s) => s.id), () => uid("c"));
+      edit(id, () => ({ claims: made }));
+      if (openRef.current === id) setTab("claims");
       ok = true;
-      useJobs.getState().finish(jobId, "done", `${marked.length} claims`);
+      useJobs.getState().finish(jobId, "done", `${made.length} claims`);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError(e instanceof Error ? e.message : "Extraction failed.");
     } finally {
       setBusy(null);
       if (!ok) useJobs.getState().finish(jobId, "error", "Extraction did not finish");
     }
-  }, [sources, question]);
+  }, [sources, question, openId]);
 
   const writeBrief = useCallback(async () => {
     if (!claims.length) { setError("Extract claims first."); return; }
+    const id = openId;
     setBusy("Writing brief…");
     setError(null);
     const ctrl = new AbortController();
@@ -255,10 +262,10 @@ Requirements:
 - Do not introduce facts that are not in the claims. If the claims cannot answer the question, say so.`,
         maxTokens: 2500,
         signal: ctrl.signal,
-        onDelta: (_d, full) => setBrief(full),
+        onDelta: (_d, full) => edit(id, () => ({ brief: full })),
       });
-      setBrief(res.text);
-      setTab("brief");
+      edit(id, () => ({ brief: res.text }));
+      if (openRef.current === id) setTab("brief");
       ok = true;
       useJobs.getState().finish(jobId, "done", `${res.text.length.toLocaleString()} characters`);
     } catch (e) {
@@ -267,11 +274,12 @@ Requirements:
       setBusy(null);
       if (!ok) useJobs.getState().finish(jobId, "error", "The brief did not finish; what streamed is kept");
     }
-  }, [claims, sources, question]);
+  }, [claims, sources, question, openId]);
 
   const exportMd = useCallback(() => {
     const lines = [
-      `# Atlas mission: ${question || "untitled"}`,
+      `# Atlas mission: ${missionTitle(mission)}`,
+      ...(mission.name && question ? ["", question] : []),
       "", `> ${new Date().toISOString()}`, "",
       "## Brief", "", brief || "_(not generated)_", "",
       "## Claims", "",
@@ -281,7 +289,13 @@ Requirements:
       ...sources.map((s) => `- **${s.id}** [${s.trust}] ${s.title} — <${s.url}>${s.error ? ` _(failed: ${s.error})_` : ""}`),
     ];
     return lines.join("\n");
-  }, [question, brief, claims, sources]);
+  }, [mission, question, brief, claims, sources]);
+
+  const exportNote = () => {
+    const path = uniquePath(new Set(Object.keys(vfs.nodes)), `/notes/${noteFileName(missionTitle(mission))}`);
+    vfs.write(path, missionNote(mission, Date.now()), { appId: "atlas" });
+    notifySaved({ title: "Mission saved as a note", body: path, target: { appId: "notes", args: { path } } });
+  };
 
   const stats = useMemo(() => ({
     corroborated: claims.filter((c) => c.confidence === "corroborated").length,
@@ -298,6 +312,7 @@ Requirements:
           { id: "sources", label: `Sources (${sources.length})`, icon: "link" },
           { id: "claims", label: `Claims (${claims.length})`, icon: "claim" },
           { id: "brief", label: "Brief", icon: "report" },
+          { id: "missions", label: `Missions (${missions.length})`, icon: "folder" },
         ]}
         active={tab}
         onChange={setTab}
@@ -305,6 +320,14 @@ Requirements:
 
       <div className="shrink-0 border-b border-[var(--border)] px-2.5 py-1.5">
         <ErrorNote error={error} onDismiss={() => setError(null)} />
+        {deleted && (
+          <div className="mb-1.5 flex items-center gap-2 text-[12px]" role="status">
+            <span className="min-w-0 flex-1 truncate">Deleted {missionTitle(deleted.mission)}</span>
+            <button className="os-btn min-h-[28px] text-[11px]" onClick={undoDelete}>Undo</button>
+            <button className="os-icon-btn" onClick={() => setDeleted(null)} aria-label="Dismiss"><Icon name="close" size={11} /></button>
+          </div>
+        )}
+        <div className="mb-1 truncate text-[12px] font-medium" title={missionTitle(mission)}>{missionTitle(mission)}</div>
         <div className="flex flex-wrap items-center gap-1.5">
           {busy ? (
             <>
@@ -329,6 +352,7 @@ Requirements:
             <>
               <button className="os-btn !py-1 text-[11px]" onClick={() => { vfs.write(`/research/atlas-${Date.now()}.md`, exportMd(), { appId: "atlas" }); notifySaved({ title: "Mission saved to Files" }); }}>Save</button>
               <button className="os-btn !py-1 text-[11px]" onClick={() => download(`atlas-${Date.now()}.md`, exportMd(), "text/markdown")}>Export</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={exportNote} title="Save to Notes, with the sources numbered as they are cited">Export as note</button>
             </>
           )}
         </div>
@@ -341,6 +365,8 @@ Requirements:
             <textarea
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              maxLength={4000}
+              aria-label="Research question"
               rows={3}
               placeholder="What are you trying to establish? Be specific — a vague question produces vague claims."
               className="os-input mb-3 resize-none"
@@ -350,11 +376,12 @@ Requirements:
               <input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addSource(urlInput)}
+                onKeyDown={(e) => e.key === "Enter" && !busy && void addSource(urlInput, openId)}
                 placeholder="https://…"
+                aria-label="Source URL"
                 className="os-input flex-1"
               />
-              <button className="os-btn" onClick={() => addSource(urlInput)} disabled={!urlInput.trim() || !!busy}>Fetch</button>
+              <button className="os-btn" onClick={() => void addSource(urlInput, openId)} disabled={!urlInput.trim() || !!busy}>Fetch</button>
             </div>
             <div className="os-label mb-1">Or paste several (one job, up to 25)</div>
             <div className="mb-3 flex flex-wrap gap-1.5">
@@ -370,10 +397,10 @@ Requirements:
                 Fetch {parseUrlBatch(batchInput, sources.map((s) => s.url)).length || ""}
               </button>
             </div>
-            {restored && restoredAt > 0 && (
+            {!isBlank(mission) && (
               <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]">
-                <Icon name="refresh" size={11} /> Resumed the mission saved {relTime(restoredAt)} ({sources.length} sources, {claims.length} claims{brief ? ", brief" : ""}). Stored source text is capped at {STORED_SOURCE_CHARS.toLocaleString()} characters each.
-                <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={newMission}>New mission</button>
+                <Icon name="save" size={11} /> Saved as you go, last change {relTime(mission.updatedAt)}. Up to {STORED_SOURCE_CHARS.toLocaleString()} characters are kept of each source, less for older missions when space is short.
+                <button className="os-btn min-h-[28px] text-[11px]" onClick={newMission}>New mission</button>
               </div>
             )}
             <div className="os-card text-[12px] leading-relaxed text-[var(--muted)]">
@@ -401,18 +428,53 @@ Requirements:
                     <TrustBadge trust={s.trust} />
                     <span className="min-w-0 flex-1 truncate font-medium text-[13px]">{s.title}</span>
                     <span className="text-[10px] text-[var(--muted)]">{relTime(s.fetchedAt)}</span>
-                    <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => setSources((x) => x.filter((y) => y.id !== s.id))}><Icon name="close" size={11} /></button>
+                    <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => edit(openId, (m) => ({ sources: m.sources.filter((y) => y.id !== s.id) }))} aria-label={`Remove source ${s.id}`}><Icon name="close" size={11} /></button>
                   </div>
-                  <a href={s.url} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-[var(--accent)] underline">{s.url}</a>
+                  <a href={webUrl(s.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-[var(--accent)] underline">{s.url}</a>
                   {s.error ? (
                     <div className="mt-1 text-[11px] text-[var(--danger)]">Failed: {s.error}</div>
                   ) : (
-                    <div className="mt-1 text-[11px] text-[var(--muted)]">{s.bytes.toLocaleString()} chars extracted · {s.text.slice(0, 180).replace(/\s+/g, " ")}…</div>
+                    <div className="mt-1 text-[11px] text-[var(--muted)]">{s.bytes.toLocaleString()} chars extracted{s.text.length < s.bytes ? `, first ${s.text.length.toLocaleString()} kept` : ""} · {s.text.slice(0, 180).replace(/\s+/g, " ")}…</div>
                   )}
                 </div>
               ))}
             </div>
           )
+        )}
+
+        {tab === "missions" && (
+          <div className="mx-auto max-w-2xl space-y-1.5">
+            <button className="os-btn min-h-[40px]" data-variant="primary" onClick={newMission}><Icon name="plus" size={12} className="mr-1" />New mission</button>
+            {missions.length === 0 && <Empty icon="folder" title="No missions yet" body="A mission is saved from its first word or source on." />}
+            {[...missions].sort((a, b) => b.updatedAt - a.updatedAt).map((m) => (
+              <div key={m.id} className={cn("os-card !p-2.5", m.id === openId && "!border-[var(--accent)]")}>
+                {renaming?.id === m.id ? (
+                  <form className="flex flex-wrap gap-1.5" onSubmit={(e) => { e.preventDefault(); saveName(); }}>
+                    <input
+                      className="os-input min-w-0 flex-1 !py-1 text-[12px]" style={{ fontSize: 16 }} aria-label="Mission name" maxLength={200} autoFocus={!touch}
+                      value={renaming.text} placeholder="Empty: use the question"
+                      onChange={(e) => setRenaming({ id: m.id, text: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setRenaming(null); } }}
+                    />
+                    <button className="os-btn min-h-[28px] text-[11px]" type="submit">Save name</button>
+                    <button className="os-btn min-h-[28px] text-[11px]" type="button" onClick={() => setRenaming(null)}>Cancel</button>
+                  </form>
+                ) : (
+                  <button className="block min-h-[28px] w-full text-left" onClick={() => show(m.id)} aria-current={m.id === openId || undefined}>
+                    <span className="block break-words text-[12.5px] font-medium">{missionTitle(m)}</span>
+                    <span className="block text-[10.5px] text-[var(--muted)]">
+                      {m.id === openId ? "Open here · " : ""}{m.sources.length} source{m.sources.length === 1 ? "" : "s"}, {m.claims.length} claim{m.claims.length === 1 ? "" : "s"}{m.brief ? ", brief" : ""} · {relTime(m.updatedAt)}
+                    </span>
+                  </button>
+                )}
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <button className="os-btn min-h-[28px] text-[11px]" onClick={() => setRenaming({ id: m.id, text: m.name })} aria-label={`Rename ${missionTitle(m)}`}>Rename</button>
+                  <button className="os-btn min-h-[28px] text-[11px]" onClick={() => duplicate(m)} aria-label={`Duplicate ${missionTitle(m)}`}>Duplicate</button>
+                  <button className="os-btn min-h-[28px] text-[11px]" onClick={() => remove(m)} aria-label={`Delete ${missionTitle(m)}`}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
 
         {tab === "claims" && (
@@ -434,7 +496,7 @@ Requirements:
                             key={sid}
                             className="os-chip !text-[10px]"
                             title={src?.url}
-                            onClick={() => src && window.open(src.url, "_blank", "noopener")}
+                            onClick={() => { const u = src && webUrl(src.url); if (u) window.open(u, "_blank", "noopener"); }}
                           >
                             {sid} · {src?.host ?? "?"}
                           </button>
@@ -489,6 +551,9 @@ function safeHost(url: string): string {
   try { return new URL(url).hostname; } catch { return url.slice(0, 40); }
 }
 
+/** A failed source keeps what was typed, and storage can hold anything: only a web address becomes a link. */
+const webUrl = (u: string): string | undefined => (/^https?:\/\//i.test(u) ? u : undefined);
+
 /** Models wrap JSON in prose and fences no matter how firmly you ask them not
  *  to, so find the array rather than trusting the whole response. */
 function parseJsonArray(text: string): Array<{ text?: unknown; sources?: unknown }> | null {
@@ -503,20 +568,4 @@ function parseJsonArray(text: string): Array<{ text?: unknown; sources?: unknown
     } catch { /* try the next shape */ }
   }
   return null;
-}
-
-/** Cheap contradiction test: same subject words, one negated. Deliberately
- *  conservative — a false "contested" flag is worse than a missed one, because
- *  it sends the reader chasing a disagreement that is not there. */
-function contradicts(a: string, b: string): boolean {
-  const neg = /\b(not|no|never|cannot|isn't|doesn't|didn't|won't|false|declined|decreased|fell)\b/i;
-  const aNeg = neg.test(a);
-  const bNeg = neg.test(b);
-  if (aNeg === bNeg) return false;
-  const words = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 4));
-  const wa = words(a);
-  const wb = words(b);
-  if (wa.size < 3 || wb.size < 3) return false;
-  const shared = [...wa].filter((w) => wb.has(w)).length;
-  return shared / Math.min(wa.size, wb.size) > 0.6;
 }

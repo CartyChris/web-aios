@@ -3,7 +3,7 @@
  * produce; each used to return null. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractCode, explainNoCode } from "../.test-build/extract-code.js";
+import { extractCode, explainNoCode, isCutOff } from "../.test-build/extract-code.js";
 
 const W = `<div class="w">3 days</div>\n<style>.w{color:var(--text)}</style>\n<script>let n=3;</script>`;
 
@@ -54,4 +54,18 @@ test("the failure explanation says what actually came back", () => {
   assert.match(explainNoCode(""), /empty reply/);
   assert.match(explainNoCode("<think>still thinking"), /reasoning/);
   assert.match(explainNoCode("Error: model overloaded, try later"), /model overloaded/);
+});
+
+test("a file that itself contains fences comes back whole", () => {
+  const md = "# Readme\n\n```sh\nnpm i\n```\n\nMore text that matters";
+  assert.equal(extractCode("```md\n" + md + "\n```"), md);
+  assert.equal(extractCode("````md\n" + md + "\n````"), md);
+  assert.equal(extractCode("```js\nconst s = `a ``` b`;\nrun(s);\n```"), "const s = `a ``` b`;\nrun(s);");
+});
+
+test("a reply that stops inside its fence is known to be cut off", () => {
+  assert.equal(isCutOff("```js\nconst a ="), true);
+  assert.equal(isCutOff("```js\nconst a = 1;\n```"), false);
+  assert.equal(isCutOff("```js\nconst a = 1;```"), false);
+  assert.equal(isCutOff("no fence at all"), false);
 });

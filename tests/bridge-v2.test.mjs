@@ -11,7 +11,9 @@ import net from "node:net";
 import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
+import { gzipSync } from "node:zlib";
 import { BRIDGE_DAEMON_SOURCE } from "../.test-build/bridge-daemon-source.js";
+import { isPrivateAddress } from "../.test-build/ssrf.js";
 
 const dir = mkdtempSync(join(tmpdir(), "bridge2-"));
 const bin = join(dir, "bin");
@@ -24,7 +26,7 @@ let web, echo, ollama, WEB_PORT, ECHO_PORT, OLLAMA_PORT;
 const listen = (srv) => new Promise((r) => srv.listen(0, "127.0.0.1", () => r(srv.address().port)));
 
 async function startDaemon(port, extraEnv) {
-  const p = spawn(process.execPath, [join(dir, "daemon.mjs")], {
+  const p = spawn(process.execPath, ["--import", join(dir, "dns.mjs"), join(dir, "daemon.mjs")], {
     env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, SHELL: "/bin/sh", WEB_AIOS_BRIDGE_PORTS: String(port), WEB_AIOS_BRIDGE_TOKEN: TOKEN, WEB_AIOS_BRIDGE_ROOT: join(dir, "ws"), ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -45,9 +47,17 @@ before(async () => {
   writeFileSync(join(bin, "kimi"), '#!/bin/sh\nif [ -t 0 ]; then t=true; else t=false; fi\necho "tty=$t argv=$*"\nsleep 0.3\n');
   chmodSync(join(bin, "kimi"), 0o755);
   writeFileSync(join(dir, "daemon.mjs"), BRIDGE_DAEMON_SOURCE);
+  writeFileSync(join(dir, "dns.mjs"), `import dns from "node:dns"; import { createRequire, syncBuiltinESMExports } from "node:module";
+const checked = dns.promises.lookup, later = dns.lookup;
+createRequire(import.meta.url)("node:dns/promises").lookup = dns.promises.lookup = async (h, o) => h === "rebind.test" ? [{ address: "93.184.215.14", family: 4 }] : checked(h, o);
+dns.lookup = (h, o, cb) => { if (typeof o === "function") { cb = o; o = {}; } if (h !== "rebind.test") return later(h, o, cb); return o.all ? cb(null, [{ address: "127.0.0.1", family: 4 }]) : cb(null, "127.0.0.1", 4); };
+syncBuiltinESMExports();`);
 
   web = http.createServer((req, res) => {
     if (req.url === "/r") { res.writeHead(302, { location: "/final" }); return res.end(); }
+    if (req.url === "/loop") { res.writeHead(302, { location: "/loop" }); return res.end(); }
+    if (req.url === "/gz") { res.writeHead(200, { "content-encoding": "gzip" }); return res.end(gzipSync("packed page")); }
+    if (req.url === "/echo") { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => res.end(`${req.method} ${req.headers["x-key"]} ${req.headers.host} ${b}`)); return; }
     res.writeHead(200, { "content-type": "text/plain", "set-cookie": "a=b" });
     res.end(`hello from ${req.url} ua=${req.headers["user-agent"]?.includes("Web-AIOS") ? "bridge" : "other"}`);
   });
@@ -71,7 +81,7 @@ before(async () => {
   bannerA = await startDaemon(PORT_A, { OLLAMA_HOST: "127.0.0.1:1" });
   await startDaemon(PORT_B, { WEB_AIOS_BRIDGE_LAN: "1", OLLAMA_HOST: `127.0.0.1:${OLLAMA_PORT}` });
 });
-after(() => { for (const p of procs) p.kill(); web?.close(); echo?.close(); ollama?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(() => { for (const p of procs) p.kill(); web?.close(); echo?.close(); ollama?.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 const u = (port, p) => `http://127.0.0.1:${port}${p}`;
 const H = { "content-type": "application/json", "x-aurora-token": TOKEN };
@@ -104,8 +114,8 @@ async function readTerm(port, id, until, ms = 8000) {
 }
 
 test("health reports version, features, agents and how terminals are made", async () => {
-  const h = await (await fetch(u(PORT_A, "/whoami"))).json();
-  assert.equal(h.version, "2.1.0");
+  const h = await (await fetch(u(PORT_A, "/whoami"), { headers: H })).json();
+  assert.equal(h.version, "2.2.0");
   for (const f of ["pty", "proxy", "wisp", "ollama", "tree"]) assert.ok(h.features.includes(f), f);
   assert.deepEqual(h.agents.map((a) => a.id), ["kimi"], "only agents actually on PATH");
   assert.ok(["python3", "script"].includes(h.pty), `pty mode ${h.pty}`);
@@ -134,7 +144,7 @@ test("nothing that acts works without the token", async () => {
 });
 
 test("a shell gets a real terminal of the asked size, and resizing reaches it", async () => {
-  if ((await (await fetch(u(PORT_A, "/health"))).json()).pty !== "python3") return; // script(1) cannot resize
+  if ((await (await fetch(u(PORT_A, "/health"), { headers: H })).json()).pty !== "python3") return; // script(1) cannot resize
   const s = await (await post(PORT_A, "/pty", { cmd: "shell", cols: 91, rows: 23 })).json();
   assert.match(s.id, /^[0-9a-f]{12}$/);
   await post(PORT_A, `/pty/${s.id}/input`, { data: "stty size; echo MARK$((2+3))\n" });
@@ -166,7 +176,35 @@ test("the proxy refuses this computer's own network by default", async () => {
   const r = await post(PORT_A, "/proxy", { url: `http://127.0.0.1:${WEB_PORT}/x` });
   assert.equal(r.status, 403);
   assert.match((await r.json()).error, /WEB_AIOS_BRIDGE_LAN=1/);
-  assert.equal((await post(PORT_A, "/proxy", { url: "file:///etc/passwd" })).status, 400);
+  for (const url of ["file:///etc/passwd", "http://user:pw@example.com/"]) assert.equal((await post(PORT_A, "/proxy", { url })).status, 400, url);
+  assert.equal((await post(PORT_A, "/proxy", { url: "https://example.com/", method: "connect" })).status, 400);
+});
+
+test("a website without the token learns only that a bridge is here", async () => {
+  for (const headers of [{}, { "x-aurora-token": "wrong" }]) for (const p of ["/health", "/whoami"]) {
+    assert.deepEqual(await (await fetch(u(PORT_A, p), { headers })).json(), { name: "web-aios-bridge", version: "2.2.0" });
+  }
+});
+
+/* The daemon is one file without imports of ours, so it carries its own copy of the address rules. */
+test("the daemon's address rules are the ones in src/lib/ssrf.ts", () => {
+  const from = BRIDGE_DAEMON_SOURCE.indexOf("const privateV4 ="), to = BRIDGE_DAEMON_SOURCE.indexOf("async function resolveDest");
+  const isPrivateIp = new Function("net", `${BRIDGE_DAEMON_SOURCE.slice(from, to)}; return isPrivateIp;`)(net);
+  const v4 = ["0.0.0.0", "9.255.255.255", "10.0.0.1", "11.0.0.0", "100.63.255.255", "100.64.0.1", "100.127.0.1", "100.128.0.0", "127.0.0.1", "169.253.0.1", "169.254.169.254", "172.15.0.1", "172.16.0.1", "172.31.0.1", "172.32.0.1", "192.0.0.1", "192.0.1.1", "192.167.0.1", "192.168.1.1", "198.17.0.1", "198.18.0.1", "198.19.0.1", "198.20.0.1", "223.255.255.255", "224.0.0.1", "255.255.255.255", "8.8.8.8", "93.184.215.14"];
+  const hex = (ip) => { const [a, b, c, d] = ip.split(".").map(Number); return `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`; };
+  const cases = [...v4, "", "nonsense", "1.2.3", "::", "::1", "::2", "0:0:0:0:0:0:0:1", "fc00::1", "fdff::1", "fe00::1", "fe80::1", "fe80::1%eth0", "febf::1", "fec0::1", "ff02::1", "2001::1", "2001:db8::1", "2001:4860:4860::8888", "2606:4700::1111", "::1:0:0:0", "64:ff9b:2::808:808", "1:2:3:4:5:6:7::"];
+  for (const ip of v4) for (const p of ["::ffff:", "::", "::ffff:0:", "64:ff9b::", "64:ff9b:1::", "64:ff9b:0:0:0:0:"]) cases.push(p + ip, p + hex(ip), (p + hex(ip)).toUpperCase());
+  for (const ip of v4) cases.push(`2002:${hex(ip)}::1`);
+  assert.ok(cases.length > 500);
+  for (const ip of cases) assert.equal(isPrivateIp(ip), isPrivateAddress(ip), ip);
+});
+
+test("an IPv4 address inside an IPv6 one, and a name whose answer changes after the check, reach nothing here", async () => {
+  assert.equal((await post(PORT_A, "/proxy", { url: `http://[::ffff:127.0.0.1]:${WEB_PORT}/` })).status, 403);
+  // rebind.test is a public address to the check and loopback to any later lookup (see before()).
+  // Nothing listens there, so on a machine with a network the dial just hangs: three seconds will do.
+  const r = await fetch(u(PORT_A, `/proxy?url=${encodeURIComponent(`http://rebind.test:${WEB_PORT}/`)}`), { headers: H, signal: AbortSignal.timeout(3000) }).then((x) => x.text(), () => "");
+  assert.doesNotMatch(r, /hello from/);
 });
 
 test("the proxy fetches with CORS open, follows redirects and reports the final URL", async () => {
@@ -176,6 +214,9 @@ test("the proxy fetches with CORS open, follows redirects and reports the final 
   assert.equal(r.headers.get("x-final-url"), `http://127.0.0.1:${WEB_PORT}/final`);
   assert.equal(r.headers.get("set-cookie"), null, "upstream cookies are not passed to the page");
   assert.equal(await r.text(), "hello from /final ua=bridge");
+  assert.equal(await (await post(PORT_B, "/proxy", { url: `http://localhost:${WEB_PORT}/gz` })).text(), "packed page");
+  assert.equal(await (await post(PORT_B, "/proxy", { url: `http://127.0.0.1:${WEB_PORT}/echo`, method: "post", headers: { "X-Key": "k", Host: "evil" }, body: "aGk=", bodyEncoding: "base64" })).text(), `POST k 127.0.0.1:${WEB_PORT} hi`);
+  assert.equal((await post(PORT_B, "/proxy", { url: `http://127.0.0.1:${WEB_PORT}/loop` })).status, 502);
 });
 
 test("Ollama passes through, streaming, and a stopped one says so plainly", async () => {

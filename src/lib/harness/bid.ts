@@ -117,7 +117,7 @@ export function computeBid(
 
 /** Rank the bids and name a winner.
  *
- *  Sorted by score descending, ties broken on `agentId` ascending so the same
+ *  Sorted by score descending, ties broken by `tie` (`agentId` ascending) so the same
  *  agents and the same history always produce the same award — an auction
  *  nobody can reproduce is not evidence about anything. */
 export function runAuction(
@@ -125,12 +125,13 @@ export function runAuction(
   req: BidRequest,
   priors: BidPriors,
   dod?: DefinitionOfDone | null,
+  tie: (a: string, b: string) => number = (a, b) => (a < b ? -1 : a > b ? 1 : 0),
 ): Award {
   const bids = agents.map((a) => computeBid(a, req, priors, dod));
   const abstained = bids.filter((b) => b.abstainReason !== undefined);
   const contenders = bids
     .filter((b) => b.abstainReason === undefined)
-    .sort((a, b) => (b.score - a.score) || (a.agentId < b.agentId ? -1 : a.agentId > b.agentId ? 1 : 0));
+    .sort((a, b) => (b.score - a.score) || tie(a.agentId, b.agentId));
 
   const winner = contenders[0] ?? null;
   const runnersUp = contenders.slice(1);
@@ -153,8 +154,8 @@ export function runAuction(
  *  cheap-looking one that has to be run twice. */
 export function updateHistory(
   h: AgentHistory,
-  verdict: DodVerdict,
-  totals: RunTotals,
+  verdict: Pick<DodVerdict, "pass">,
+  totals: Pick<RunTotals, "costUsd" | "ms">,
   skills: string[],
 ): AgentHistory {
   const runs = h.runs + 1;

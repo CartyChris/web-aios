@@ -30,6 +30,8 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
   (`[data-narrow-hide]`) or don't render.
 - **Remember** the global `* { min-width: 0 }` lets flex items squash into each other. A row of
   controls needs `flex-shrink: 0` on its items (see `[data-topbar] > *`).
+- **Remember** a `text-[..]` class on a button, input or select does nothing: the unlayered `font: inherit` rule
+  in `globals.css` beats it. Use the `!text-[..]` form when a size matters.
 - **Don't** autofocus a text field in a dialog on a touch screen: the keyboard covers half the
   dialog. Gate it on `useViewport().touch`.
 - **Don't** put lists over glass: a dialog with a list gets `--panel-solid`.
@@ -168,3 +170,32 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - DO run bin/served-ok.sh before a sweep. An old server on the port serves pages with no stylesheet, and every app then looks broken.
 - DO call followTabs(useX) right after creating a saved store, or list it with a reason in tests/follow-tabs.test.mjs. Name per-tab fields in `own`, and pass `held` for anything still streaming.
 - DON'T use a bare store.persist.rehydrate() to follow another tab: batched stores read back their own waiting save.
+
+## Approvals and private data (2026-12-29)
+
+- DO ask about exactly what will run. `validateToolCall` cleans the arguments once, and the question and the tool use that same object. An address given as a list used to run unasked.
+- DO pass question text through `visibleText()`, and say how much of a long value is not shown. A hidden character or a cut-off tail can hide the harmful part.
+- DO send every agent from outside AIOS Chat through `runToolFor` (src/kernel/operator-run.ts). It holds the grant, Stop, the cutting of secrets and the private-data gate. Never read a store directly in a tool.
+- DO treat a new tool's result as private. `PUBLIC_RESULT` in src/lib/private-gate.ts is the short list of exceptions, and a tool that sends text to an address belongs in `targetsOf`.
+- KNOW what asks after private data was read: an address or a search that neither the person nor an earlier result gave. An address copied whole from the person's own file stays free.
+- KNOW the gaps: an address typed key by key with `ui_key`, and private words the person searches themselves in the Browser app.
+
+## Strangers' HTML and redirects (2026-12-29)
+
+- DON'T look for `<head>` to inject a script or a policy into untrusted HTML. The search matches `<header>` and a `<head>` in a comment, and a script before the head runs first. Put it first in the document instead (`injectHost`, `appSrcDoc`).
+- DO drop sign-in headers when a redirect leads to another origin. The bridge follows redirects itself, so it must do this itself: authorization, cookies, and anything named key, token or secret.
+- DO connect to the address that was checked. A second lookup can give another answer.
+- DO move files as bytes and compare hashes. Folder sync read pictures as text and wrote the damage back. Stop before writing when a listing was cut short: a missing file is not a deleted one.
+
+## Browser checks and CI (2026-12-29)
+
+- KNOW that CI now runs the real app. The old webpack.yml ran `npx webpack` in a repo with no webpack config, so it failed on every push and said nothing. ci.yml runs the gate and unit tests, types, lint, a build and the browser checks.
+- DO run them with `npm run build && npm run e2e`, or one file with `npm run e2e -- e2e/office.e2e.mjs`. scripts/e2e.mjs starts the server on port 3190 and runs every e2e/*.e2e.mjs, two files at a time, each check in a browser of its own.
+- DO add a check as a plain sentence in the file for its area, importing `launch` and `test` from e2e/report.mjs (e2e/desktop-helpers.mjs wraps them as `check`), so a failure saves a picture and prints what was on screen. Shared steps go in that area's helpers file.
+- DO set things up and read results through `window.__aios`, but use a real mouse and keyboard for the thing being checked. Never set `.value`.
+- DO wait with `until()`, never a long sleep, and press only what has stopped moving (`settled`). A window opens at 86% of its size, so an early press lands beside the button.
+- DO start scripts/stub-model.mjs for anything that calls a model, and point the "lmstudio" provider at it. Never reach a real provider.
+- DON'T bend a check that fails because the app is wrong. Fix the app.
+- DO add each new pure module to `include` in tsconfig.test.json, or its tests have nothing to import.
+- KNOW that a reload breaks off requests with "Failed to fetch" while the page's code still runs. `ask()` holds such a failure for 2.5 s after `beforeunload` or `pagehide` (`holdIfLeaving`, src/lib/leaving.ts), so a run that was cut off is not saved as failed. Await it in any other fetch whose failure is saved.
+- DO decide about backups for each new saved store: in the catalogue, or in `NEVER` with a reason. A test fails otherwise.

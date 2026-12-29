@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "@/kernel/follow-tabs";
 import { useVFS, notifySaved } from "@/kernel/vfs";
+import { batchedStorage } from "@/kernel/storage";
+import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { registerContextTarget } from "@/kernel/ctxmenu";
@@ -23,11 +25,13 @@ import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
 import { useLinux } from "@/kernel/linux";
+import { readSavedWindows, saveWindow, dropWindow, restoreTabs, wakePage, type SavedWindows } from "@/lib/browser-saved";
+import { createCloudDesk } from "@/lib/cloud-desk";
 import { computerSrcdoc, textSrcdoc, readComputerNav } from "@/lib/computer-page";
 import {
   type BrowserMode, type BrowserView, type TabsState, type BrowserTab, type Bookmark, type Visit, type HostMemory,
   initialTabs, newTab, openTab, closeTab, switchTab, moveTab, patchTab, pushEntry, stepTab, applyShimReport,
-  activeTab, currentEntry, normalizeAddress, engineById, validTemplate, SEARCH_ENGINES, rememberHost, startView,
+  activeTab, currentEntry, normalizeAddress, engineById, validTemplate, SEARCH_ENGINES, rememberHost, startView, pageStillAt,
   toggleBookmark, recordVisit, titleVisit, searchPlaces, findMatches, splitByMatches, pageFileName, hostOf, MAX_TABS, openRequest,
 } from "@/lib/browser-tabs";
 
@@ -56,8 +60,11 @@ import {
 
 type Mode = BrowserMode;
 type View = BrowserView;
-interface CloudState { id: string; liveUrl: string; startedAt: number; timeoutMs: number }
+/** `key`: the key it was started with, which is the one that can release it. */
+interface CloudState { id: string; liveUrl: string; timeoutMs: number; key: string }
 interface ReaderPage { title: string; text: string; url: string }
+/** `asked`: the tab's address this was fetched for (`url` is where redirects led). */
+interface FetchedPage extends ReaderPage { asked: string }
 
 const MODES: Mode[] = ["auto", "frame", "web", "reader", "cloud", "computer"];
 
@@ -123,6 +130,20 @@ export const useBrowserData = create<BrowserData>()(
 );
 followTabs(useBrowserData);
 
+/** Each window's tabs, for the next time this page loads (lib/browser-saved.ts). */
+const useBrowserTabs = create<{ windows: SavedWindows }>()(
+  persist(
+    () => ({ windows: {} }),
+    { name: "webaios.browsertabs.v1", storage: batchedStorage(), merge: (raw) => ({ windows: readSavedWindows((raw as { windows?: unknown } | undefined)?.windows) }) },
+  ),
+);
+followTabs(useBrowserTabs);
+
+function setSavedWindows(change: (w: SavedWindows) => SavedWindows) {
+  const { windows } = useBrowserTabs.getState(), next = change(windows);
+  if (next !== windows) useBrowserTabs.setState({ windows: next });
+}
+
 function engineTemplate(d: Pick<BrowserData, "engineId" | "customEngine">): string {
   if (d.engineId === "custom" && validTemplate(d.customEngine)) return d.customEngine;
   return engineById(d.engineId).template;
@@ -179,7 +200,11 @@ export default function Browser({ args, win }: AppProps) {
   const settings = useSettings();
   const data = useBrowserData();
   const cloudKey = settings.ai.keys[CLOUD_PROVIDER] ?? "";
+  const [restored] = useState(() => restoreTabs(useBrowserTabs.getState().windows, win.id, () => newId("tab")));
+  /** Restored tabs nobody has looked at yet. Their pages load on the first look. */
+  const [asleep, setAsleep] = useState<ReadonlySet<string>>(() => new Set(restored?.tabs.map((t) => t.id)));
   const [tabsState, setTabs] = useState<TabsState>(() => {
+    if (restored) return restored;
     // A window opened by web_open starts in the mode that call is shown in (modeForOpen, below).
     const t = initialTabs(newId("tab"), (args?.url as string) ?? "");
     const m = modeForOpen(args);
@@ -201,6 +226,9 @@ export default function Browser({ args, win }: AppProps) {
   const timers = useRef(new Set<number>());
   const tabsRef = useRef(tabsState);
   useEffect(() => { tabsRef.current = tabsState; }, [tabsState]);
+  useEffect(() => { setSavedWindows((w) => saveWindow(w, win.id, tabsState, Date.now())); }, [win.id, tabsState]);
+  // A closed window is not kept: only one that was open when the page went away comes back.
+  useEffect(() => () => { if (!useWM.getState().windows.some((w) => w.id === win.id)) setSavedWindows((w) => dropWindow(w, win.id)); }, [win.id]);
   const [problems, setProblems] = useState<Record<string, { url: string; problem: Problem } | undefined>>({});
   /** tab -> the address whose panel the person hid. */
   const [dismissed, setDismissed] = useState<Record<string, string>>({});
@@ -212,7 +240,7 @@ export default function Browser({ args, win }: AppProps) {
     const all = timers.current;
     return () => { for (const id of all) window.clearTimeout(id); };
   }, []);
-  const [readers, setReaders] = useState<Record<string, ReaderPage>>({});
+  const [readers, setReaders] = useState<Record<string, FetchedPage>>({});
   /** Computer mode: each tab's page as fetched by the person's computer. */
   const [computerPages, setComputerPages] = useState<Record<string, { doc: string; url: string }>>({});
   const bridgeOnline = useBridge((s) => s.status === "online");
@@ -220,6 +248,7 @@ export default function Browser({ args, win }: AppProps) {
   const [error, setError] = useState<string | null>(null);
   const [sid] = useState(newSid);
   const [cloud, setCloud] = useState<CloudState | null>(null);
+  const [desk] = useState(() => createCloudDesk<CloudState>((s) => releaseBeacon(s.id, s.key), setCloud));
   const [needsKey, setNeedsKey] = useState(false);
   const [keyDraft, setKeyDraft] = useState("");
   const [library, setLibrary] = useState<null | "bookmarks" | "history">(null);
@@ -231,7 +260,6 @@ export default function Browser({ args, win }: AppProps) {
   /** Each web-mode tab's iframe, so a postMessage is attributed by its source window. */
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const computerFrames = useRef(new Map<string, HTMLIFrameElement>());
-  const cloudRef = useRef<{ id: string; key: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const readerBox = useRef<HTMLDivElement>(null);
@@ -241,7 +269,8 @@ export default function Browser({ args, win }: AppProps) {
   // A video page's audible local form (lib/media-embed.ts): cloud live views carry no sound.
   const media = current ? mediaEmbedFor(current.url) : null;
   const view = current?.view ?? null;
-  const reader = readers[tab.id] ?? null;
+  const fetched = readers[tab.id];
+  const reader = fetched && fetched.asked === current?.url ? fetched : null;
   const template = engineTemplate(data);
   const bookmarked = current ? data.bookmarks.some((b) => b.url === current.url) : false;
 
@@ -253,7 +282,8 @@ export default function Browser({ args, win }: AppProps) {
     setBusy("Fetching through the OS proxy…");
     try {
       const page = await fetchReader(target);
-      setReaders((r) => ({ ...r, [tabId]: page }));
+      if (!pageStillAt(tabsRef.current, tabId, target, "reader")) return;
+      setReaders((r) => ({ ...r, [tabId]: { ...page, asked: target } }));
       if (page.title) useBrowserData.getState().retitle(target, page.title);
       updateTab(tabId, (t) => {
         const e = currentEntry(t);
@@ -263,7 +293,7 @@ export default function Browser({ args, win }: AppProps) {
         return { ...t, entries };
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not fetch that page.");
+      if (pageStillAt(tabsRef.current, tabId, target, "reader")) setError(e instanceof Error ? e.message : "Could not fetch that page.");
     } finally { setBusy(null); }
   }, [updateTab]);
 
@@ -282,28 +312,26 @@ export default function Browser({ args, win }: AppProps) {
   const cloudGo = useCallback(async (target: string) => {
     setBusy(cloud ? "Navigating the cloud browser…" : "Starting a cloud browser session…");
     try {
-      if (cloud) {
-        await cloudCall({ action: "navigate", sessionId: cloud.id, url: target });
-      } else {
-        const d = await cloudCall({ action: "create", url: target });
-        setCloud({ id: d.id, liveUrl: d.liveUrl, startedAt: Date.now(), timeoutMs: d.timeoutMs ?? 0 });
-        cloudRef.current = { id: d.id, key: cloudKey };
-        setNeedsKey(false);
-        if (d.warning) setError(`Session started, but the first navigation failed: ${d.warning}`);
-      }
+      await desk.go(target, {
+        navigate: (s, url) => cloudCall({ action: "navigate", sessionId: s.id, url }),
+        create: async (url) => {
+          const d = await cloudCall({ action: "create", url });
+          setNeedsKey(false);
+          if (d.warning) setError(`Session started, but the first navigation failed: ${d.warning}`);
+          return { id: d.id, liveUrl: d.liveUrl, timeoutMs: d.timeoutMs ?? 0, key: cloudKey };
+        },
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Cloud browser request failed.");
     } finally { setBusy(null); }
-  }, [cloud, cloudCall, cloudKey]);
+  }, [cloud, desk, cloudCall, cloudKey]);
 
   const stopCloud = useCallback(async () => {
-    const s = cloudRef.current;
-    cloudRef.current = null;
-    setCloud(null);
+    const s = desk.stop();
     if (!s) return;
     try { await cloudCall({ action: "release", sessionId: s.id }); bus.emit("notify", { title: "Cloud session stopped", kind: "success" }); }
     catch (e) { setError(e instanceof Error ? `Could not release the session: ${e.message}` : "Could not release the session."); }
-  }, [cloudCall]);
+  }, [desk, cloudCall]);
 
   const loadComputer = useCallback(async (tabId: string, target: string) => {
     if (!useBridge.getState().token) { setError("Computer mode fetches pages with your own computer: connect it in the Bridge app first."); return; }
@@ -314,6 +342,7 @@ export default function Browser({ args, win }: AppProps) {
       const type = r.headers.get("content-type") || "";
       if (!r.ok && /json/.test(type)) { const j = (await r.json()) as { error?: string }; throw new Error(j.error ?? `${r.status}`); }
       const body = await r.text();
+      if (!pageStillAt(tabsRef.current, tabId, target, "computer")) return;
       const doc = /html|xml/i.test(type) || /^\s*</.test(body) ? computerSrcdoc(body, finalUrl) : textSrcdoc(body, finalUrl);
       setComputerPages((p) => ({ ...p, [tabId]: { doc, url: finalUrl } }));
       const title = /<title[^>]*>([^<]{1,300})<\/title>/i.exec(body)?.[1]?.trim() ?? "";
@@ -326,6 +355,9 @@ export default function Browser({ args, win }: AppProps) {
         return { ...t, entries };
       });
     } catch (e) {
+      if (!pageStillAt(tabsRef.current, tabId, target, "computer")) return;
+      // Otherwise the page before this one stays on screen under the new address.
+      setComputerPages((p) => { const { [tabId]: _gone, ...rest } = p; void _gone; return rest; });
       setError(`Your computer could not fetch it: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setBusy(null); }
   }, [updateTab]);
@@ -398,8 +430,20 @@ export default function Browser({ args, win }: AppProps) {
     if (next === tab) return;
     updateTab(tab.id, () => next);
     const e = currentEntry(next);
-    if (e) void show(tab.id, e.url, e.view);
-  }, [tab, updateTab, show]);
+    // Back is no reason to start a paid session: a stopped cloud page offers Reconnect instead.
+    if (e && (e.view !== "cloud" || cloud)) void show(tab.id, e.url, e.view);
+  }, [tab, cloud, updateTab, show]);
+
+  // The first look at a restored tab, whichever way it came to the front.
+  useEffect(() => {
+    if (!asleep.has(tab.id)) return;
+    const id = setTimeout(() => {
+      setAsleep((s) => new Set([...s].filter((x) => x !== tab.id)));
+      const e = wakePage(tab);
+      if (e) void show(tab.id, e.url, e.view);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [asleep, tab, show]);
 
   const reload = useCallback(() => {
     if (current?.view === "youtube") setYtNonce((n) => ({ ...n, [tab.id]: (n[tab.id] ?? 0) + 1 }));
@@ -486,9 +530,10 @@ export default function Browser({ args, win }: AppProps) {
   useEffect(() => {
     if (startShown.current) return;
     startShown.current = true;
+    if (restored) return;
     const url = openRequest(args, win.createdAt, Date.now());
     if (url) setPending({ tabId: tabsState.activeId, url });
-  }, [args, win.createdAt, tabsState.activeId]);
+  }, [args, win.createdAt, tabsState.activeId, restored]);
 
   useEffect(() => {
     if (!pending) return;
@@ -590,10 +635,12 @@ export default function Browser({ args, win }: AppProps) {
   // A cloud session costs money every minute: release it when the window
   // closes or the tab goes away, not just on Stop.
   useEffect(() => {
-    const onHide = () => { const s = cloudRef.current; if (s) releaseBeacon(s.id, s.key); };
-    window.addEventListener("pagehide", onHide);
-    return () => { window.removeEventListener("pagehide", onHide); onHide(); cloudRef.current = null; };
-  }, []);
+    desk.open();
+    window.addEventListener("pagehide", desk.close);
+    // A page back from the back/forward cache may start one again.
+    window.addEventListener("pageshow", desk.open);
+    return () => { window.removeEventListener("pagehide", desk.close); window.removeEventListener("pageshow", desk.open); desk.close(); };
+  }, [desk]);
 
   /* ── right-click: a Browser section, contributed through the registry ── */
   const menuState = useRef({ tab, current, bookmarked, tabs: tabsState.tabs });
@@ -886,7 +933,7 @@ export default function Browser({ args, win }: AppProps) {
         {/* Frame and web tabs stay mounted while hidden, so switching tabs does not reload them. */}
         {tabsState.tabs.map((t) => {
           const e = currentEntry(t);
-          if (!e || (e.view !== "frame" && e.view !== "web" && e.view !== "computer")) return null;
+          if (!e || asleep.has(t.id) || (e.view !== "frame" && e.view !== "web" && e.view !== "computer")) return null;
           const hidden = t.id !== tab.id;
           const n = reloads[t.id] ?? 0;
           if (e.view === "computer") {
@@ -962,7 +1009,7 @@ export default function Browser({ args, win }: AppProps) {
 
         {tabsState.tabs.map((t) => {
           const e = currentEntry(t);
-          if (!e || e.view !== "youtube") return null;
+          if (!e || asleep.has(t.id) || e.view !== "youtube") return null;
           return (
             <YouTubeView
               key={`y${t.id}`}
@@ -1019,12 +1066,19 @@ export default function Browser({ args, win }: AppProps) {
                 </button>
               </div>
               <p className="text-[10.5px] text-[var(--muted)]">A deployment can instead set STEEL_API_KEY on the server.</p>
-              {cloudKey && !needsKey && <p className="text-[10.5px]">Key saved. Enter an address above to start a session.</p>}
+              {!needsKey && current && (
+                <button className="os-btn min-h-[28px] text-[11px]" onClick={() => void show(tab.id, current.url, "cloud")}>Reconnect with the server&apos;s key</button>
+              )}
             </div>
           </div>
         )}
         {view === "cloud" && !cloud && !busy && cloudKey && !needsKey && (
-          <Empty icon="browser" title="No cloud session" body="Enter an address and press Go to start a remote browser session." />
+          <Empty
+            icon="browser"
+            title="Cloud session stopped"
+            body="Reconnect opens this page in a new session, which uses your Steel credits until you stop it."
+            action={current && <button className="os-btn min-h-[40px]" data-variant="primary" onClick={() => void show(tab.id, current.url, "cloud")}>Reconnect</button>}
+          />
         )}
         {view === "reader" && reader && !busy && (
           <div ref={readerBox} className="h-full overflow-y-auto p-4">

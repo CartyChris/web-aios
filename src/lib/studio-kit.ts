@@ -45,8 +45,8 @@ export interface ConsoleEntry {
 export const BRIDGE_KEY = "__studio";
 
 /**
- * Put a script at the very top of the document that forwards console calls,
- * uncaught errors and unhandled rejections to the parent. `parentOrigin` is
+ * Put a script in front of the whole document, wherever its <head> is, that forwards
+ * console calls, uncaught errors and unhandled rejections to the parent. `parentOrigin` is
  * the only origin the messages are addressed to.
  */
 export function injectBridge(html: string, token: string, parentOrigin: string): string {
@@ -56,11 +56,7 @@ function s(l,a){try{var m={};m[C.k]=C.t;m.level=l;m.text=Array.prototype.map.cal
 ["error","warn","log","info"].forEach(function(l){var o=console[l];console[l]=function(){s(l,arguments);try{o&&o.apply(console,arguments)}catch(e){}}});
 addEventListener("error",function(e){s("error",[(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"")])});
 addEventListener("unhandledrejection",function(e){s("error",["Unhandled promise rejection: "+f(e.reason)])});})();</script>`;
-  const head = /<head[^>]*>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + script + html.slice(head.index + head[0].length);
-  const top = /<html[^>]*>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
-  if (top) return html.slice(0, top.index + top[0].length) + script + html.slice(top.index + top[0].length);
-  return script + html;
+  return `<!doctype html>${script}${html}`;
 }
 
 /** Accept a message only if it carries this run's token and a known level. */
@@ -181,6 +177,20 @@ export function hunks(d: readonly DiffLine[], context = 2): Array<DiffLine | { o
   });
   if (skipped && out.length) out.push({ op: "gap", skipped });
   return out;
+}
+
+/* ── generated media ─────────────────────────────────────────────────────── */
+
+const MEDIA_EXT: Record<string, string> = {
+  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "image/avif": "avif",
+  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+};
+
+/** A file name for a generated picture or video. The extension follows what came back, not what
+ *  was asked for: providers answer with JPEG or WebP as they like. */
+export function mediaName(prompt: string, id: string, kind: "image" | "video", mime?: string): string {
+  const stem = prompt.slice(0, 32).replace(/[^\p{L}\p{N}_ -]/gu, "").trim().replace(/\s+/g, "-") || id;
+  return `${stem}.${MEDIA_EXT[mime ?? ""] ?? (kind === "image" ? "png" : "mp4")}`;
 }
 
 /* ── build history ───────────────────────────────────────────────────────── */

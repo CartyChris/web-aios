@@ -27,15 +27,19 @@ export function extractLinks(text: string): string[] {
   return out;
 }
 
+/** A title can hold characters a file name cannot, so a link also names the file it would create. */
+const linkFile = (title: string): string => noteFileName(title).toLowerCase();
+
 export function resolveLink(title: string, notes: NoteLike[]): NoteLike | null {
   const k = title.trim().toLowerCase();
-  return notes.find((n) => noteTitle(n.name).toLowerCase() === k) ?? null;
+  const f = linkFile(title);
+  return notes.find((n) => noteTitle(n.name).toLowerCase() === k) ?? notes.find((n) => n.name.toLowerCase() === f) ?? null;
 }
 
 /** Notes that link to `target`, excluding the note itself. */
 export function backlinks(target: NoteLike, notes: NoteLike[]): NoteLike[] {
-  const k = noteTitle(target.name).toLowerCase();
-  return notes.filter((n) => n.path !== target.path && extractLinks(n.content).some((l) => l.toLowerCase() === k));
+  const k = noteTitle(target.name).toLowerCase(), f = target.name.toLowerCase();
+  return notes.filter((n) => n.path !== target.path && extractLinks(n.content).some((l) => l.toLowerCase() === k || linkFile(l) === f));
 }
 
 export interface TextStats { words: number; chars: number; lines: number; readingMin: number }
@@ -94,6 +98,6 @@ export function renderWikiLinks(text: string, exists: (title: string) => boolean
 
 /** A safe file name for a note title. */
 export function noteFileName(title: string): string {
-  const clean = title.replace(/[\/\\:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const clean = noteTitle(title.trim()).replace(/[\/\\:*?"<>|\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   return `${clean || "untitled"}.md`;
 }

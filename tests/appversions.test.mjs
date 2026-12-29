@@ -8,11 +8,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   makeVersion, appendVersion, prune, revertTo, diffVersions, currentVersion,
-  labelFor, byteSize, upgradePrompt, intentById, UPGRADE_INTENTS,
-  MAX_VERSIONS, MAX_VERSION_BYTES, looksLikeDocument, unfence, mergeFiles,
+  labelFor, byteSize, upgradePrompt, projectUpgradePrompt, intentById, UPGRADE_INTENTS,
+  MAX_VERSIONS, MAX_VERSION_BYTES, looksLikeDocument, unfence, mergeFiles, currentFiles, takeOut, putBack,
 } from "../.test-build/appversions.js";
+import { FILE_FORMAT, parseProjectFiles } from "../.test-build/scaffold.js";
 
 const T0 = 1_776_254_400_000;
 let n = 0;
@@ -371,4 +373,50 @@ test("merging files replaces what the model returned and keeps the rest", () => 
 test("merging an empty reply changes nothing", () => {
   const existing = [{ path: "a.js", content: "1" }];
   assert.deepEqual(mergeFiles(existing, []), existing);
+});
+
+/* ── unfence, when the document has fences of its own ────────────────────── */
+
+test("unfence keeps a document whole when it contains fences", () => {
+  const doc = "<!doctype html>\n<html><body><pre>\n```js\nlet a = 1;\n```\n</pre><p>end</p></body></html>";
+  assert.equal(unfence(doc), doc, "a bare document was cut to its own example");
+  assert.equal(unfence("```html\n" + doc + "\n```"), doc);
+  assert.equal(unfence("Here it is:\n\n```html\n" + doc + "\n```\nEnjoy!"), doc);
+  assert.equal(unfence("```html\n" + doc + "\n```\nRun it with:\n```sh\nopen index.html\n```"), doc, "stops at the first fence after the document ends");
+  assert.equal(unfence("```html\n<html><body>cut off"), "<html><body>cut off");
+  assert.equal(unfence("```html <p>hi</p>```"), "<p>hi</p>");
+});
+
+/* ── deleting an app, and taking it back ─────────────────────────────────── */
+
+test("an app that was deleted comes back in its place with its history", () => {
+  const apps = [{ id: "a" }, { id: "b" }, { id: "c" }], versions = { a: [v("1")], b: [v("2"), v("3")] };
+  const out = takeOut(apps, versions, "b");
+  assert.deepEqual([out.apps.map((x) => x.id), Object.keys(out.versions)], [["a", "c"], ["a"]]);
+  assert.deepEqual(putBack(out.apps, out.versions, out.removed), { apps, versions });
+  assert.equal(putBack(apps, versions, out.removed).apps, apps, "never twice");
+  assert.equal(takeOut(apps, versions, "gone"), null);
+});
+
+/* ── asking for a change to an app of several files ──────────────────────── */
+
+test("a project is shown to the model, and asked for, in the format its reply is read in", () => {
+  const files = [{ path: "index.html", content: "<div id=root></div>\n" }, { path: "src/App.tsx", content: "export default () => null;\n" }];
+  const prompt = projectUpgradePrompt("fix", "the button", files);
+  assert.match(prompt, /Specifically: the button/);
+  assert.deepEqual(parseProjectFiles(prompt.slice(prompt.indexOf("Current files:"))), files, "a model that answers the way the files are shown is understood");
+  assert.ok(prompt.includes(FILE_FORMAT));
+  assert.doesNotMatch(prompt, /^--- |ONE complete HTML document|no build step/m);
+});
+
+test("the preview of an upgraded project comes from its files, not from its bare index.html", () => {
+  const src = readFileSync(new URL("../src/lib/app-upgrade.ts", import.meta.url), "utf8");
+  assert.match(src, /buildPreview\(merged, app\.target \?\? ""\)\.html \?\? app\.html/);
+});
+
+test("downloading a one-page app gives the page as it is now, with the files it came with", () => {
+  const files = [{ path: "index.html", content: "old" }, { path: "README.md", content: "how" }];
+  assert.deepEqual(currentFiles({ kind: "html", html: "new", files }), [{ path: "index.html", content: "new" }, files[1]]);
+  assert.equal(currentFiles({ kind: "project", html: "built", files }), files, "a project's index.html is its source, not what was built");
+  assert.equal(currentFiles({ html: "x" }), undefined);
 });

@@ -4,7 +4,8 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "./follow-tabs";
 import type { TriggerSpec } from "@/lib/harness/types";
-import type { FireDecision } from "@/lib/harness/triggers";
+import { foldAttempt, type FireDecision } from "@/lib/harness/triggers";
+import { readTrigger, woken } from "@/lib/automations";
 
 /* ────────────────────────────────────────────────────────────────────────────
    What the OS remembers about triggers.
@@ -27,6 +28,8 @@ export interface TriggerAttempt {
   /** The rendered objective, when it fired. */
   objective?: string;
   runId?: string;
+  /** How often in a row this same refusal was made. */
+  times?: number;
 }
 
 interface TriggerState {
@@ -36,6 +39,8 @@ interface TriggerState {
    *  the moment it boots is not one you can leave open in a tab. */
   armed: boolean;
   save: (t: TriggerSpec) => void;
+  /** Change one that is still there. Does nothing for one deleted meanwhile. */
+  change: (id: string, fn: (t: TriggerSpec) => TriggerSpec) => void;
   remove: (id: string) => void;
   setEnabled: (id: string, enabled: boolean) => void;
   setArmed: (armed: boolean) => void;
@@ -53,19 +58,26 @@ export const useTriggers = create<TriggerState>()(
       attempts: [],
       armed: false,
       save: (t) => set((s) => ({ triggers: [t, ...s.triggers.filter((x) => x.id !== t.id)].slice(0, 100) })),
+      change: (id, fn) => set((s) => ({ triggers: s.triggers.map((x) => (x.id === id ? fn(x) : x)) })),
       remove: (id) => set((s) => ({ triggers: s.triggers.filter((x) => x.id !== id) })),
       setEnabled: (id, enabled) =>
-        set((s) => ({ triggers: s.triggers.map((x) => (x.id === id ? { ...x, enabled } : x)) })),
-      setArmed: (armed) => set({ armed }),
+        set((s) => ({ triggers: s.triggers.map((x) => (x.id === id ? { ...(enabled ? woken(x, Date.now()) : x), enabled } : x)) })),
+      setArmed: (armed) => set((s) => ({ armed, ...(armed && !s.armed ? { triggers: s.triggers.map((x) => woken(x, Date.now())) } : {}) })),
       // Capped at write time, like every growing array in this codebase.
-      recordAttempt: (a) => set((s) => ({ attempts: [a, ...s.attempts].slice(0, 300) })),
+      recordAttempt: (a) => set((s) => ({ attempts: foldAttempt(s.attempts, a, 300) })),
       markFired: (id, at) =>
         set((s) => ({
           triggers: s.triggers.map((x) => (x.id === id ? { ...x, firedCount: x.firedCount + 1, lastFiredAt: at } : x)),
         })),
       clearAttempts: () => set({ attempts: [] }),
     }),
-    { name: "webaios.triggers.v1", storage: createJSONStorage(() => localStorage) },
+    {
+      name: "webaios.triggers.v1", storage: createJSONStorage(() => localStorage),
+      merge: (raw, now) => {
+        const p = (raw ?? {}) as Partial<TriggerState>;
+        return { ...now, armed: p.armed === true, triggers: Array.isArray(p.triggers) ? p.triggers.flatMap((t) => readTrigger(t) ?? []) : [], attempts: Array.isArray(p.attempts) ? p.attempts.filter((a) => a && typeof a === "object") : [] };
+      },
+    },
   ),
 );
 followTabs(useTriggers);

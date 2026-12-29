@@ -9,6 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildPreview } from "../.test-build/preview.js";
+import { getTarget, mergeProject } from "../.test-build/scaffold.js";
 
 const f = (path, content) => ({ path, content });
 const importMapOf = (html) => JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
@@ -105,4 +106,65 @@ test("the generated document escapes a closing script tag hidden in source", () 
   ], "vite-vanilla");
   assert.ok(!out.html.includes('"</script><h1>escaped</h1>"'), "the raw sequence must not survive into the document");
   assert.ok(out.html.includes("<\\/script>"), "it should be escaped, not dropped");
+});
+
+/* ── imports that name the project's own files ───────────────────────────── */
+
+const linksOf = (html) => JSON.parse(html.match(/window\.__LINKS = (.*?);<\/script>/s)[1]);
+const headCss = (html) => /<style id="__projectcss">([\s\S]*?)<\/style>/.exec(html)[1];
+const nextApp = (extra = []) => buildPreview(mergeProject(getTarget("next-app").base("x"), [
+  f("app/layout.tsx", 'import "./globals.css";\nexport default function L({children}:{children:React.ReactNode}){return <html><body>{children}</body></html>}'),
+  f("app/globals.css", "body{background:rebeccapurple}"),
+  f("app/page.tsx", 'import Card from "@/components/Card";\nimport "./page.css";\nexport default function P(){return <Card/>}'),
+  f("app/page.css", "b{color:tomato}"),
+  f("components/Card.tsx", "export default function Card(){return <b>hi</b>}"),
+  ...extra,
+]), "next-app").html;
+
+test("an @/ import is the project's own file, not a package on the CDN", () => {
+  const html = nextApp();
+  assert.equal(importMapOf(html)["@/components/Card"], undefined);
+  assert.equal(linksOf(html)["app/page.tsx"]["@/components/Card"], "components/Card.tsx");
+});
+
+test("a Next.js app's globals.css is loaded, and a running module's own css is not loaded twice", () => {
+  const css = headCss(nextApp([f("app/about/about.css", "i{color:navy}"), f("app/about/page.tsx", 'import "./about.css";')]));
+  assert.match(css, /rebeccapurple/);
+  assert.doesNotMatch(css, /tomato/, "the loader adds this one when the page loads");
+  assert.doesNotMatch(css, /navy/, "another page's css is not global");
+});
+
+test("tsconfig paths are followed, comments and all", () => {
+  const html = buildPreview([
+    f("tsconfig.json", '{\n  // aliases\n  "compilerOptions": { "baseUrl": "./src", "paths": { "@/*": ["./*"], "ui": ["kit/index.ts"], "~lib/*": ["shared/*"], }, /* end */ },\n}'),
+    f("src/main.ts", 'import { a } from "@/a";\nimport { b } from "ui";\nimport { c } from "~lib/c";\nimport x from "ui-kit";\nimport { d } from "@/nope";'),
+    f("src/a.ts", ""), f("src/kit/index.ts", ""), f("src/shared/c.ts", ""),
+  ], "vite-react").html;
+  assert.deepEqual(linksOf(html)["src/main.ts"], { "@/a": "src/a.ts", ui: "src/kit/index.ts", "~lib/c": "src/shared/c.ts", "@/nope": null });
+  assert.deepEqual(Object.keys(importMapOf(html)), ["ui-kit"], "a missing file is not looked for on the CDN either");
+});
+
+test("without a tsconfig, @/ is the source folder", () => {
+  const html = buildPreview([f("src/main.ts", 'import "@/a";'), f("src/a.ts", "")], "vite-vanilla").html;
+  assert.equal(linksOf(html)["src/main.ts"]["@/a"], "src/a.ts");
+});
+
+test("a relative import finds its file the way a bundler does, and cannot leave the project", () => {
+  const html = buildPreview([
+    f("src/main.ts", 'import "./b/";\nimport "../lib/c.js";\nimport { d } from "../../../etc/d";\nexport * from "./e";\nconst p = import("./e");'),
+    f("src/b/index.ts", ""), f("lib/c.ts", ""), f("src/e.jsx", ""), f("etc/d.ts", ""),
+  ], "vite-vanilla").html;
+  assert.deepEqual(linksOf(html)["src/main.ts"], { "./b/": "src/b/index.ts", "../lib/c.js": "lib/c.ts", "../../../etc/d": null, "./e": "src/e.jsx" });
+});
+
+test("files that import each other do not hang the preview", () => {
+  assert.ok(buildPreview([f("src/main.ts", 'import "./a";'), f("src/a.ts", 'import "./main";')], "vite-vanilla").html);
+});
+
+test("a project whose code mentions <!--, <script and </script> still previews", () => {
+  const code = 'const open = "<!--", tag = "<script>", end = "</script>"; document.body.textContent = open + tag + end;';
+  const { html } = buildPreview([{ path: "src/main.ts", content: code }, { path: "package.json", content: "{}" }], "vite-ts");
+  const data = html.slice(html.indexOf("window.__FILES"), html.indexOf("</script>", html.indexOf("window.__FILES")));
+  assert.doesNotMatch(data, /<!--|<script|<\/script/i);
+  assert.equal(new Function("window", `${data}; return window.__FILES["src/main.ts"]`)({}), code);
 });

@@ -1,6 +1,6 @@
 import type {
   Correction, Criterion, DefinitionOfDone, DodVerdict, EvalBaseline, EvalDelta,
-  EvalResult, EvalSuiteResult, EvalTask, RunResult, RunTotals,
+  EvalResult, EvalSuiteResult, EvalTask, RunFlag, RunResult, RunTotals,
 } from "./types";
 import { dodValidate, evaluateDod, type JudgeFn } from "./dod";
 
@@ -55,6 +55,7 @@ function sumTotals(list: RunTotals[]): RunTotals {
     tokensIn: a.tokensIn + t.tokensIn,
     tokensOut: a.tokensOut + t.tokensOut,
     costUsd: a.costUsd + t.costUsd,
+    ...(a.priceUnknown || t.priceUnknown ? { priceUnknown: true as const } : {}),
     ms: a.ms + t.ms,
   }), { ...ZERO_TOTALS });
 }
@@ -431,7 +432,7 @@ function inferToolName(text: string): string | null {
  *  justify. A generic fallback like appending "for a segment that does not
  *  exist" would make this never throw, and a `taskFromFailure` that always
  *  succeeds produces regression tests whose anti-case nobody ever read. */
-function mutateObjective(objective: string): { objective: string; reason: string } | null {
+export function antiCaseFor(objective: string): { objective: string; reason: string } | null {
   const period = /\b(?:19|20)\d{2}(?:Q[1-4]|-(?:0[1-9]|1[0-2]))?\b/.exec(objective);
   if (period) {
     const found = period[0];
@@ -475,6 +476,18 @@ function mutateObjective(objective: string): { objective: string; reason: string
   return null;
 }
 
+/** What of a run the test is built from. A full RunResult is one; so is the
+ *  short record kept after a reload. */
+export interface FailedRun {
+  runId: string;
+  objective: string;
+  fingerprint: string;
+  startedAt: number;
+  totals: { steps: number };
+  steps: Array<{ index: number; tool?: unknown }>;
+  flags: RunFlag[];
+}
+
 /**
  * Turn a run someone judged wrong into a golden task, in one call.
  *
@@ -484,7 +497,13 @@ function mutateObjective(objective: string): { objective: string; reason: string
  * or identifier to mutate has no anti-case, which would make a regression test
  * that cannot fail — the exact thing this module exists to refuse.
  */
-export function taskFromFailure(run: RunResult, c: Correction, dodTemplate: DefinitionOfDone): EvalTask {
+export function taskFromFailure(
+  run: FailedRun,
+  c: Correction,
+  dodTemplate: DefinitionOfDone,
+  /** Written by a person, for an objective nothing can be derived from. */
+  writtenAnti?: EvalTask["anti"],
+): EvalTask {
   if (!c.correctedBy.trim()) {
     throw new Error("Correction.correctedBy is empty. An unsigned correction is an opinion, not a decision.");
   }
@@ -524,7 +543,7 @@ export function taskFromFailure(run: RunResult, c: Correction, dodTemplate: Defi
   const stepFlag = run.flags.find((f) => f.stepIndex === c.wrongStepIndex);
   const inferred = inferToolName(`${c.whatWasWrong} ${c.expected}`);
 
-  let stepCriterion: Criterion;
+  let stepCriterion: Criterion | null = null;
   if (step && !step.tool && inferred) {
     stepCriterion = {
       id: "c-wrong-step",
@@ -545,10 +564,11 @@ export function taskFromFailure(run: RunResult, c: Correction, dodTemplate: Defi
       weight: 2,
       required: true,
     };
-  } else {
+  } else if (run.totals.steps > 1) {
     // Strictly fewer steps than the failing run took. Equal would let the
-    // identical wander through.
-    const cap = Math.max(1, run.totals.steps - 1);
+    // identical wander through. A run that answered in one step did not wander:
+    // holding the replay to one step would fail it for looking the answer up.
+    const cap = run.totals.steps - 1;
     stepCriterion = {
       id: "c-wrong-step",
       label: `At most ${cap} steps`,
@@ -560,7 +580,7 @@ export function taskFromFailure(run: RunResult, c: Correction, dodTemplate: Defi
     };
   }
 
-  const anti = mutateObjective(run.objective);
+  const anti = writtenAnti ?? antiCaseFor(run.objective);
   if (!anti) {
     throw new Error(
       `Cannot build an anti-case for "${run.objective}": it holds no date, number, quoted term or `
@@ -578,7 +598,7 @@ export function taskFromFailure(run: RunResult, c: Correction, dodTemplate: Defi
   const dod: DefinitionOfDone = {
     id: `dod-${id}`,
     label: `Regression from ${run.runId}: ${c.whatWasWrong}`.slice(0, 120),
-    criteria: [...inherited, expectedCriterion, stepCriterion],
+    criteria: [...inherited, expectedCriterion, ...(stepCriterion ? [stepCriterion] : [])],
     passThreshold: dodTemplate.passThreshold,
     owner: dodTemplate.owner && dodTemplate.owner !== "unassigned" ? dodTemplate.owner : c.correctedBy,
   };
@@ -611,7 +631,7 @@ export function taskFromFailure(run: RunResult, c: Correction, dodTemplate: Defi
 
 /* ── The report ──────────────────────────────────────────────────────────── */
 
-const usd = (n: number): string => `$${n.toFixed(4)}`;
+const cost = (t: RunTotals): string => `$${t.costUsd.toFixed(4)}${t.priceUnknown ? " (price unknown, a cautious stand-in)" : ""}`;
 
 export function suiteToMarkdown(r: EvalSuiteResult): string {
   const lines: string[] = [];
@@ -623,7 +643,7 @@ export function suiteToMarkdown(r: EvalSuiteResult): string {
     `${r.passed} passed · ${r.failed} failed · ${r.nonDiscriminating} non-discriminating `
     + `· ${r.rejected.length} rejected`,
   );
-  lines.push(`${usd(r.totals.costUsd)} over ${r.totals.steps} steps and ${r.totals.llmCalls} model calls.`);
+  lines.push(`${cost(r.totals)} over ${r.totals.steps} steps and ${r.totals.llmCalls} model calls.`);
   lines.push("");
 
   if (r.stale) {
@@ -639,7 +659,7 @@ export function suiteToMarkdown(r: EvalSuiteResult): string {
   for (const res of r.results) {
     lines.push(
       `| \`${res.taskId}\` | ${res.pass ? "yes" : "no"} | ${res.antiPass ? "NO" : "yes"} `
-      + `| ${res.discriminates ? "yes" : "no"} | ${res.totals.steps} | ${usd(res.totals.costUsd)} |`,
+      + `| ${res.discriminates ? "yes" : "no"} | ${res.totals.steps} | ${cost(res.totals)} |`,
     );
   }
   lines.push("");

@@ -1,4 +1,5 @@
 import type { TriggerEvent, TriggerKind, TriggerSpec } from "./types";
+import { DAY, WEEKDAYS, floorDay, momentOf, wallOf } from "../recur";
 
 /* ────────────────────────────────────────────────────────────────────────────
    Layer 1 — triggers.
@@ -31,7 +32,10 @@ import type { TriggerEvent, TriggerKind, TriggerSpec } from "./types";
 
 export type Schedule =
   | { kind: "every"; ms: number }
-  | { kind: "at"; hour: number; minute: number };
+  /** `days`: only these, 0 Sunday. Every day if absent. */
+  | { kind: "at"; hour: number; minute: number; days?: number[] }
+  /** What the clock reads then, in the form of lib/recur.ts. */
+  | { kind: "once"; wall: number };
 
 const UNIT_MS: Record<string, number> = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 
@@ -55,15 +59,49 @@ export function parseSchedule(match: string): { ok: true; schedule: Schedule } |
     return { ok: true, schedule: { kind: "every", ms } };
   }
 
-  const at = src.match(/^at:(\d{1,2}):(\d{2})$/);
+  const at = src.match(/^at:(\d{1,2}):(\d{2})(?: ([a-z]{2}(?:,[a-z]{2})*))?$/);
   if (at) {
     const hour = Number(at[1]);
     const minute = Number(at[2]);
     if (hour > 23 || minute > 59) return { ok: false, error: `"${match}": ${hour}:${minute} is not a time of day.` };
-    return { ok: true, schedule: { kind: "at", hour, minute } };
+    if (!at[3]) return { ok: true, schedule: { kind: "at", hour, minute } };
+    const days = at[3].toUpperCase().split(",").map((d) => WEEKDAYS.indexOf(d));
+    if (days.includes(-1)) return { ok: false, error: `"${match}": days are ${WEEKDAYS.join(", ")}.` };
+    return { ok: true, schedule: { kind: "at", hour, minute, days } };
+  }
+
+  const once = src.match(/^once:(\d{4}-\d{2}-\d{2})t(\d{2}:\d{2})$/);
+  if (once) {
+    const text = `${once[1]}T${once[2]}:00.000Z`, wall = Date.parse(text);
+    // The 31st of February parses in some engines, as March.
+    if (!Number.isFinite(wall) || new Date(wall).toISOString() !== text) return { ok: false, error: `"${match}" is not a date and time.` };
+    return { ok: true, schedule: { kind: "once", wall } };
   }
 
   return { ok: false, error: `"${match}" is not a schedule. Use every:15m, every:2h or at:09:30.` };
+}
+
+/** The times a schedule names, as opposed to one that counts from its last run. */
+export type Timetable = Exclude<Schedule, { kind: "every" }>;
+
+/** Worked out on wall-clock time, so 08:00 stays 08:00 when the clocks change (lib/recur.ts). */
+function* slots(s: Timetable, from: number, step: 1 | -1): Generator<number> {
+  if (s.kind === "once") { yield momentOf(s.wall); return; }
+  const today = floorDay(wallOf(from)), time = (s.hour * 60 + s.minute) * 60_000;
+  for (let i = 0; i <= 8; i++) {
+    const day = today + step * i * DAY;
+    if (!s.days || s.days.includes(new Date(day).getUTCDay())) yield momentOf(day + time);
+  }
+}
+/** The first time strictly after a moment, or null when there is none. */
+export function slotAfter(s: Timetable, t: number): number | null {
+  for (const at of slots(s, t, 1)) if (at > t) return at;
+  return null;
+}
+/** The last time at or before a moment, or null. */
+export function slotBefore(s: Timetable, t: number): number | null {
+  for (const at of slots(s, t, -1)) if (at <= t) return at;
+  return null;
 }
 
 /**
@@ -77,6 +115,16 @@ export function parseSchedule(match: string): { ok: true; schedule: Schedule } |
 export function nextDue(schedule: Schedule, lastFiredAt: number | undefined, now: number): number {
   if (schedule.kind === "every") {
     return lastFiredAt === undefined ? now : lastFiredAt + schedule.ms;
+  }
+  if (schedule.kind === "once") {
+    const at = momentOf(schedule.wall);
+    return lastFiredAt !== undefined && lastFiredAt >= at ? Infinity : at;
+  }
+  if (schedule.days) {
+    // As below: today's still arrives late, an earlier day's does not.
+    const last = slotBefore(schedule, now), midnight = momentOf(floorDay(wallOf(now)));
+    if (last !== null && last >= midnight && (lastFiredAt === undefined || lastFiredAt < last)) return last;
+    return slotAfter(schedule, now) ?? Infinity;
   }
   const d = new Date(now);
   const today = new Date(d.getFullYear(), d.getMonth(), d.getDate(), schedule.hour, schedule.minute, 0, 0).getTime();
@@ -314,6 +362,8 @@ export interface FireInput {
   now: number;
   dedupeMs: number;
   ledger: DedupeLedger;
+  /** Someone pressed Test: a schedule fires although its time has not come. */
+  ignoreDue?: boolean;
 }
 
 /**
@@ -341,7 +391,7 @@ export function decideFire(input: FireInput): FireDecision {
   if (kind === "file" && !pathMatches(spec.match, signal)) {
     return { fire: false, reason: "no_match", detail: `"${signal}" is not under "${spec.match}".` };
   }
-  if (kind === "schedule" && !isDue(spec, now)) {
+  if (kind === "schedule" && !input.ignoreDue && !isDue(spec, now)) {
     return { fire: false, reason: "no_match", detail: "Not due yet." };
   }
 
@@ -352,6 +402,18 @@ export function decideFire(input: FireInput): FireDecision {
 
   const event: TriggerEvent = { triggerId: spec.id, kind, at: now, payload, dedupeKey };
   return { fire: true, event, objective: renderObjective(spec.objectiveTemplate, event) };
+}
+
+/** Add a decision to the record, newest first.
+ *
+ *  A refusal that only repeats the trigger's last one is counted on the same
+ *  line. A schedule is looked at every 20 seconds, and at a line each "Not due
+ *  yet." pushed everything else out of the record within two hours. */
+export function foldAttempt<A extends { triggerId: string; fired: boolean; reason: string; detail: string; times?: number }>(list: A[], a: A, cap: number): A[] {
+  const i = list.findIndex((x) => x.triggerId === a.triggerId);
+  const last = list[i];
+  const again = last && !a.fired && !last.fired && last.reason === a.reason && last.detail === a.detail;
+  return [again ? { ...a, times: (last.times ?? 1) + 1 } : a, ...(again ? list.filter((_, k) => k !== i) : list)].slice(0, cap);
 }
 
 /** A trigger the UI can show as new. Kept here so the defaults live beside the

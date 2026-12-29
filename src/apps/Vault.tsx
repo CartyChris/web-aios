@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
-import { followTabs } from "@/kernel/follow-tabs";
+import { useVault } from "@/kernel/vault";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
-import { uid, relTime, download } from "@/lib/format";
+import { relTime, download } from "@/lib/format";
 import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
+import { relevant } from "@/lib/recall";
+import { KINDS, type Memory } from "@/lib/vault";
+import { takeTags } from "@/lib/tasks";
+import { useAsked, useReveal } from "./_asked";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
@@ -23,52 +25,15 @@ import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
    automatic, because silently forgetting is worse than remembering too much.
    ──────────────────────────────────────────────────────────────────────────── */
 
-export interface Memory {
-  id: string;
-  text: string;
-  kind: "note" | "fact" | "preference" | "reflection" | "event";
-  tags: string[];
-  ts: number;
-  /** Reflections cite the entries they were distilled from. */
-  sources?: string[];
-  pinned?: boolean;
-}
-
-interface VaultState {
-  memories: Memory[];
-  add: (m: Omit<Memory, "id" | "ts">) => string;
-  patch: (id: string, p: Partial<Memory>) => void;
-  remove: (id: string) => void;
-  clear: () => void;
-}
-
-export const useVault = create<VaultState>()(
-  persist(
-    (set) => ({
-      memories: [],
-      add: (m) => {
-        const id = uid("mem");
-        set((s) => ({ memories: [{ ...m, id, ts: Date.now() }, ...s.memories] }));
-        return id;
-      },
-      patch: (id, p) => set((s) => ({ memories: s.memories.map((m) => (m.id === id ? { ...m, ...p } : m)) })),
-      remove: (id) => set((s) => ({ memories: s.memories.filter((m) => m.id !== id) })),
-      clear: () => set({ memories: [] }),
-    }),
-    { name: "webaios.vault.v1", storage: createJSONStorage(() => localStorage) },
-  ),
-);
-followTabs(useVault);
-
-const KINDS: Memory["kind"][] = ["note", "fact", "preference", "reflection", "event"];
-
-export default function Vault({}: AppProps) {
+export default function Vault({ args, win }: AppProps) {
   const vault = useVault();
   const [tab, setTab] = useState("stream");
   const [input, setInput] = useState("");
   const [kind, setKind] = useState<Memory["kind"]>("note");
   const [q, setQ] = useState("");
   const [recall, setRecall] = useState("");
+  /** How much of the vault the last answer was read from. */
+  const [looked, setLooked] = useState({ read: 0, of: 0 });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
@@ -83,8 +48,8 @@ export default function Vault({}: AppProps) {
   const capture = useCallback(() => {
     if (!input.trim()) return;
     // #tags are pulled out of the text so capture stays one keystroke.
-    const tags = [...input.matchAll(/#(\w+)/g)].map((m) => m[1]);
-    vault.add({ text: input.replace(/#\w+/g, "").trim(), kind, tags });
+    const { text, tags } = takeTags(input);
+    vault.add({ text: text || input.trim(), kind, tags });
     setInput("");
   }, [input, kind, vault]);
 
@@ -126,9 +91,8 @@ Rules:
     if (!q.trim()) return;
     setBusy("recall"); setError(null); setRecall("");
     try {
-      // Reflections first — they are the distilled layer and the most useful
-      // context per token.
-      const pool = [...vault.memories].sort((a, b) => (a.kind === "reflection" ? -1 : 1) - (b.kind === "reflection" ? -1 : 1)).slice(0, 60);
+      const pool = relevant(vault.memories, q, Date.now());
+      setLooked({ read: pool.length, of: vault.memories.length });
       const res = await ask({
         messages: [{ role: "user", content: `Question: ${q}\n\nMemory:\n${pool.map((m) => `[${m.kind}] ${m.text}`).join("\n")}` }],
         system: "Answer the question using only what the memory contains. Cite the entries you used. If the memory does not answer it, say so plainly instead of filling the gap.",
@@ -142,6 +106,13 @@ Rules:
   }, [q, vault.memories]);
 
   const streamRef = useRef<HTMLDivElement>(null);
+  // Show one memory, whatever the list was filtered to: { id }.
+  const [found, reveal] = useReveal(streamRef, "data-memory-id");
+  useAsked({ win, args }, useCallback((id: string) => {
+    if (!useVault.getState().memories.some((m) => m.id === id)) return;
+    setTab("stream"); setFilter("all"); setQ("");
+    reveal(id);
+  }, [reveal]), "id");
   // Removing a memory is permanent in the store, so the last one removed can be put back.
   const [undo, setUndo] = useState<{ m: Memory; index: number } | null>(null);
   const forget = useCallback((m: Memory) => {
@@ -248,7 +219,7 @@ Rules:
                 </div>
               )}
               {filtered.map((m) => (
-                <div key={m.id} data-memory-id={m.id} className={cn("os-card !py-2", m.kind === "reflection" && "!border-[var(--accent2)]")}>
+                <div key={m.id} data-memory-id={m.id} className={cn("os-card !py-2", m.kind === "reflection" && "!border-[var(--accent2)]", found === m.id && "ring-2 ring-[var(--accent)]")}>
                   <div className="flex items-start gap-2">
                     <span className="os-chip mt-0.5 shrink-0 !px-1.5 !py-0 !text-[9.5px]">{m.kind}</span>
                     <div className="min-w-0 flex-1">
@@ -271,11 +242,11 @@ Rules:
         {tab === "recall" && (
           recall ? (
             <div className="mx-auto max-w-3xl">
-              <div className="mb-2 flex justify-end"><CopyButton text={recall} /></div>
+              <div className="mb-2 flex items-center justify-between gap-2"><span className="text-[11px] text-[var(--muted)]">{looked.read < looked.of ? `Answered from the ${looked.read} most relevant of ${looked.of} memories.` : `Answered from all ${looked.of} memories.`}</span><CopyButton text={recall} /></div>
               <Markdown text={recall} />
             </div>
           ) : (
-            <Empty icon="search" title="Ask the vault" body="Recall searches the reflection layer first, then the raw stream, and answers only from what is stored." />
+            <Empty icon="search" title="Ask the vault" body="Recall reads the memories closest to your question, pinned and recent ones first among equals, and answers only from them." />
           )
         )}
       </div>

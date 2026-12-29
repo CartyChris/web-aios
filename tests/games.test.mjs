@@ -111,3 +111,51 @@ test("starfall: it can be lost, a moving ship outlasts a still one, and frame ra
   assert.ok(still < 240 && moving > still, `still ${still}, moving ${moving}`);
   const g = F.begin(rng(1)); F.step(g, { dx: 1, dy: 0 }, 0.2); const h = F.begin(rng(1)); for (let i = 0; i < 12; i++) F.step(h, { dx: 1, dy: 0 }, 0.2 / 12); assert.ok(Math.abs(g.x - h.x) < 1);
 });
+import * as G from "../.test-build/games/chess-game.js";
+test("chess: an en passant square nobody can use does not hide a threefold repetition", () => {
+  const line = ["e2e4", "g8f6", "g1f3", "f6g8", "f3g1", "g8f6", "g1f3", "f6g8", "f3g1"], plies = G.replay(line);
+  assert.equal(C.result(plies.at(-1).pos, plies.map((p) => C.key(p.pos))), "repetition", "the position after 1.e4, for the third time");
+  // Here black can take on d3, so the square is part of the position.
+  assert.match(C.key(C.fromFen("4k3/8/8/8/3Pp3/8/8/4K3 b - d3 0 1")), / d3$/);
+});
+test("chess: a promotion picked after Undo is refused instead of losing the game", () => {
+  const line = ["a2a4", "b7b5", "a4b5", "a7a6", "b5a6", "h7h6", "a6a7", "h6h5"], picked = C.moves(G.replay(line).at(-1).pos).find((m) => m.promo);
+  const undone = line.slice(0, -2);
+  assert.equal(G.addMove(undone, G.replay(undone).at(-1).pos, picked), null);
+  assert.ok(G.replay(G.addMove(line, G.replay(line).at(-1).pos, picked)));
+});
+test("chess: PGN goes out and comes back, and other programs' files open", () => {
+  // Every kind of move, from machine-made games.
+  for (let seed = 1; seed <= 12; seed++) {
+    const r = rng(seed), line = []; let p = C.fromFen(C.START);
+    for (let i = 0; i < 120; i++) { const all = C.moves(p); if (!all.length) break; const m = all[Math.floor(r() * all.length)]; line.push(G.uci(m)); p = C.make(p, m); }
+    const pgn = G.toPgn(G.replay(line), null, { white: 'A "B"\n[x]', black: "C", date: "2026.12.29" });
+    assert.deepEqual(G.fromPgn(pgn).line, line); assert.ok(pgn.split("\n").every((l) => l.length < 80));
+  }
+  const g = G.fromPgn('[Event "?"]\n[White "Morphy, Paul"]\n[Black "?"]\n\n1.e4 {best (by test)} e5 2. Ng1f3! d6 ; a comment\n(2... Nc6 3. Bb5 (3. Bc4)) 3.d4 $1 Bg4 4.dxe5 Bxf3 5.Qxf3 dxe5 6.Bc4 Nf6 7.Qb3 Qe7 8.Nc3 c6 9.Bg5 b5 10.Nxb5 cxb5 11.Bxb5+ Nbd7 12.0-0-0 Rd8 13.Rxd7 Rxd7 14.Rd1 Qe6 15.Bxd7+ Nxd7 16.Qb8+ Nxb8 17.Rd8# 1-0\n\n[Event "second"]\n1. d4 *');
+  assert.equal(g.line.length, 33); assert.equal(g.white, "Morphy, Paul");
+  const end = G.replay(g.line), mate = C.result(end.at(-1).pos);
+  assert.equal(mate, "checkmate"); assert.match(G.toPgn(end, mate, { white: "a", black: "b", date: "?" }), /17\. Rd8# 1-0\n$/);
+  assert.match(G.fromPgn("1. e4 e5 2. Ke3").error, /Move 2 \(Ke3\)/);
+  assert.match(G.fromPgn('[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n1. e4').error, /set-up/);
+  for (const bad of ["", "hello world", "{", "((((", "[", "}".repeat(5000), "(".repeat(100000)]) assert.ok(G.fromPgn(bad).error, bad.slice(0, 9));
+});
+test("sudoku: nothing can be filled in while the clock is stopped, and P starts it again", () => {
+  for (const k of ["5", "0", "Backspace", "n", "u", "ArrowUp"]) { assert.ok(D.keyMove(k, false), k); assert.equal(D.keyMove(k, true), null, k); }
+  assert.equal(D.keyMove("p", true), "pause"); assert.equal(D.keyMove("P", false), "pause");
+  assert.deepEqual([D.keyMove("ArrowDown", false), D.keyMove("7", false), D.keyMove("Delete", false), D.keyMove("x", false)], [{ step: 9 }, { put: 7 }, { put: 0 }, null]);
+});
+test("solitaire: a saved game comes back, a damaged one does not, and a win counts once", () => {
+  let t = { g: S.deal(rng(4), 3), past: [], scored: false };
+  for (let i = 0; i < 90; i++) { const h = S.hint(t.g); if (!h) break; t = S.advance(t, h === "turn" ? S.turn(t.g) : S.play(t.g, h)).table; }
+  const back = S.readTable(JSON.parse(JSON.stringify(t)));
+  assert.deepEqual(back.g, t.g); assert.deepEqual(back.past, t.past.slice(-S.KEEP)); assert.equal(back.g.draw, 3);
+  const g = JSON.parse(JSON.stringify(t.g));
+  for (const bad of [null, 3, {}, { ...g, stock: [...g.stock, 0] }, { ...g, cols: g.cols.map((c) => ({ ...c, down: 60 })) }, { ...g, home: [[5], [], [], []] }, { ...g, waste: ["1"] }, { ...g, moves: null }]) assert.equal(S.readTable({ g: bad }), null);
+  const suits = (n) => [0, 1, 2, 3].map((s) => Array.from({ length: s ? 13 : n }, (_, i) => s * 13 + i));
+  const near = { stock: [], waste: [], home: suits(12), cols: [{ cards: [12], down: 0 }, ...Array.from({ length: 6 }, () => ({ cards: [], down: 0 }))], draw: 1, moves: 9, score: 500 };
+  const last = S.play(near, { from: "c0", to: "f0", count: 1 }), one = S.advance({ g: near, past: [], scored: false }, last);
+  assert.equal(one.win, true);
+  const undone = { ...one.table, g: one.table.past.at(-1), past: [] };
+  assert.equal(S.advance(undone, last).win, false, "undo and finish again");
+});

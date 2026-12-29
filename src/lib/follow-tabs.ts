@@ -82,6 +82,8 @@ export interface FollowOptions<S> {
   /** Puts a live tab's saved state into this one, when the store's `merge` does more than that
    *  (it also runs on a reload, where nothing can still be running). */
   load?: (saved: unknown, current: S) => S;
+  /** Fields to write next to the saved state, for a version of the app that looks for them there. */
+  beside?: (s: S) => object;
 }
 export interface TabStorage {
   read: (name: string) => string | null;
@@ -113,7 +115,7 @@ function stateOf(raw: string, version: number): unknown {
 
 /** Call once, right after the store is made. Returns what to call when another tab may have
  *  saved; that says whether it changed anything here. */
-export function follow<S extends object>(store: Followed<S>, { own = [], held, load }: FollowOptions<S>, { read, newId, beforeWrite }: TabStorage): () => boolean {
+export function follow<S extends object>(store: Followed<S>, { own = [], held, load, beside }: FollowOptions<S>, { read, newId, beforeWrite }: TabStorage): () => boolean {
   const options = store.persist.getOptions() as Required<PersistOptions<S, unknown>>;
   const { name, version } = options, storage = options.storage!, into = load ?? options.merge;
   const saved = (s: S) => options.partialize({ ...s }) as Fields;
@@ -155,7 +157,7 @@ export function follow<S extends object>(store: Followed<S>, { own = [], held, l
     pull();
     owed = false;
     const state = saved(store.getState()), ids = [newId(), ...past].slice(0, PAST);
-    return { value: { state, version, past: ids } as StorageValue<unknown>, done: (raw: string | null) => agree(raw, ids, state) };
+    return { value: { ...beside?.(store.getState()), state, version, past: ids } as StorageValue<unknown>, done: (raw: string | null) => agree(raw, ids, state) };
   };
   const save = (k: string, v: StorageValue<unknown>) => {
     if (beforeWrite) return storage.setItem(k, v);

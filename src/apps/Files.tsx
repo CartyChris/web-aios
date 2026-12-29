@@ -2,15 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVFS, type VNode, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
-import { useWM } from "@/kernel/wm";
+import { openFile } from "@/kernel/openfile";
+import { useSettings } from "@/kernel/settings";
 import { bus } from "@/kernel/bus";
 import { getApp } from "@/kernel/registry";
-import { appForPath } from "@/lib/office/files";
+import { appForPath } from "@/lib/office/kinds";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
 import type { Entry, MenuSection } from "@/lib/ctxmenu";
 import type { AppProps } from "@/kernel/types";
 import { bytes, relTime, download } from "@/lib/format";
 import { downloadZip } from "@/lib/zip";
+import { downloadBytes } from "./office/common";
+import { MAX_IMPORT, MAX_BINARY, freeName, decodeText, fileContent } from "@/lib/import-file";
 import {
   TRASH, breadcrumbs, childrenOf, sortEntries, planMove, planRename, planTrash, planRestore, listTrash,
   uniquePath, previewKind, imageSrc, isTrashed, dirOf, joinPath, type DirEntry, type Plan, type SortKey,
@@ -22,6 +25,21 @@ import { Icon } from "@/shell/icons";
 
 const DRAG_TYPE = "application/x-aios-paths";
 const notify = (title: string, kind: "success" | "warn" | "info" = "success") => bus.emit("notify", { title, kind });
+/** Download a file as what it is: a picture stored as a data: URL leaves as a picture. */
+const downloadNode = (n: VNode) => downloadBytes(n.name, fileContent(n.name, n.content), n.mime);
+const zipEntry = (n: VNode, path: string) => ({ path, content: fileContent(n.name, n.content) });
+const readDataUrl = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
+
+/** Put a file on the desktop, in the first free slot of the same grid the launcher pins to. */
+function pinToDesktop(path: string) {
+  const { desktopItems, addDesktopItem } = useSettings.getState();
+  const name = path.split("/").pop() ?? path;
+  if (desktopItems.some((d) => d.kind === "file" && d.ref === path)) { notify(`${name} is already on the desktop`, "info"); return; }
+  const taken = new Set(desktopItems.map((d) => `${d.x},${d.y}`));
+  const slots = Array.from({ length: 96 }, (_, i) => ({ x: 24 + Math.floor(i / 8) * 92, y: 56 + (i % 8) * 100 }));
+  addDesktopItem({ kind: "file", ref: path, ...(slots.find((p) => !taken.has(`${p.x},${p.y}`)) ?? slots[0]) });
+  notify(`Pinned ${name} to the desktop`);
+}
 type View = "list" | "grid" | "groups";
 
 /** Files — one view over everything every app has stored.
@@ -30,14 +48,17 @@ type View = "list" | "grid" | "groups";
  *  onto a folder to move, preview in place, and delete to a trash that can be
  *  restored from. Nothing here deletes permanently: "Move to trash" is a
  *  rename into /.trash, and Restore is the inverse rename (src/lib/vfsops.ts). */
-export default function Files({}: AppProps) {
+export default function Files({ args }: AppProps) {
   const vfs = useVFS();
-  const wm = useWM();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
-  const [cwd, setCwd] = useState("/");
+  // The folder another app pointed this window at. Followed again when it points somewhere else.
+  const argPath = typeof args?.path === "string" && args.path.startsWith("/") ? args.path : "/";
+  const [cwd, setCwd] = useState(argPath);
+  const [seen, setSeen] = useState(argPath);
+  if (seen !== argPath) { setSeen(argPath); setCwd(argPath); setPicked([]); setSel(null); }
   const [view, setView] = useState<View>("list");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -86,40 +107,46 @@ export default function Files({}: AppProps) {
   const importFiles = useCallback(
     async (files: FileList | null) => {
       if (!files?.length) return;
-      let n = 0;
+      let n = 0, renamed = 0;
+      const failed: string[] = [];
       const target = inTrash ? "/imported" : cwd === "/" ? "/imported" : cwd;
+      const add = (name: string, content: string, mime?: string) => {
+        const wanted = joinPath(target, name);
+        // An import never replaces a file: one of the same name goes in as "name 2.ext".
+        const p = freeName(Object.keys(useVFS.getState().nodes), wanted);
+        if (p !== wanted) renamed++;
+        vfs.write(p, content, { appId: "files", ...(mime ? { mime } : {}) });
+        n++;
+      };
       for (const f of Array.from(files)) {
-        if (f.size > 2 * 1024 * 1024) { setError(`${f.name} is over the 2 MB per-file limit for browser storage.`); continue; }
+        if (f.size > MAX_IMPORT) { failed.push(`${f.name} is over the 2 MB per-file limit for browser storage.`); continue; }
         try {
           // Images are kept as data URLs so the preview can show them; text is kept as text.
-          if (f.type.startsWith("image/")) {
-            const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
-            vfs.write(joinPath(target, f.name), url, { appId: "files", mime: f.type });
-            n++;
+          if (f.type.startsWith("image/")) { add(f.name, await readDataUrl(f), f.type); continue; }
+          const text = decodeText(new Uint8Array(await f.arrayBuffer()));
+          if (text === null) {
+            if (f.size > MAX_BINARY) { failed.push(`${f.name} is over the 1.5 MB limit for files that are not text or pictures.`); continue; }
+            add(f.name, await readDataUrl(f), f.type || "application/octet-stream");
             continue;
           }
-          const text = await f.text();
           // A previously exported backup is restored rather than stored as one blob.
           if (f.name.endsWith(".json") && text.includes("__webaios")) {
             const parsed = JSON.parse(text);
             if (parsed.vfs?.nodes || parsed.nodes) { n += vfs.importAll(JSON.stringify(parsed.vfs ?? parsed)); continue; }
           }
-          vfs.write(joinPath(target, f.name), text, { appId: "files" });
-          n++;
-        } catch { setError(`${f.name} could not be read.`); }
+          add(f.name, text);
+        } catch { failed.push(`${f.name} could not be read.`); }
       }
-      if (!n) return;
-      if (vfsSaved()) notify(`Imported ${n} file${n === 1 ? "" : "s"}`);
-      else setError(`${n} imported file${n === 1 ? "" : "s"} could not be saved. ${NOT_SAVED}`);
+      if (n) {
+        if (vfsSaved()) notify(`Imported ${n} file${n === 1 ? "" : "s"}${renamed ? `, ${renamed} under a new name because the name was taken` : ""}`);
+        else failed.push(`${n} imported file${n === 1 ? "" : "s"} could not be saved. ${NOT_SAVED}`);
+      }
+      if (failed.length) setError(failed.join(" "));
     },
     [vfs, cwd, inTrash],
   );
 
-  const openIn = useCallback((path: string, appId?: string) => {
-    const app = appId ?? appForPath(path) ?? (path.endsWith(".md") || path.endsWith(".txt") ? "notes" : "ide");
-    const m = getApp(app);
-    wm.open(app, { title: path.split("/").pop(), icon: m?.icon ?? app, size: m?.defaultSize, args: { path } });
-  }, [wm]);
+  const openIn = useCallback((path: string, appId?: string) => { openFile(path, { appId }); }, []);
 
   const openEntry = useCallback((e: { path: string; kind: "file" | "dir" }) => {
     if (e.kind === "dir") { setCwd(e.path); setPicked([]); setSel(null); }
@@ -180,9 +207,9 @@ export default function Files({}: AppProps) {
   const downloadEntry = useCallback((path: string) => {
     const st = useVFS.getState();
     const n = st.nodes[path];
-    if (n && n.kind === "file") { download(n.name, n.content, n.mime); return; }
+    if (n && n.kind === "file") { downloadNode(n); return; }
     const files = Object.values(st.nodes).filter((x) => x.kind === "file" && x.path.startsWith(path + "/"));
-    downloadZip(path.split("/").pop() || "folder", files.map((x) => ({ path: x.path.slice(path.length + 1), content: x.content })));
+    downloadZip(path.split("/").pop() || "folder", files.map((x) => zipEntry(x, x.path.slice(path.length + 1))));
   }, []);
 
   const commitRename = useCallback((from: string, name: string) => {
@@ -273,7 +300,7 @@ export default function Files({}: AppProps) {
           { id: "zip", label: `Download ${many.length} as .zip`, icon: "download", run: () => {
             const st = useVFS.getState();
             const files = Object.values(st.nodes).filter((x) => x.kind === "file" && many.some((p) => x.path === p || x.path.startsWith(p + "/")));
-            downloadZip("selection", files.map((x) => ({ path: x.path.replace(/^\//, ""), content: x.content })));
+            downloadZip("selection", files.map((x) => zipEntry(x, x.path.replace(/^\//, ""))));
           } },
           { id: "trash", label: `Move ${many.length} items to trash`, icon: "trash", danger: true, run: () => trashPaths(many) },
         ] };
@@ -294,6 +321,7 @@ export default function Files({}: AppProps) {
         { id: "rename", label: "Rename", icon: "wand", run: () => setRenaming(path) },
         { id: "move", label: "Move to...", icon: "folder", run: () => promptMove([path]) },
         { id: "dup", label: "Duplicate", icon: "copy", run: () => duplicate(path) },
+        ...(kind === "file" ? [{ id: "pin", label: "Pin to desktop", icon: "pin", run: () => pinToDesktop(path) } as Entry] : []),
         { id: "copypath", label: "Copy path", icon: "link", run: () => copyText(path, "Path") },
         { id: "dl", label: kind === "dir" ? "Download as .zip" : "Download", icon: "download", run: () => downloadEntry(path) },
         { separator: true },
@@ -316,7 +344,7 @@ export default function Files({}: AppProps) {
           title="Every file, as a real folder tree you can open"
           onClick={() =>
             downloadZip(`web-aios-files-${new Date().toISOString().slice(0, 10)}`, [
-              ...all.map((n) => ({ path: n.path.replace(/^\//, ""), content: n.content })),
+              ...all.map((n) => zipEntry(n, n.path.replace(/^\//, ""))),
               {
                 path: "README.md",
                 content: `# Web-AIOS files\n\n${all.length} file(s), exported ${new Date().toISOString()}.\n\nThis is the OS filesystem as a plain folder tree — everything your apps wrote:\nchats, research briefs, plans, notes, code and generated projects.\n\nTo bring it back, use Files -> Import with backup.json.\n`,
@@ -455,11 +483,12 @@ export default function Files({}: AppProps) {
             <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] p-2">
               <button className="os-btn !py-1 text-[11px]" onClick={() => openIn(node.path)}>Open</button>
               <CopyButton text={node.content} />
-              <button className="os-btn !py-1 text-[11px]" onClick={() => download(node.name, node.content, node.mime)}>Download</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => downloadNode(node)}>Download</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => pinToDesktop(node.path)}>Pin to desktop</button>
               <button className="os-btn !py-1 text-[11px]" title="This file and everything beside it in its folder" onClick={() => {
                 const dir = node.path.split("/").slice(0, -1).join("/") || "/";
                 const siblings = all.filter((n) => (n.path.split("/").slice(0, -1).join("/") || "/") === dir);
-                downloadZip((dir.split("/").pop() || "folder"), siblings.map((n) => ({ path: n.name, content: n.content })));
+                downloadZip((dir.split("/").pop() || "folder"), siblings.map((n) => zipEntry(n, n.name)));
               }}>Folder .zip</button>
               <button className="os-btn !py-1 text-[11px]" title="Soft delete — restore it from the trash" onClick={() => trashPaths([node.path])}>Move to trash</button>
             </div>
@@ -478,6 +507,7 @@ function Preview({ node }: { node: VNode }) {
   const kind = previewKind(node.path, node.mime, node.content);
   const [raw, setRaw] = useState(false);
   const src = kind === "image" ? imageSrc(node.path, node.content) : null;
+  const packed = useMemo(() => kind === "text" && typeof fileContent(node.name, node.content) !== "string" && !node.mime.startsWith("text/"), [kind, node]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {kind !== "text" && (
@@ -495,6 +525,8 @@ function Preview({ node }: { node: VNode }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={src} alt={node.name} className="max-h-full max-w-full object-contain" />
         </div>
+      ) : packed ? (
+        <p className="p-3 text-[11.5px] text-[var(--muted)]">This kind of file has no preview. Download it to open it on your computer.</p>
       ) : (
         <pre className="min-h-0 flex-1 overflow-auto p-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed whitespace-pre-wrap break-words">
           {node.content.slice(0, 20000)}

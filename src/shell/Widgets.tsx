@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSettings, type WidgetInstance } from "@/kernel/settings";
+import { useUnpricedNote } from "@/kernel/ai-spend";
 import { useWM } from "@/kernel/wm";
 import { useVFS } from "@/kernel/vfs";
 import { getApp } from "@/kernel/registry";
@@ -259,7 +260,7 @@ function StickyWidget() {
 }
 
 function AIWidget() {
-  const { ai } = useSettings();
+  const { ai } = useSettings(), unpriced = useUnpricedNote();
   const pct = ai.budgetUsd > 0 ? Math.min(100, (ai.spentUsd / ai.budgetUsd) * 100) : 0;
   return (
     <div className="flex h-full flex-col justify-center gap-1.5 text-[11px]">
@@ -269,6 +270,7 @@ function AIWidget() {
       <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
         <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct > 85 ? "var(--danger)" : "var(--accent)" }} />
       </div>
+      {unpriced && <div className="line-clamp-2 text-[11px] leading-snug text-[var(--muted)]" title={unpriced}>{unpriced}</div>}
     </div>
   );
 }

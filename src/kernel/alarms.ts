@@ -8,7 +8,10 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "./follow-tabs";
 import { bus } from "./bus";
-import { nextRing, occurrences, type Alarm, type Event } from "@/lib/calendar";
+import { useTasks } from "./tasks";
+import { readEvent, type Alarm, type Event } from "@/lib/calendar";
+import { LATE, dueBetween, missed, nextDue, type Due, type Sources } from "@/lib/due";
+import { ringing } from "@/lib/tasks";
 
 export interface Timer { id: string; label: string; /** How long it was set for. */ len: number; /** When it ends, or null while paused. */ end: number | null; /** What was left when paused. */ left: number }
 export interface Ringing { id: string; title: string; body: string; snooze: boolean }
@@ -27,7 +30,7 @@ export const useAlarms = create<Store>()(
       const p = (raw ?? {}) as Partial<Store>;
       return {
         ...now,
-        events: list<Event>(p.events, (e) => typeof e.id === "string" && Number.isFinite(e.start) && Number.isFinite(e.end)),
+        events: list<Event>(p.events, () => true).flatMap((e) => readEvent(e) ?? []),
         alarms: list<Alarm>(p.alarms, (a) => Number.isInteger(a.h) && Number.isInteger(a.m) && Array.isArray(a.days)),
         timers: list<Timer>(p.timers, (t) => Number.isFinite(t.len)),
         zones: Array.isArray(p.zones) ? p.zones.filter((z) => typeof z === "string") : now.zones,
@@ -39,7 +42,7 @@ followTabs(useAlarms);
 
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
-function ring(r: Ringing) {
+export function ring(r: Ringing) {
   const s = useAlarms.getState();
   if (s.ringing.some((x) => x.id === r.id)) return;
   s.set({ ringing: [...s.ringing, r] });
@@ -55,48 +58,45 @@ export function snooze(r: Ringing, minutes = 5) {
   addTimer(minutes, r.title);
 }
 
-/** Late by more than this (a laptop was asleep) is reported as missed instead of rung. */
-const LATE = 10 * 60_000;
+/** When the clock was last looked at. In its own key: it changes every minute, and the store may hold years of events. */
+const SEEN = "webaios.calendar.seen";
 let checked = 0, wake: ReturnType<typeof setTimeout> | undefined;
 
+const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function ringFor(d: Due, now: number) {
+  const body = d.kind === "timer" ? (now - d.at > 5000 ? `Finished at ${time(d.at)}` : "Time is up") : d.allDay ? "Today" : d.kind === "event" ? `At ${time(d.start)}` : d.kind === "task" ? `Due at ${time(d.at)}` : time(d.at);
+  ring({ id: d.id, title: d.title, body, snooze: d.kind !== "timer" });
+}
+
 function check() {
-  const now = Date.now(), s = useAlarms.getState(), from = checked || now;
+  const now = Date.now(), s = useAlarms.getState(), t = useTasks.getState(), from = Math.min(checked || now, now);
+  const all: Sources = { alarms: s.alarms, timers: s.timers, events: s.events, tasks: ringing(t.tasks, t.columns) };
   checked = now;
-  let soon = now + 60_000;
-  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const alarms = s.alarms.map((a) => {
-    const at = nextRing(a, from);
-    if (at === null) return a;
-    if (at > now) { soon = Math.min(soon, at); return a; }
-    if (now - at > LATE) bus.emit("notify", { title: `Missed alarm: ${a.label || time(at)}`, body: `It was set for ${time(at)}.`, kind: "warn" });
-    else ring({ id: `${a.id}:${at}`, title: a.label || "Alarm", body: time(at), snooze: true });
-    const next = nextRing(a, now);
-    if (a.days.length && next) soon = Math.min(soon, next);
-    return a.days.length ? a : { ...a, on: false };
-  });
-  const done: Timer[] = [];
-  for (const t of s.timers) if (t.end !== null) { if (t.end <= now) done.push(t); else soon = Math.min(soon, t.end); }
-  for (const o of occurrences(s.events.filter((e) => e.remind !== null), from, now + 15 * 86_400_000)) {
-    // An all-day event reminds from 9:00 that morning, not from midnight.
-    const at = o.start + (o.ev.allDay ? 9 * 3_600_000 : 0) - o.ev.remind! * 60_000;
-    if (at > now) soon = Math.min(soon, at);
-    else if (at > from) ring({ id: `${o.ev.id}:${o.start}`, title: o.ev.title, body: o.ev.allDay ? "Today" : `At ${time(o.start)}`, snooze: true });
+  try { localStorage.setItem(SEEN, String(now)); } catch { /* storage is full or blocked: only the missed notice depends on it */ }
+  const due = dueBetween(all, from, now), done = new Set(due.map((d) => d.of));
+  if (due.some((d) => d.kind === "timer" || (d.kind === "alarm" && s.alarms.some((a) => a.id === d.of && !a.days.length)))) {
+    useAlarms.setState({ alarms: s.alarms.map((a) => (a.days.length || !done.has(a.id) ? a : { ...a, on: false })), timers: s.timers.filter((x) => !done.has(x.id)) });
   }
-  if (done.length || alarms.some((a, i) => a !== s.alarms[i])) {
-    useAlarms.setState({ alarms, timers: s.timers.filter((t) => !done.includes(t)) });
-    for (const t of done) ring({ id: t.id, title: t.label || "Timer", body: now - t.end! > 5000 ? `Finished at ${time(t.end!)}` : "Time is up", snooze: false });
-  }
+  for (const d of due) if (now - d.at <= LATE) ringFor(d, now);
+  const today = new Date(now).toDateString();
+  const gone = missed(due.filter((d) => now - d.at > LATE), now, (ms, allDay) => { const day = new Date(ms); return day.toDateString() === today ? (allDay ? "today" : time(ms)) : `${day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}${allDay ? "" : `, ${time(ms)}`}`; });
+  if (gone) bus.emit("notify", { ...gone, kind: "info", target: { appId: "calendar" } });
   clearTimeout(wake);
-  wake = setTimeout(check, Math.max(50, soon - now));
+  wake = setTimeout(check, Math.max(50, nextDue({ ...all, alarms: useAlarms.getState().alarms, timers: useAlarms.getState().timers }, now, now + 60_000) - now));
 }
 
 let running = false;
 export function startAlarms() {
   if (running || typeof window === "undefined") return;
   running = true;
-  checked = Date.now();
+  // From where the last visit left off, so what was due in between is not passed over in silence.
+  let seen = 0;
+  try { seen = Number(localStorage.getItem(SEEN)); } catch { /* storage is blocked */ }
+  checked = seen > 0 ? seen : Date.now();
   check();
   // Ringing is state too, but a change to it moves nothing that is due.
-  useAlarms.subscribe((s, was) => { if (s.alarms !== was.alarms || s.timers !== was.timers || s.events !== was.events) { clearTimeout(wake); wake = setTimeout(check, 30); } });
+  const again = () => { clearTimeout(wake); wake = setTimeout(check, 30); };
+  useAlarms.subscribe((s, was) => { if (s.alarms !== was.alarms || s.timers !== was.timers || s.events !== was.events) again(); });
+  useTasks.subscribe((s, was) => { if (s.tasks !== was.tasks || s.columns !== was.columns) again(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
 }

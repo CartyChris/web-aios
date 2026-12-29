@@ -226,11 +226,10 @@ test("mergeTabs: lists whose items cannot be told apart are one value", () => {
 const ALONE = {
   "webaios.vfs.v1": "files merge by path and time (lib/vfs-merge.ts)",
   "webaios.wm.v1": "a tab's windows are its own",
-  "webaios.arcade.v1": "game", "webaios.chess.v1": "game", "webaios.sudoku.v1": "game", "webaios.words.v1": "game", "webaios.eggs.v1": "game", "webaios.petlife.v1": "game",
+  "webaios.arcade.v1": "game", "webaios.chess.v1": "game", "webaios.solitaire.v1": "game", "webaios.sudoku.v1": "game", "webaios.words.v1": "game", "webaios.eggs.v1": "game", "webaios.petlife.v1": "game",
   "webaios.modelcatalog.v1": "a cache",
   "webaios.loop.v1": "a few switches", "webaios.console.v1": "a folder and a font size",
   "webaios.operatorlink.v1": "whether this tab answers agents", "webaios.bridgesync.v1": "what this tab last synced",
-  "webaios.atlas.v1": "the open Atlas window keeps its own copy and saves it whole",
 };
 test("every saved store follows the other tabs, or says why not", () => {
   const src = new URL("../src/", import.meta.url), found = [];
@@ -238,7 +237,7 @@ test("every saved store follows the other tabs, or says why not", () => {
     if (!/\.tsx?$/.test(f)) continue;
     const text = readFileSync(new URL(f.replaceAll("\\", "/"), src), "utf8");
     for (const s of text.matchAll(/const (\w+) = create<[\s\S]*?\n\s*persist\([\s\S]*?\n\);/g)) {
-      const name = /name: "(webaios\.[\w.]+)"/.exec(s[0])?.[1] ?? (s[0].includes("GGUF_STORE_KEY") ? "webaios.gguf.v1" : "");
+      const name = /name: "(webaios\.[\w.-]+)"/.exec(s[0])?.[1] ?? (s[0].includes("GGUF_STORE_KEY") ? "webaios.gguf.v1" : "");
       assert.ok(name, `${f}: ${s[1]} has a name`);
       found.push(name);
       assert.equal(new RegExp(`\\nfollowTabs\\(${s[1]}[,)]`).test(text), !(name in ALONE), `${name} in ${f}`);

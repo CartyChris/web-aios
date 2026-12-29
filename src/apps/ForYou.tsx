@@ -85,7 +85,9 @@ const useForYou = create<ForYouState>()(
       done: [],
       setFeedback: (fn) => set((s) => ({ feedback: fn(s.feedback) })),
       setShareNames: (v) => set({ shareNames: v }),
-      setLast: (last) => set({ last: last ? { ...last, at: Date.now() } : null }),
+      // A new list holds nothing you still have, so what an older one added is no longer "Added":
+      // a widget you had removed came back in the list with its button switched off.
+      setLast: (last) => set({ last: last ? { ...last, at: Date.now() } : null, done: [] }),
       markDone: (key) => set((s) => ({ done: [...s.done.filter((d) => d !== key), key].slice(-200) })),
       resetFeedback: () => set({ feedback: EMPTY_FEEDBACK }),
     }),

@@ -41,6 +41,8 @@ export interface ModelReply {
   toolCalls?: ToolCall[];
   usage?: { inputTokens: number; outputTokens: number };
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
   model?: string;
 }
 export type ModelFn = (req: ModelRequest, stream?: { onDelta?: (d: string) => void; onReasoning?: (d: string) => void }) => Promise<ModelReply>;
@@ -77,6 +79,9 @@ export interface TurnDeps {
 }
 
 export interface TurnResult { reason: "done" | "max-steps" | "cancelled" | "error" | "rejected"; steps: number; text: string; error?: string }
+
+/** A turn that was cut off can go on from the log: every finished step is in it. */
+export const canResumeTurn = (reason: string): boolean => ["cancelled", "error", "interrupted", "max-steps"].includes(reason);
 
 const check = (signal?: AbortSignal) => { if (signal?.aborted) throw new DshCancelled(); };
 
@@ -134,6 +139,7 @@ export async function runTurn(input: string, d: TurnDeps): Promise<TurnResult> {
         ...(r.toolCalls?.length ? { toolCalls: r.toolCalls } : {}),
         ...(r.usage ? { usage: r.usage } : {}),
         ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}),
+        ...(r.priceUnknown ? { priceUnknown: true } : {}),
         ...(r.model ? { model: r.model } : {}),
       });
       const calls = r.toolCalls ?? [];
@@ -236,13 +242,15 @@ function firstJsonObject(s: string): string | null {
 /** Read a JSON-protocol reply into the same shape a native reply has. Prose
  *  with no JSON is a final answer; `callId` comes from the caller (no clock). */
 export function parseJsonProtocolReply(text: string, callId: string): Pick<ModelReply, "text" | "toolCalls"> {
+  // The whole reply first: a fence inside an argument is part of the file being
+  // written. The fenced part second, for prose with braces of its own before it.
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
-  const cand = firstJsonObject(fenced ? fenced[1] : text);
-  if (!cand) return { text: text.trim() };
-  try {
-    const o = JSON.parse(cand) as { tool?: unknown; args?: unknown; final?: unknown };
-    if (typeof o.final === "string") return { text: o.final };
-    if (typeof o.tool === "string") return { text: "", toolCalls: [{ id: callId, name: o.tool, args: JSON.stringify(o.args ?? {}) }] };
-  } catch { /* fall through */ }
+  for (const part of [text, fenced?.[1] ?? ""]) {
+    try {
+      const o = JSON.parse(firstJsonObject(part) ?? "null") as { tool?: unknown; args?: unknown; final?: unknown } | null;
+      if (typeof o?.final === "string") return { text: o.final };
+      if (typeof o?.tool === "string") return { text: "", toolCalls: [{ id: callId, name: o.tool, args: JSON.stringify(o.args ?? {}) }] };
+    } catch { /* not JSON: try the next part */ }
+  }
   return { text: text.trim() };
 }

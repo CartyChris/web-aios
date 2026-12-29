@@ -31,6 +31,10 @@ test("xml: escape round-trips, and forbidden control characters are dropped", ()
   assert.equal(decodeEntities(escapeXml(s)), `a & b < c > "d" e`);
 });
 
+test("xml: noncharacters and half a surrogate pair are dropped, whole pairs kept", () => {
+  assert.equal(escapeXml("a\uFFFEb\uFFFFc\uD83Dd\uDE00e\u{1F600}f"), "abcde\u{1F600}f");
+});
+
 test("xml: a node bomb is refused", () => {
   assert.throws(() => parseXml("<a/>".repeat(20), 10), /too large/);
 });

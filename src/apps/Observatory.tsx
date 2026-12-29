@@ -9,6 +9,8 @@ import { Tabs, Empty, CopyButton } from "./_ui";
 import { useSpans } from "@/kernel/spans";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { useUnpricedNote } from "@/kernel/ai-spend";
+import { costLabel } from "@/lib/ai-cost";
 import { filterSpans, costPerTask, type SpanFilter } from "@/lib/span-query";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -31,6 +33,10 @@ export interface Span {
   tokensIn?: number;
   tokensOut?: number;
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
+  /** Tokens were worked out from the text; the provider sent no count. */
+  estimated?: boolean;
   text?: string;
   error?: string;
 }
@@ -60,7 +66,7 @@ function analyse(spans: Span[]): Array<{ severity: "warn" | "error"; label: stri
   if (costs.length > 2) {
     const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
     const spike = model.find((s) => (s.costUsd ?? 0) > mean * 4 && (s.costUsd ?? 0) > 0.01);
-    if (spike) flags.push({ severity: "warn", label: "Cost spike", detail: `"${spike.name}" cost ~$${spike.costUsd!.toFixed(4)}, over 4× the run average.` });
+    if (spike) flags.push({ severity: "warn", label: "Cost spike", detail: `"${spike.name}" cost ~$${spike.costUsd!.toFixed(4)}${spike.priceUnknown ? " (price unknown, a cautious stand-in)" : ""}, over 4× the run average.` });
   }
 
   const slow = spans.find((s) => s.endedAt && s.endedAt - s.startedAt > 60_000);
@@ -83,6 +89,7 @@ export default function Observatory({}: AppProps) {
   // The ring lives in the kernel now: a trace you lose by closing the window
   // is exactly the trace you wanted afterwards.
   const spanStore = useSpans();
+  const unpriced = useUnpricedNote();
   const spans = spanStore.spans as unknown as Span[];
   const [tab, setTab] = useState("spans");
   const [sel, setSel] = useState<string | null>(null);
@@ -103,6 +110,7 @@ export default function Observatory({}: AppProps) {
     ms: spans.reduce((a, s) => a + ((s.endedAt ?? now) - s.startedAt), 0),
   }), [spans, now]);
 
+  const guessed = spans.some((s) => s.priceUnknown && s.costUsd);
   const roots = spans.filter((s) => !s.parentId);
   const filtering = Boolean(filter.query.trim()) || filter.kind !== "all" || filter.status !== "all";
   const matched = useMemo(() => (filtering ? filterSpans(spans, filter) : []), [spans, filter, filtering]);
@@ -181,8 +189,8 @@ export default function Observatory({}: AppProps) {
                       <div>kind: {selected.kind}</div>
                       <div>started: {relTime(selected.startedAt)}</div>
                       {selected.endedAt && <div>duration: {((selected.endedAt - selected.startedAt) / 1000).toFixed(2)}s</div>}
-                      {selected.costUsd !== undefined && <div>cost: ~${selected.costUsd.toFixed(5)}</div>}
-                      {selected.tokensIn !== undefined && <div>tokens: {selected.tokensIn} in / {selected.tokensOut ?? 0} out</div>}
+                      {selected.costUsd !== undefined && <div>cost: {costLabel({ costUsd: selected.costUsd, priceKnown: !selected.priceUnknown })}</div>}
+                      {selected.tokensIn !== undefined && <div>tokens: {selected.tokensIn} in / {selected.tokensOut ?? 0} out{selected.estimated ? " (estimate)" : ""}</div>}
                     </div>
                     {selected.error && <div className="mt-2 text-[11px] text-[var(--danger)]">{selected.error}</div>}
                     {selected.text && (
@@ -230,6 +238,7 @@ export default function Observatory({}: AppProps) {
               ] as [string, string][]).map(([k, v]) => (
                 <div key={k} className="flex justify-between text-[12px]"><span className="text-[var(--muted)]">{k}</span><span className="tabular-nums">{v}</span></div>
               ))}
+              {guessed && <div className="mt-1 text-[11px] text-[var(--os-warn)]">The price of some of these models is not known. Their part of every cost here is a cautious stand-in, marked with ?.</div>}
             </div>
             <div className="os-card mb-3">
               <div className="os-label mb-2">Cost per completed task</div>
@@ -257,7 +266,7 @@ export default function Observatory({}: AppProps) {
                       </span>
                       <span className="min-w-0 flex-1 truncate">{t.label}</span>
                       <span className="shrink-0 text-[10px] text-[var(--muted)]">{t.spans} spans</span>
-                      <span className="shrink-0 tabular-nums">${t.costUsd.toFixed(4)}</span>
+                      <span className="shrink-0 tabular-nums" title={t.priceUnknown ? "Price unknown: a cautious stand-in" : undefined}>{t.priceUnknown ? "?" : ""}${t.costUsd.toFixed(4)}</span>
                     </div>
                   ))}
                 </div>
@@ -273,8 +282,9 @@ export default function Observatory({}: AppProps) {
                 <div className="h-full rounded-full" style={{ width: `${Math.min(100, (settings.ai.spentUsd / Math.max(0.0001, settings.ai.budgetUsd)) * 100)}%`, background: "var(--accent)" }} />
               </div>
               <div className="mt-2 text-[10.5px] text-[var(--muted)]">
-                All figures are estimates from token counts and a published price table, not billed amounts.
+                All figures are estimates from token counts and published prices, not billed amounts.
               </div>
+              {unpriced && <div className="mt-1 text-[11px] text-[var(--os-warn)]">{unpriced}</div>}
             </div>
           </div>
         )}
@@ -298,7 +308,7 @@ function SpanNode({ span, all, depth, sel, onSelect }: { span: Span; all: Span[]
         </span>
         <span className="min-w-0 flex-1 truncate">{span.name}</span>
         {dur > 0 && <span className="shrink-0 text-[10px] text-[var(--muted)]">{(dur / 1000).toFixed(2)}s</span>}
-        {span.costUsd !== undefined && span.costUsd > 0 && <span className="shrink-0 text-[10px] text-[var(--muted)]">${span.costUsd.toFixed(4)}</span>}
+        {span.costUsd !== undefined && span.costUsd > 0 && <span className="shrink-0 text-[10px] text-[var(--muted)]" title={span.priceUnknown ? "Price unknown: a cautious stand-in" : undefined}>{span.priceUnknown ? "?" : ""}${span.costUsd.toFixed(4)}</span>}
       </button>
       {children.map((c) => <SpanNode key={c.id} span={c} all={all} depth={depth + 1} sel={sel} onSelect={onSelect} />)}
     </>

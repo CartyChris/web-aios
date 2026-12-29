@@ -1,6 +1,7 @@
 "use client";
 
 import { CUSTOMIZE_DEFAULTS, normaliseCustomize, type Customize } from "@/lib/customize";
+import { withNewBinds } from "@/lib/keyhelp";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -163,6 +164,7 @@ export interface AISettings {
 export const DEFAULT_KEYBINDS: Record<string, string> = {
   "palette.open": "mod+k",
   "launcher.open": "mod+space",
+  "find.open": "mod+shift+f",
   "window.close": "mod+w",
   "window.maximize": "mod+up",
   "window.minimize": "mod+down",
@@ -331,7 +333,8 @@ export const useSettings = create<SettingsState>()(
         });
       },
 
-      reset: () => set({ ...DEFAULTS, keybinds: { ...DEFAULT_KEYBINDS } }),
+      // The AI settings stay: keys, addresses and spend are the person's own, not a look.
+      reset: () => set({ ...DEFAULTS, keybinds: { ...DEFAULT_KEYBINDS }, ai: get().ai }),
 
       exportProfile: () => {
         const s = get();
@@ -456,7 +459,7 @@ export const useSettings = create<SettingsState>()(
           ...current,
           ...p,
           ai: { ...current.ai, ...(p.ai ?? {}) },
-          keybinds: { ...DEFAULT_KEYBINDS, ...(p.keybinds ?? {}) },
+          keybinds: withNewBinds(DEFAULT_KEYBINDS, p.keybinds ?? {}),
           customVars: { ...(p.customVars ?? {}) },
           statusBar: p.statusBar === "translucent" ? "translucent" : "solid",
           customize: normaliseCustomize(p.customize),

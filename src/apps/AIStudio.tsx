@@ -1,30 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useVFS, notifySaved } from "@/kernel/vfs";
+import { useVFS, notifySaved, vfsSaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
+import { useStudio, useStudioRun, PASSES, attach, autoFix, commitFiles, editFile, generate, logLine, openProject, pass, patchProject, readProject, repair, rerun, setRun, startOver, stopStudio, takePrompt } from "@/kernel/studio";
 import { hostFrame, operable, type FrameHost } from "@/kernel/frames";
 import { useUserApps, type UserApp } from "@/kernel/userapps";
-import { UPGRADE_INTENTS, diffVersions } from "@/lib/appversions";
+import { UPGRADE_INTENTS, currentFiles, diffVersions } from "@/lib/appversions";
 import { upgradeApp } from "@/lib/app-upgrade";
 import { ask } from "@/lib/useAI";
-import { extractCode, explainNoCode } from "@/lib/extract-code";
 import type { AppProps } from "@/kernel/types";
 import { download, relTime, uid } from "@/lib/format";
+import { costLabel } from "@/lib/ai-cost";
+import { dataUrlToBytes } from "@/lib/data-url";
+import { uniquePath } from "@/lib/vfsops";
 import { Tabs, ErrorNote, Empty, Spinner, CopyButton } from "./_ui";
-import { TARGETS, TARGET_GROUPS, getTarget, FILE_FORMAT, parseProjectFiles, mergeProject, type ProjectFile } from "@/lib/scaffold";
+import { VideoJobs } from "./_videoJobs";
+import { TARGETS, TARGET_GROUPS, getTarget, type ProjectFile } from "@/lib/scaffold";
 import { buildPreview } from "@/lib/preview";
 import { downloadZip, rawSize } from "@/lib/zip";
-import { MEDIA_MODELS, generateMedia, awaitMedia, getMediaModel } from "@/lib/media";
+import { MEDIA_MODELS, generateMedia, getMediaModel } from "@/lib/media";
+import { finishMedia } from "@/kernel/media-jobs";
 import { useMcp, connect as mcpConnect, callTool, toolCatalogue, type McpServer } from "@/lib/mcp";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { trackJob } from "@/kernel/jobs";
 import {
   TEMPLATES, injectBridge, readBridge, pushConsole, fixPrompt, lineDiff, diffStats, hunks,
-  pushBuildVersion, changedPath, type Template, type ConsoleEntry, type BuildVersion,
+  changedPath, mediaName, type Template, type ConsoleEntry, type BuildVersion,
 } from "@/lib/studio-kit";
+import { fitProject, isUnsaved, projectName } from "@/lib/studio-session";
 
 /* ────────────────────────────────────────────────────────────────────────────
    AI Studio.
@@ -49,26 +55,6 @@ import {
              project, or pin it to the desktop as an app.
    ──────────────────────────────────────────────────────────────────────────── */
 
-const SINGLE_HTML_BRIEF = `You are Web-AIOS AI Studio. You produce complete, self-contained single-file HTML applications.
-
-Hard requirements:
-- ONE HTML document, fully self-contained. No build step, no external scripts, no CDN.
-- Inline all CSS and JS. Works when opened straight from a file.
-- Responsive: genuinely usable at 380px wide and at 1400px.
-- Read --bg, --text and --accent from the parent where sensible, with your own fallbacks, so it matches the host theme.
-- Keyboard accessible. Touch targets at least 44px.
-- No network calls unless the app is explicitly about the network.
-- Output ONLY the HTML document inside one fenced code block.`;
-
-const PASSES: Record<string, { label: string; icon: string; prompt: string }> = {
-  polish: { label: "Polish", icon: "brush", prompt: "You are a frontend graphics specialist. Raise the visual quality: typography, spacing, colour, depth, motion, empty states. Keep every behaviour working." },
-  features: { label: "Add features", icon: "plus", prompt: "You are a product engineer. Add the features this is obviously missing — persistence, settings, keyboard support, progression, undo. Preserve every existing control." },
-  bugfix: { label: "Fix bugs", icon: "check", prompt: "You are a debugging engineer. Find and fix runtime errors, race conditions and edge cases without changing features." },
-  mobile: { label: "Make it mobile", icon: "home", prompt: "Make this work properly on a phone: touch targets at least 44px, no horizontal scroll at 380px, safe-area padding, no hover-only interactions. Keep desktop behaviour intact." },
-  perf: { label: "Make it fast", icon: "spark", prompt: "You are a performance engineer. Remove layout thrash, unnecessary re-renders and O(n²) work. Do not change behaviour or visual design." },
-  a11y: { label: "Accessibility", icon: "eye", prompt: "You are an accessibility engineer. Add semantic elements, labels, focus management, roles and visible focus rings. Keep the design." },
-};
-
 const IDEAS = [
   "a tide-clock that shows my day as a rising and falling line",
   "a 3D solar system I can fly through with the mouse",
@@ -79,6 +65,11 @@ const IDEAS = [
   "a markdown editor with live preview and word-count goals",
   "a pixel-art editor that exports a sprite sheet",
 ];
+
+const NOTICE: Record<string, string> = {
+  interrupted: "A build had not finished when this was last saved, so its changes are not here. Press Build to run it again.",
+  "too-big": "The last project was too big to keep after a reload. Its description is still here.",
+};
 
 type Tab = "build" | "image" | "video" | "mcp" | "library";
 
@@ -124,9 +115,11 @@ export default function AIStudio({ args, win }: AppProps) {
         active={tab}
         onChange={(t) => setTab(t as Tab)}
       />
-      {tab === "build" && <BuildTab initialPrompt={typeof args?.prompt === "string" ? args.prompt : ""} windowId={win?.id} />}
-      {tab === "image" && <MediaTab kind="image" />}
-      {tab === "video" && <MediaTab kind="video" />}
+      {/* These three hold work in progress, so they are hidden rather than closed: opening the
+          Library must not throw away a picture that has not been saved. */}
+      <div className={tab === "build" ? "flex min-h-0 flex-1 flex-col" : "hidden"}><BuildTab initialPrompt={promptArg} windowId={win?.id} /></div>
+      <div className={tab === "image" ? "flex min-h-0 flex-1 flex-col" : "hidden"}><MediaTab kind="image" /></div>
+      <div className={tab === "video" ? "flex min-h-0 flex-1 flex-col" : "hidden"}><MediaTab kind="video" /></div>
       {tab === "mcp" && <McpTab />}
       {tab === "library" && <LibraryTab running={running} setRunning={setRunning} onBuild={() => setTab("build")} />}
     </div>
@@ -137,45 +130,25 @@ export default function AIStudio({ args, win }: AppProps) {
    BUILD
    ══════════════════════════════════════════════════════════════════════════ */
 
-/** `initialPrompt` lets another app hand AI Studio an idea to build. */
+/** `initialPrompt` lets another app hand AI Studio an idea to build. The project
+ *  and the run live in kernel/studio.ts; this shows them. */
 function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; windowId?: string }) {
   const vfs = useVFS();
   const userApps = useUserApps();
-  const [group, setGroup] = useState<(typeof TARGET_GROUPS)[number]["id"]>("web");
-  const [targetId, setTargetId] = useState("single-html");
-  const [prompt, setPrompt] = useState(initialPrompt);
-  /* Same reason as the promptArg block in AIStudio: this component stays mounted
-     across a re-open, so a changed initialPrompt has to be adopted explicitly.
-     Gated on an actual CHANGE, so typing in the box is never overwritten. */
-  const [tookInitial, setTookInitial] = useState(initialPrompt);
-  if (initialPrompt && initialPrompt !== tookInitial) {
-    setTookInitial(initialPrompt);
-    setPrompt(initialPrompt);
-  }
-  const [files, setFiles] = useState<ProjectFile[] | null>(null);
-  const [openFile, setOpenFile] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [stream, setStream] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"preview" | "code" | "diff">("preview");
-  const [previewKey, setPreviewKey] = useState(0);
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
-  /* Every generate, pass, manual snapshot and rollback is a version. A
-     rollback APPENDS a version with the old content, so it is itself undoable. */
-  const [versions, setVersions] = useState<BuildVersion[]>([]);
-  const [diffFor, setDiffFor] = useState<string | null>(null);
-  /* The preview's console, forwarded by the injected bridge. The token is
-     minted per run in the handlers that re-run the preview, never in render. */
-  const [runToken, setRunToken] = useState("");
-  const [consoleLog, setConsoleLog] = useState<Array<ConsoleEntry & { count: number }>>([]);
-  const [consoleOpen, setConsoleOpen] = useState(false);
-  const [autoFix, setAutoFix] = useState<{ attempt: number; max: number } | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const filesRef = useRef<ProjectFile[] | null>(null);
-  const consoleRef = useRef<Array<ConsoleEntry & { count: number }>>([]);
-  const stopRef = useRef(false);
-
+  const project = useStudio((s) => s.project);
+  const { busy, stream, error, message, autoFix: fixing, view, started, token, console: consoleLog, runtimeError } = useStudioRun();
+  const { targetId, prompt, files, openFile, versions } = project;
   const target = getTarget(targetId);
+  const group = target.group;
+  const [diffFor, setDiffFor] = useState<string | null>(null);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  /** A step that would drop an unsaved project, waiting for an answer. */
+  const [asking, setAsking] = useState<{ go: () => void } | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const pickRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => attach(), []);
+  useEffect(() => { if (initialPrompt) takePrompt(initialPrompt, windowId); }, [initialPrompt, windowId]);
 
   // The preview is derived, never stored: editing a file re-links the project
   // on the next render, which is what makes the editor feel live.
@@ -183,238 +156,97 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
   // What the iframe actually runs: the preview plus the console bridge. The
   // exported file never carries the bridge.
   const previewDoc = useMemo(() => {
-    if (!preview?.html) return null;
+    if (!preview?.html || !started) return null;
     const origin = typeof window === "undefined" ? "*" : window.location.origin;
-    return injectBridge(operable(preview.html), runToken, origin);
-  }, [preview, runToken]);
+    return injectBridge(operable(preview.html), token, origin);
+  }, [preview, token, started]);
 
   /* Messages are accepted only from THIS preview's window, and bridge
      messages only with this run's token. The app runs without
-     allow-same-origin, so postMessage is the only way it can speak at all. */
+     allow-same-origin, so postMessage is the only way it can speak at all.
+     The token is read when a message arrives: a new run's first words can come
+     before an effect that depends on the token has run again. */
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
+      const { token } = useStudioRun.getState();
       const d = e.data as { __preview?: string; message?: string };
       if (d?.__preview === "error") {
-        setRuntimeError(d.message ?? "Unknown error");
-        consoleRef.current = pushConsole(consoleRef.current, { level: "error", text: d.message ?? "Unknown error" });
-        setConsoleLog(consoleRef.current);
+        logLine({ level: "error", text: d.message ?? "Unknown error" });
+        setRun({ loaded: token });
         return;
       }
-      if (d?.__preview === "ready") { setRuntimeError(null); return; }
-      const entry = readBridge(e.data, runToken);
-      if (!entry) return;
-      consoleRef.current = pushConsole(consoleRef.current, entry);
-      setConsoleLog(consoleRef.current);
-      if (entry.level === "error") setRuntimeError((r) => r ?? entry.text);
+      if (d?.__preview === "ready") { setRun({ runtimeError: null, loaded: token }); return; }
+      const entry = readBridge(e.data, token);
+      if (entry) logLine(entry);
     };
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
-  }, [runToken]);
-
-  const name = useMemo(
-    () => (prompt.split(/[.\n]/)[0] || "project").replace(/[^\w -]/g, "").trim().slice(0, 40) || "project",
-    [prompt],
-  );
-
-  /** Re-run the preview from a clean console. */
-  const rerun = useCallback(() => {
-    consoleRef.current = [];
-    setConsoleLog([]);
-    setRuntimeError(null);
-    setRunToken(uid("run"));
-    setPreviewKey((k) => k + 1);
   }, []);
 
-  /** The one way files change as a step: state, the ref the fix loop reads,
-   *  and a version. */
-  const commit = useCallback((next: ProjectFile[], label: string) => {
-    filesRef.current = next;
-    setFiles(next);
-    setVersions((v) => pushBuildVersion(v, { id: uid("bv"), at: Date.now(), label, files: next }));
-  }, []);
+  const name = project.name || projectName(prompt);
+  const tooBig = useMemo(() => !!files && !fitProject(project).files, [files, project]);
 
-  const jobTarget = useMemo(() => ({ appId: "studio", args: { tab: "build" }, windowId }), [windowId]);
+  /** Do it now, or ask first when it would drop work that is nowhere else. */
+  const replacing = (go: () => void) => {
+    // Read now, not when this was drawn: choosing files takes a while.
+    if (isUnsaved(useStudio.getState().project)) setAsking({ go });
+    else go();
+  };
+  const pickTarget = (id: string) => { if (id !== targetId) replacing(() => { startOver(id); setDiffFor(null); }); };
 
-  const generate = useCallback(async () => {
-    if (!prompt.trim() || busy) return;
-    setBusy("Building"); setError(null); setStream(""); setRuntimeError(null); setDiffFor(null);
+  const importFiles = async (picked: File[]) => {
+    if (!picked.length) return;
     try {
-      await trackJob({ kind: "ai", title: `AI Studio: building ${name}`, detail: target.name, target: jobTarget }, async (report) => {
-        let reported = 0;
-        const onDelta = (_d: string, full: string) => {
-          setStream(full);
-          // The count is real; a percentage would be a guess, so there is none.
-          if (full.length - reported >= 800) { reported = full.length; report(undefined, `${full.length.toLocaleString()} chars received`); }
-        };
-        if (target.id === "single-html") {
-          const res = await ask({ messages: [{ role: "user", content: prompt }], system: SINGLE_HTML_BRIEF, maxTokens: 16000, onDelta });
-          const code = extractCode(res.text);
-          if (!code) throw new Error(explainNoCode(res.text));
-          commit([{ path: "index.html", content: code }, ...target.base(name)], `Built: ${prompt.slice(0, 40)}`);
-          setOpenFile("index.html");
-        } else {
-          const base = target.base(name);
-          const res = await ask({
-            messages: [{ role: "user", content: `Build: ${prompt}` }],
-            system: `${target.brief}\n\n${FILE_FORMAT}\n\nThese files already exist and are correct — do NOT rewrite them: ${base.map((f) => f.path).join(", ")}.\nAt minimum write: ${target.expects.join(", ")}.`,
-            maxTokens: 24000,
-            onDelta,
-          });
-          const written = parseProjectFiles(res.text);
-          if (!written.length) throw new Error("No files came back in the expected format. Try again, or pick a stronger model in Settings.");
-          const merged = mergeProject(base, written);
-          commit(merged, `Built: ${prompt.slice(0, 40)}`);
-          setOpenFile(written[0]?.path ?? merged[0]?.path ?? null);
-        }
-      });
-      setStream("");
-      setView("preview");
-      rerun();
+      const got = await readProject(picked);
+      const source = picked.length === 1 ? picked[0].name : `${picked.length} files`;
+      replacing(() => { openProject(got, source); setDiffFor(null); });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Build failed.");
-    } finally { setBusy(null); }
-  }, [prompt, busy, target, name, commit, rerun, jobTarget]);
-
-  /** One refinement pass over the CURRENT files (read from the ref, so the fix
-   *  loop's second attempt sees the first attempt's result). Throws on failure. */
-  const runPass = useCallback(async (kind: string, instruction: string, onChars?: (n: number) => void) => {
-    const current = filesRef.current;
-    if (!current) throw new Error("Nothing built yet.");
-    setStream("");
-    const onDelta = (_d: string, full: string) => { setStream(full); onChars?.(full.length); };
-    if (targetId === "single-html") {
-      const html = current.find((f) => f.path === "index.html")?.content ?? "";
-      const res = await ask({
-        messages: [{ role: "user", content: html }],
-        system: `${instruction}\n\nOutput only the complete updated HTML document in one fenced code block.`,
-        maxTokens: 16000,
-        onDelta,
-      });
-      const code = extractCode(res.text);
-      if (!code) throw new Error(explainNoCode(res.text));
-      commit(current.map((f) => (f.path === "index.html" ? { ...f, content: code } : f)), PASSES[kind]?.label ?? "Custom change");
-    } else {
-      const source = current
-        .filter((f) => !/^(README\.md|\.gitignore|package-lock\.json)$/.test(f.path))
-        .map((f) => `=== ${f.path} ===\n${f.content}`)
-        .join("\n");
-      const res = await ask({
-        messages: [{ role: "user", content: source }],
-        system: `${instruction}\n\n${FILE_FORMAT}\n\nReturn ONLY the files you actually changed. Write each one in full.`,
-        maxTokens: 24000,
-        onDelta,
-      });
-      const changed = parseProjectFiles(res.text);
-      if (!changed.length) throw new Error("That pass returned no files.");
-      commit(mergeProject(current, changed), PASSES[kind]?.label ?? "Custom change");
+      setRun({ error: e instanceof Error ? e.message : "That project could not be opened." });
     }
-    setStream("");
-  }, [targetId, commit]);
+  };
 
-  /** A refinement pass, tracked as a job. Multi-file projects send the whole
-   *  tree and get the changed files back — a patch format would be cheaper and
-   *  is exactly where models produce half-applied edits. */
-  const pass = useCallback(async (kind: string, custom?: string) => {
-    if (!filesRef.current || busy) return;
-    setBusy(kind); setError(null); setDiffFor(null);
-    try {
-      const label = PASSES[kind]?.label ?? "Custom change";
-      await trackJob({ kind: "ai", title: `AI Studio: ${label}`, detail: name, target: jobTarget }, async (report) => {
-        let reported = 0;
-        await runPass(kind, custom ?? PASSES[kind].prompt, (n) => {
-          if (n - reported >= 800) { reported = n; report(undefined, `${n.toLocaleString()} chars received`); }
-        });
-      });
-      rerun();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Pass failed.");
-    } finally { setBusy(null); }
-  }, [busy, name, jobTarget, runPass, rerun]);
-
-  /** Hand the preview's own errors back to the model. The failure text is far
-   *  better evidence than "fix bugs". */
-  const repair = useCallback(() => {
-    const p = fixPrompt(consoleRef.current) || (runtimeError ? fixPrompt([{ level: "error", text: runtimeError }]) : "");
-    if (p) void pass("bugfix", p);
-  }, [runtimeError, pass]);
-
-  /**
-   * The fix loop: send the console errors, re-run the preview, wait for it to
-   * report, and go again while errors remain — up to `max` attempts. Progress
-   * is attempts made out of attempts allowed, which is a real fraction.
-   */
-  const runAutoFix = useCallback(async (max = 3) => {
-    if (busy || !filesRef.current) return;
-    stopRef.current = false;
-    setBusy("autofix"); setError(null); setDiffFor(null);
-    let fixed = false;
-    try {
-      await trackJob({ kind: "ai", title: `AI Studio: fixing ${name}`, target: jobTarget }, async (report) => {
-        for (let attempt = 1; attempt <= max; attempt++) {
-          const p = fixPrompt(consoleRef.current);
-          if (!p) { fixed = true; return; }
-          if (stopRef.current) return;
-          setAutoFix({ attempt, max });
-          report((attempt - 1) / max, `Attempt ${attempt} of ${max}`);
-          await runPass("bugfix", p);
-          rerun();
-          // Give the new build time to load and report before judging it.
-          await new Promise((r) => setTimeout(r, 3500));
-        }
-        fixed = !fixPrompt(consoleRef.current);
-      });
-      bus.emit("notify", {
-        title: fixed ? "No errors left in the preview" : "Errors remain after the fix attempts",
-        body: fixed ? undefined : "Open the console to see what is still failing.",
-        kind: fixed ? "success" : "warn",
-        target: jobTarget,
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The fix loop failed.");
-    } finally { setBusy(null); setAutoFix(null); }
-  }, [busy, name, jobTarget, runPass, rerun]);
-
-  const install = useCallback(() => {
+  const install = () => {
     if (!files) return;
-    const built = buildPreview(files, targetId);
-    if (!built.html) {
-      bus.emit("notify", { title: "This target has no browser runtime", body: built.reason, kind: "warn" });
+    if (!preview?.html) {
+      bus.emit("notify", { title: "This target has no browser runtime", body: preview?.reason, kind: "warn" });
       return;
     }
     const id = targetId === "single-html"
-      ? userApps.install(name, built.html, "app", { prompt, target: targetId, files })
-      : userApps.installProject(name, files, built.html, targetId, target.icon, prompt);
+      ? userApps.install(name, preview.html, "app", { prompt, target: targetId, files })
+      : userApps.installProject(name, files, preview.html, targetId, target.icon, prompt);
     useSettings.getState().addDesktopItem({ kind: "userapp", ref: id, x: 140, y: 70 });
+    patchProject({ saved: true });
     bus.emit("notify", { title: `Installed "${name}"`, body: "It is in your Library and pinned to the desktop.", kind: "success" });
-  }, [files, targetId, name, userApps, prompt, target.icon]);
+  };
 
-  const saveToFiles = useCallback(() => {
-    if (!files) return;
+  const saveToFiles = (): boolean => {
+    if (!files) return false;
     const root = `/projects/${name.replace(/\s+/g, "-")}`;
     for (const f of files) vfs.write(`${root}/${f.path}`, f.content, { appId: "studio" });
     notifySaved({ title: `Saved ${files.length} files to ${root}` });
-  }, [files, name, vfs]);
+    const saved = vfsSaved();
+    if (saved) patchProject({ saved });
+    return saved;
+  };
 
   /** One self-contained document: the linked preview, without the bridge. */
-  const exportHtml = useCallback(() => {
-    if (!preview?.html) return;
-    download(`${name.replace(/\s+/g, "-") || "app"}.html`, preview.html, "text/html");
-  }, [preview, name]);
+  const exportHtml = () => {
+    if (preview?.html) download(`${name.replace(/\s+/g, "-") || "app"}.html`, preview.html, "text/html");
+  };
 
-  const restore = useCallback((v: BuildVersion) => {
-    commit(v.files.map((f) => ({ ...f })), `Rolled back to "${v.label}"`);
+  const restore = (v: BuildVersion) => {
+    commitFiles(v.files, `Rolled back to "${v.label}"`);
     setDiffFor(null);
-    setView("preview");
+    setRun({ view: "preview" });
     rerun();
-  }, [commit, rerun]);
+  };
 
-  const pickTemplate = useCallback((t: Template) => {
-    const tg = getTarget(t.target);
-    setGroup(tg.group);
-    setTargetId(tg.id);
-    setPrompt(t.prompt);
-  }, []);
+  const pickTemplate = (t: Template) => patchProject({ targetId: getTarget(t.target).id, prompt: t.prompt });
+
+  const build = () => { setDiffFor(null); void generate(windowId); };
+  const improve = (kind: string, custom?: string) => { setDiffFor(null); void pass(kind, custom, windowId); };
+  const fixAll = () => { setDiffFor(null); void autoFix(windowId); };
 
   const totalKb = files ? rawSize(files) / 1024 : 0;
   const errors = consoleLog.filter((e) => e.level === "error").reduce((a, e) => a + e.count, 0);
@@ -425,17 +257,33 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
     <div className="flex min-h-0 flex-1 flex-col">
       {/* ── Target picker ── */}
       <div className="shrink-0 border-b border-[var(--border)] px-2.5 py-2">
-        <ErrorNote error={error} onDismiss={() => setError(null)} />
+        <ErrorNote error={error} onDismiss={() => setRun({ error: null })} />
+        {asking && (
+          <div role="alert" className="os-card mb-2 flex flex-wrap items-center gap-1.5 !p-2 text-[12px]">
+            <Icon name="warning" size={13} style={{ color: "var(--os-warn)" }} />
+            <span className="min-w-0 flex-1 basis-[180px]">&ldquo;{name}&rdquo; is not saved. Replacing it also removes its history.</span>
+            <button className="os-btn min-h-[28px] text-[11px]" data-variant="primary" onClick={() => { if (saveToFiles()) asking.go(); setAsking(null); }}>Save to Files, then replace</button>
+            <button className="os-btn min-h-[28px] text-[11px]" onClick={() => { asking.go(); setAsking(null); }}>Replace</button>
+            <button className="os-btn min-h-[28px] text-[11px]" onClick={() => setAsking(null)}>Keep it</button>
+          </div>
+        )}
+        {(message ?? (busy ? null : NOTICE[project.notice ?? ""])) && (
+          <div role="status" className="mb-2 flex items-start gap-2 text-[11.5px] text-[var(--muted)]">
+            <span className="min-w-0 flex-1">{message ?? NOTICE[project.notice ?? ""]}</span>
+            <button className="os-icon-btn" aria-label="Dismiss" onClick={() => { setRun({ message: null }); patchProject({ notice: null }); }}><Icon name="close" size={11} /></button>
+          </div>
+        )}
+        {tooBig && <div className="mb-2 text-[11.5px] text-[var(--muted)]">This project is too big to keep after a reload. Save it to Files or export it.</div>}
         {/* Two steps instead of one wall: what kind of thing, then which one.
             Fifteen targets shown at once is a specification, not a choice. */}
         <div className="mb-1.5 flex gap-1 overflow-x-auto">
           {TARGET_GROUPS.map((g) => (
             <button
               key={g.id}
+              disabled={!!busy}
               onClick={() => {
-                setGroup(g.id);
                 const first = TARGETS.find((t) => t.group === g.id);
-                if (first) { setTargetId(first.id); setFiles(null); filesRef.current = null; setRuntimeError(null); setVersions([]); }
+                if (first && g.id !== group) pickTarget(first.id);
               }}
               title={g.hint}
               className={cn(
@@ -451,7 +299,8 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
           {TARGETS.filter((t) => t.group === group).map((t) => (
             <button
               key={t.id}
-              onClick={() => { setTargetId(t.id); setFiles(null); filesRef.current = null; setRuntimeError(null); setVersions([]); }}
+              disabled={!!busy}
+              onClick={() => pickTarget(t.id)}
               title={t.blurb}
               className={cn("os-btn !py-1 text-[11px]", targetId === t.id && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
             >
@@ -459,29 +308,40 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
             </button>
           ))}
         </div>
-        <div className="mb-1.5 text-[10.5px] text-[var(--muted)]">{target.blurb}</div>
+        <div className="mb-1.5 flex items-center gap-2">
+          <span className="min-w-0 flex-1 text-[10.5px] text-[var(--muted)]">{target.blurb}</span>
+          {/* No `accept`: iOS greys out every file type it does not know. */}
+          <input
+            ref={pickRef} type="file" multiple hidden aria-label="Project files"
+            onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ""; void importFiles(picked); }}
+          />
+          <button className="os-btn min-h-[28px] shrink-0 !py-1 text-[11px]" disabled={!!busy} onClick={() => pickRef.current?.click()} title="Open a project you already have: a .zip, or several files">
+            <Icon name="folder" size={11} className="mr-1" />Import project
+          </button>
+        </div>
 
         <div className="flex gap-1.5">
           <input
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && generate()}
+            onChange={(e) => patchProject({ prompt: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter" && !busy) build(); }}
             placeholder={`Describe the ${target.group === "engine" ? "game systems" : target.group === "service" ? "service" : "app"} to build…`}
             aria-label="What to build"
             className="os-input min-w-0 flex-1 !py-1 text-[12px]"
           />
-          <button className="os-btn shrink-0 !py-1 text-[11px]" data-variant="primary" onClick={generate} disabled={!!busy || !prompt.trim()}>
+          <button className="os-btn shrink-0 !py-1 text-[11px]" data-variant="primary" onClick={build} disabled={!!busy || !prompt.trim()}>
             <Icon name="wand" size={11} className="mr-1" />{busy === "Building" ? "Building…" : "Build"}
           </button>
+          {busy && <button className="os-btn shrink-0 !py-1 text-[11px]" onClick={stopStudio}><Icon name="stop" size={11} className="mr-1" />Stop</button>}
         </div>
 
         {!files && !busy && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
             <span className="text-[10px] text-[var(--muted)]">Try:</span>
             {IDEAS.slice(0, 4).map((i) => (
-              <button key={i} className="os-chip hover:!border-[var(--accent)]" onClick={() => setPrompt(i)}>{i}</button>
+              <button key={i} className="os-chip hover:!border-[var(--accent)]" onClick={() => patchProject({ prompt: i })}>{i}</button>
             ))}
-            <button className="os-chip" title="Another idea" aria-label="Another idea" onClick={() => setPrompt(IDEAS[Math.floor(Math.random() * IDEAS.length)])}>
+            <button className="os-chip" title="Another idea" aria-label="Another idea" onClick={() => patchProject({ prompt: IDEAS[Math.floor(Math.random() * IDEAS.length)] })}>
               <Icon name="refresh" size={10} />
             </button>
           </div>
@@ -490,22 +350,19 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
         {files && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {Object.entries(PASSES).map(([k, v]) => (
-              <button key={k} className="os-btn !py-1 text-[11px]" onClick={() => pass(k)} disabled={!!busy} title={v.prompt}>
+              <button key={k} className="os-btn !py-1 text-[11px]" onClick={() => improve(k)} disabled={!!busy} title={v.prompt}>
                 <Icon name={v.icon} size={11} className="mr-1" />{busy === k ? "…" : v.label}
               </button>
             ))}
             <button
               className="os-btn !py-1 text-[11px]"
               disabled={!!busy}
-              onClick={() => { const c = window.prompt("What should change?"); if (c) pass("custom", `Apply this change: ${c}`); }}
+              onClick={() => { const c = window.prompt("What should change?"); if (c) improve("custom", `Apply this change: ${c}`); }}
             >
               Custom…
             </button>
             <div className="flex-1" />
-            {busy && <Spinner label={autoFix ? `Fix attempt ${autoFix.attempt} of ${autoFix.max} · ${stream.length.toLocaleString()} chars` : `${stream.length.toLocaleString()} chars`} />}
-            {busy === "autofix" && (
-              <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => { stopRef.current = true; }} title="Stop after the current attempt">Stop</button>
-            )}
+            {busy && <Spinner label={fixing ? `Fix attempt ${fixing.attempt} of ${fixing.max} · ${stream.length.toLocaleString()} chars` : `${stream.length.toLocaleString()} chars`} />}
             <span className="os-chip">{files.length} files · {totalKb.toFixed(1)} KB</span>
           </div>
         )}
@@ -516,8 +373,8 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--danger)] bg-[var(--danger)]/10 px-2.5 py-1.5 text-[11.5px]">
           <Icon name="warning" size={12} />
           <span className="min-w-0 flex-1 truncate font-[family-name:var(--font-mono)]">{runtimeError}</span>
-          <button className="os-btn !py-0.5 text-[10.5px]" data-variant="primary" onClick={repair} disabled={!!busy}>Fix it</button>
-          <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => void runAutoFix(3)} disabled={!!busy} title="Fix, re-run, and repeat while errors remain (up to 3 attempts)">
+          <button className="os-btn !py-0.5 text-[10.5px]" data-variant="primary" onClick={() => repair(windowId)} disabled={!!busy}>Fix it</button>
+          <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => fixAll()} disabled={!!busy} title="Fix, re-run, and repeat while errors remain (up to 3 attempts)">
             <Icon name="loop" size={11} className="mr-1" />Fix until clean
           </button>
         </div>
@@ -560,7 +417,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
             {files.map((f) => (
               <button
                 key={f.path}
-                onClick={() => { setOpenFile(f.path); setView("code"); }}
+                onClick={() => { patchProject({ openFile: f.path }); setRun({ view: "code" }); }}
                 className={cn("mb-0.5 block w-full truncate rounded px-2 py-1 text-left text-[11px]", openFile === f.path ? "bg-[var(--accent)]/16" : "hover:bg-white/6")}
                 title={f.path}
               >
@@ -569,7 +426,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
             ))}
             <div className="mt-2 space-y-1 border-t border-[var(--border)] pt-2">
               <button className="os-btn w-full !py-1 text-[11px]" onClick={saveToFiles}>Save to Files</button>
-              <button className="os-btn w-full !py-1 text-[11px]" onClick={() => downloadZip(name, files)}>
+              <button className="os-btn w-full !py-1 text-[11px]" onClick={() => { void downloadZip(name, files).then(() => { if (useStudio.getState().project.files === files) patchProject({ saved: true }); }); }}>
                 <Icon name="package" size={11} className="mr-1" />Export .zip
               </button>
               <button className="os-btn w-full !py-1 text-[11px]" onClick={exportHtml} disabled={!preview?.html} title={preview?.html ? "One self-contained file that runs anywhere" : preview?.reason}>
@@ -577,6 +434,9 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
               </button>
               <button className="os-btn w-full !py-1 text-[11px]" data-variant="primary" onClick={install}>
                 <Icon name="pin" size={11} className="mr-1" />Install as app
+              </button>
+              <button className="os-btn w-full !py-1 text-[11px]" disabled={!!busy} onClick={() => replacing(() => { startOver(targetId); setDiffFor(null); })}>
+                <Icon name="plus" size={11} className="mr-1" />New project
               </button>
             </div>
 
@@ -587,7 +447,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
                   className="os-btn !px-1.5 !py-0 !text-[10px]"
                   disabled={!!busy}
                   title="Save the current files as a version"
-                  onClick={() => files && commit(files.map((f) => ({ ...f })), "Manual snapshot")}
+                  onClick={() => commitFiles(files, "Manual snapshot", { saved: project.saved })}
                 >
                   <Icon name="save" size={10} className="mr-0.5" />Snapshot
                 </button>
@@ -602,7 +462,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
                     <span className="flex-1">{relTime(v.at)}</span>
                     {i > 0 && (
                       <>
-                        <button className="underline-offset-2 hover:underline" onClick={() => { setDiffFor(v.id); setView("diff"); }} aria-label={`Compare "${v.label}" with the current files`}>Diff</button>
+                        <button className="underline-offset-2 hover:underline" onClick={() => { setDiffFor(v.id); setRun({ view: "diff" }); }} aria-label={`Compare "${v.label}" with the current files`}>Diff</button>
                         <button className="underline-offset-2 hover:underline" disabled={!!busy} onClick={() => restore(v)} aria-label={`Roll back to "${v.label}"`}>Restore</button>
                       </>
                     )}
@@ -615,14 +475,14 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
           {/* main pane */}
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border)] px-2 py-1">
-              <button onClick={() => setView("preview")} className={cn("os-btn !py-0.5 text-[11px]", view === "preview" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
+              <button onClick={() => setRun({ view: "preview" })} className={cn("os-btn !py-0.5 text-[11px]", view === "preview" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
                 <Icon name="live" size={11} className="mr-1" />Preview
               </button>
-              <button onClick={() => setView("code")} className={cn("os-btn !py-0.5 text-[11px]", view === "code" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
+              <button onClick={() => setRun({ view: "code" })} className={cn("os-btn !py-0.5 text-[11px]", view === "code" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
                 <Icon name="ide" size={11} className="mr-1" />Code
               </button>
               {diffVersion && (
-                <button onClick={() => setView("diff")} className={cn("os-btn !py-0.5 text-[11px]", view === "diff" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
+                <button onClick={() => setRun({ view: "diff" })} className={cn("os-btn !py-0.5 text-[11px]", view === "diff" && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>
                   <Icon name="layers" size={11} className="mr-1" />Diff
                 </button>
               )}
@@ -645,7 +505,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
             ) : view === "code" ? (
               <textarea
                 value={busy ? stream : files.find((f) => f.path === openFile)?.content ?? ""}
-                onChange={(e) => { const next = files.map((f) => (f.path === openFile ? { ...f, content: e.target.value } : f)); filesRef.current = next; setFiles(next); }}
+                onChange={(e) => openFile && editFile(openFile, e.target.value)}
                 readOnly={!!busy}
                 spellCheck={false}
                 aria-label={openFile ? `Source of ${openFile}` : "Source"}
@@ -655,8 +515,10 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
               <div className="flex min-h-0 flex-1 flex-col">
                 <iframe
                   ref={iframeRef}
-                  key={previewKey}
+                  key={token}
                   srcDoc={previewDoc}
+                  // A linked project says itself when it is up; a plain document is up when it has loaded.
+                  onLoad={() => { if (!preview?.linked) setRun({ loaded: token }); }}
                   // Never allow-same-origin: the app stays an opaque origin.
                   sandbox="allow-scripts allow-forms allow-modals allow-popups"
                   className="min-h-0 flex-1 border-0 bg-white"
@@ -669,12 +531,19 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
                   open={consoleOpen}
                   setOpen={setConsoleOpen}
                   busy={!!busy}
-                  onFix={repair}
-                  onAutoFix={() => void runAutoFix(3)}
-                  onClear={() => { consoleRef.current = []; setConsoleLog([]); }}
+                  onFix={() => repair(windowId)}
+                  onAutoFix={() => fixAll()}
+                  onClear={() => setRun({ console: [] })}
                 />
                 {preview?.note && <div className="shrink-0 border-t border-[var(--border)] px-2.5 py-1 text-[10px] text-[var(--muted)]">{preview.note}</div>}
               </div>
+            ) : preview?.html ? (
+              <Empty
+                icon="live"
+                title={name}
+                body="This is the project you had open last. Its preview is not running yet."
+                action={<button className="os-btn" data-variant="primary" onClick={rerun}><Icon name="play" size={11} className="mr-1" />Run the preview</button>}
+              />
             ) : (
               <NoPreview reason={preview?.reason ?? "No preview."} target={targetId} />
             )}
@@ -700,7 +569,7 @@ function ConsoleStrip({ entries, errors, warns, open, setOpen, busy, onFix, onAu
   return (
     <div className="shrink-0 border-t border-[var(--border)]">
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 text-[10.5px]">
-        <button className="flex items-center gap-1" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <button className="flex min-h-[28px] items-center gap-1" onClick={() => setOpen(!open)} aria-expanded={open}>
           <Icon name={open ? "chevronDown" : "chevronRight"} size={10} />
           <span className="font-medium">Console</span>
         </button>
@@ -812,6 +681,17 @@ function NoPreview({ reason, target }: { reason: string; target: string }) {
    ══════════════════════════════════════════════════════════════════════════ */
 
 interface MediaItem { id: string; url: string; prompt: string; model: string; kind: "image" | "video"; at: number }
+const mediaItem = (it: Omit<MediaItem, "id" | "at">): MediaItem => ({ ...it, id: uid("m"), at: Date.now() });
+
+/** The picture itself, not the text it travels as. */
+function downloadMedia(it: MediaItem) {
+  const data = dataUrlToBytes(it.url);
+  const a = document.createElement("a");
+  a.href = data ? URL.createObjectURL(new Blob([data.bytes.slice().buffer as ArrayBuffer], { type: data.mime })) : it.url;
+  a.download = mediaName(it.prompt, it.id, it.kind, data?.mime);
+  a.click();
+  if (data) setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
 
 function MediaTab({ kind }: { kind: "image" | "video" }) {
   const vfs = useVFS();
@@ -844,9 +724,9 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
         web: settings.ai.webAccess,
         signal: ctrl.signal,
       });
-      const done = await awaitMedia(modelId, first, { apiKey, signal: ctrl.signal, onTick: setElapsed });
+      const done = await finishMedia(modelId, first, { prompt, apiKey, signal: ctrl.signal, onTick: setElapsed });
       if (done.status === "error" || !done.dataUrl) throw new Error(done.error ?? "Generation failed.");
-      setItems((prev) => [{ id: uid("m"), url: done.dataUrl!, prompt: done.revisedPrompt || prompt, model: model.name, kind, at: Date.now() }, ...prev]);
+      setItems((prev) => [mediaItem({ url: done.dataUrl!, prompt: done.revisedPrompt || prompt, model: model.name, kind }), ...prev]);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError(e instanceof Error ? e.message : "Generation failed.");
     } finally { setBusy(false); abort.current = null; }
@@ -855,8 +735,9 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
   /** Data URLs go into the OS filesystem so every other app can reach them —
    *  that is what makes a generated image an asset rather than a screenshot. */
   const saveToFiles = (item: MediaItem) => {
-    const ext = item.kind === "image" ? "png" : "mp4";
-    const path = `/media/${item.kind}s/${item.prompt.slice(0, 32).replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-") || item.id}.${ext}`;
+    const mime = /^data:([^;,]+)/.exec(item.url)?.[1];
+    // Two pictures from one prompt are two files.
+    const path = uniquePath(new Set(Object.keys(useVFS.getState().nodes)), `/media/${item.kind}s/${mediaName(item.prompt, item.id, item.kind, mime)}`);
     vfs.write(path, item.url, { appId: "studio" });
     notifySaved({ title: `Saved to ${path}` });
   };
@@ -865,6 +746,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-[var(--border)] p-2.5">
         <ErrorNote error={error} onDismiss={() => setError(null)} />
+        {kind === "video" && <VideoJobs onVideo={(j, url) => setItems((prev) => [mediaItem({ url, prompt: j.prompt, model: j.model, kind }), ...prev])} />}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <select value={modelId} onChange={(e) => { setModelId(e.target.value); setSize(""); }} className="os-input !w-auto !py-1 text-[11px]">
             {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -925,7 +807,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
             body={
               kind === "image"
                 ? "Generated images go into the OS filesystem, so Notes, Media and the wallpaper picker can all reach them."
-                : "Video is a long-running job on every provider: it is submitted, then polled. Expect minutes, not seconds, and leave this window open."
+                : "Video is a long-running job on every provider: it is submitted, then polled. Expect minutes, not seconds. If the page closes first, the job is listed here so you can get the video."
             }
           />
         ) : (
@@ -941,7 +823,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
                 <div className="mb-1.5 line-clamp-2 text-[10.5px] text-[var(--muted)]" title={it.prompt}>{it.prompt}</div>
                 <div className="flex flex-wrap gap-1">
                   <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => saveToFiles(it)}>Save to Files</button>
-                  <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => download(`${it.id}.${it.kind === "image" ? "png" : "mp4"}`, it.url, "")}>Download</button>
+                  <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => downloadMedia(it)}>Download</button>
                   {it.kind === "image" && (
                     <button
                       className="os-btn !px-2 !py-0.5 text-[10.5px]"
@@ -1193,6 +1075,14 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div role="status">
+        {store.removed.map(({ app }) => (
+          <div key={app.id} className="os-card mb-2 flex items-center gap-2 !p-2 text-[12px]">
+            <span className="min-w-0 flex-1 truncate">Deleted &ldquo;{app.name}&rdquo; and its history.</span>
+            <button className="os-btn min-h-[28px] text-[11px]" data-variant="primary" onClick={() => store.undoRemove(app.id)}>Undo</button>
+          </div>
+        ))}
+      </div>
       {store.apps.length === 0 ? (
         <Empty
           icon="app"
@@ -1231,7 +1121,7 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
                 </button>
                 <button
                   className="os-btn !px-2 !py-0.5 text-[10.5px]"
-                  onClick={() => (a.files ? downloadZip(a.name, a.files) : download(`${a.name}.html`, a.html, "text/html"))}
+                  onClick={() => (a.files ? downloadZip(a.name, currentFiles(a)!) : download(`${a.name}.html`, a.html, "text/html"))}
                 >
                   <Icon name="download" size={11} />
                 </button>
@@ -1243,7 +1133,7 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
                   <Icon name="wand" size={11} />
                   <span className="ml-1">{store.historyFor(a.id).length}</span>
                 </button>
-                <button className="os-btn !px-2 !py-0.5 text-[10.5px]" onClick={() => store.remove(a.id)}>
+                <button className="os-btn !px-2 !py-0.5 text-[10.5px]" title="Delete this app" aria-label={`Delete ${a.name}`} onClick={() => store.remove(a.id)}>
                   <Icon name="close" size={11} />
                 </button>
               </div>
@@ -1299,7 +1189,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
       );
       if (!r.ok) setNote(r.reason);
       else {
-        setNote(`Saved as a new version (${r.changedFiles} file(s), $${r.costUsd.toFixed(4)}). The old one is under Versions.`);
+        setNote(`Saved as a new version (${r.changedFiles} file(s), ${costLabel(r)}). The old one is under Versions.`);
         const next = useUserApps.getState().get(app.id);
         if (next) onUpdated(next);
         rerun();
@@ -1323,7 +1213,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
           <Icon name="download" size={11} className="mr-1" />.html
         </button>
         {app.files && (
-          <button className="os-btn !py-1 text-[11px]" onClick={() => downloadZip(app.name, app.files!)}>
+          <button className="os-btn !py-1 text-[11px]" onClick={() => downloadZip(app.name, currentFiles(app)!)}>
             <Icon name="package" size={11} className="mr-1" />Export .zip
           </button>
         )}
@@ -1376,7 +1266,7 @@ function VersionPanel({ app, onRan }: { app: UserApp; onRan: () => void }) {
     if (!r.ok) setNote(r.reason);
     else {
       setDetail("");
-      setNote(`Saved as a new version. ${r.changedFiles} file(s), $${r.costUsd.toFixed(4)}.`);
+      setNote(`Saved as a new version. ${r.changedFiles} file(s), ${costLabel(r)}.`);
       onRan();
     }
   };

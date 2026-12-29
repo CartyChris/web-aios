@@ -51,7 +51,7 @@ test("xlsx: well-formed, and every typed cell comes back", () => {
   assert.equal(cells.A5, 'a, "quoted" <b>');
   assert.equal(cells.B3, "450.5");
   assert.equal(cells.F4, "TRUE");
-  assert.equal(cells.E4, "0.12", "a percentage is stored as its value, with a % number format");
+  assert.equal(cells.E4, "12%", "a percentage is stored as its value with a % number format, and reads back as typed");
 });
 
 test("xlsx: cached values are written so the file shows numbers before recalculation", () => {

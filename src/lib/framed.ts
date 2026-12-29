@@ -31,12 +31,13 @@ function pack(v){if(!(v&&typeof v==="object"))return Promise.resolve(v);var out=
 window.aiosHost={ai:C.ai,db:{all:function(s){return call("db.all",{s:s})},get:function(s,k){return call("db.get",{s:s,k:k})},put:function(s,k,v){return pack(v).then(function(p){return call("db.put",{s:s,k:k,v:p})})},del:function(s,k){return call("db.del",{s:s,k:k})},clear:function(s){return call("db.clear",{s:s})}},
 ask:function(a,o){o=o||{};if(!C.ai)return Promise.reject(new Error("This app may not use a model."));var p=call("ask",a,o.onPart);if(o.signal)o.signal.addEventListener("abort",function(){call("stop",{id:p.id}).catch(function(){})},{once:true});return p}};})();`;
 
-/** Put the bridge first in the document, before any of the app's own scripts. */
+/** Put the bridge first in the document, before any of the app's own scripts, wherever its <head>
+ *  is and whether it has one. (A srcdoc document is never in quirks mode, so the doctype changes
+ *  nothing, and the parser ignores the app's own.) */
 export function injectHost(html: string, cfg: { token: string; origin: string; ls: Record<string, string>; ai: boolean }): string {
   const json = JSON.stringify({ k: HOST_KEY, t: cfg.token, o: cfg.origin || "*", ls: cfg.ls, ai: cfg.ai, max: LS_LIMIT }).replace(/</g, "\\u003c");
   const tag = `<script>${SHIM.replace("__CFG__", () => json)}</script>`;
-  const at = /<head[^>]*>/i.exec(html) ?? /<html[^>]*>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
-  return at ? html.slice(0, at.index + at[0].length) + tag + html.slice(at.index + at[0].length) : tag + html;
+  return `<!doctype html>${tag}${html}`;
 }
 
 export interface HostCall { id: number; op: string; a: Record<string, unknown> }

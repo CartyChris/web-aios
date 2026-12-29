@@ -6,7 +6,8 @@
    formatter that reflows a template literal or eats a comment has broken the
    file it was asked to tidy. So the contract is deliberately conservative:
 
-   - JSON is parsed and re-serialised. Invalid JSON is an error, never a guess.
+   - JSON is checked, then laid out again from its own text, so a number too long
+     for JavaScript keeps every digit. Invalid JSON is an error, never a guess.
    - CSS is re-laid-out completely (one declaration per line), because CSS
      whitespace outside strings is insignificant.
    - JS/TS and HTML are RE-INDENTED, not reflowed. Leading whitespace is
@@ -36,7 +37,8 @@ export function formatCode(src: string, lang: Lang, indent = 2): FormatResult {
   if (lang === "json") {
     if (!src.trim()) return { ok: true, text: src, changed: false };
     try {
-      out = JSON.stringify(JSON.parse(src), null, unit) + "\n";
+      JSON.parse(src);
+      out = layoutJson(src, unit) + "\n";
     } catch (e) {
       return { ok: false, error: `Not valid JSON: ${e instanceof Error ? e.message : String(e)}` };
     }
@@ -48,6 +50,31 @@ export function formatCode(src: string, lang: Lang, indent = 2): FormatResult {
     out = finish(reindentScript(src, unit, 0).join("\n"));
   }
   return { ok: true, text: out, changed: out !== src };
+}
+
+/** Lay out valid JSON as JSON.stringify would, copying every string and number as written. */
+function layoutJson(src: string, unit: string): string {
+  let out = "";
+  let depth = 0;
+  const line = () => "\n" + unit.repeat(depth);
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (/\s/.test(c)) continue;
+    if (c === '"') {
+      let j = i + 1;
+      while (src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j;
+    } else if (c === "{" || c === "[") {
+      let j = i + 1;
+      while (/\s/.test(src[j])) j++;
+      if (src[j] === "}" || src[j] === "]") { out += c + src[j]; i = j; }
+      else { depth++; out += c + line(); }
+    } else if (c === "}" || c === "]") { depth--; out += line() + c; }
+    else if (c === ",") out += c + line();
+    else out += c === ":" ? ": " : c;
+  }
+  return out;
 }
 
 /** Trim trailing blank lines to exactly one final newline. */
@@ -139,6 +166,8 @@ export function reindentScript(src: string, unit: string, base: number): string[
       if (!/\s/.test(c)) prevSig = /[\w$]/.test(c) ? "a" : c;
     }
     if (mode === "line") mode = "code";
+    // Still inside a template literal: the spaces that end this line are part of its text.
+    if (mode === "tpl") out[out.length - 1] += raw.slice(raw.trimEnd().length);
     // Strings do not span lines without a backslash; recover rather than
     // letting one stray quote mis-indent the rest of the file.
     if ((mode === "sq" || mode === "dq") && !/\\$/.test(raw)) mode = "code";
@@ -236,7 +265,8 @@ export function reindentHtml(src: string, unit: string): string {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
   let depth = 0;
-  let raw: { tag: string; body: string[]; depth: number } | null = null;
+  // `rest`: text on the opening tag's own line. That line is already written.
+  let raw: { tag: string; body: string[]; depth: number; rest: string } | null = null;
   let inTag = false; // inside a start tag whose attributes span lines
   let inComment = false;
   let blank = 0;
@@ -246,7 +276,10 @@ export function reindentHtml(src: string, unit: string): string {
     if (!raw) return;
     const body = raw.body.join("\n");
     let inner: string[];
-    if (raw.tag === "script" && body.trim()) inner = reindentScript(body.replace(/^\n+|\s+$/g, ""), unit, raw.depth + 1);
+    // The script's first line still goes through the scanner: it may open a bracket or a template.
+    if (raw.tag === "script" && raw.rest) inner = reindentScript(`${raw.rest}\n${body}`.trimEnd(), unit, raw.depth + 1).slice(1);
+    else if (raw.rest) inner = raw.body;
+    else if (raw.tag === "script" && body.trim()) inner = reindentScript(body.replace(/^\n+|\s+$/g, ""), unit, raw.depth + 1);
     else if (raw.tag === "style" && body.trim()) inner = formatCss(body, unit, raw.depth + 1).split("\n");
     else inner = raw.body; // pre / textarea: content is content
     out.push(...inner.filter((l, k, a) => !(raw!.tag !== "pre" && raw!.tag !== "textarea" && l === "" && (k === 0 || k === a.length - 1))));
@@ -260,6 +293,8 @@ export function reindentHtml(src: string, unit: string): string {
       const m = closeRe.exec(line);
       if (!m) { raw.body.push(line); continue; }
       const before = line.slice(0, m.index);
+      // Text before </pre> is content: a line break or an indent there would show.
+      if (before.trim() && (raw.tag === "pre" || raw.tag === "textarea")) { out.push(...raw.body, line.trimEnd()); raw = null; continue; }
       if (before.trim()) raw.body.push(before);
       flushRaw(line.slice(m.index));
       continue;
@@ -289,7 +324,7 @@ export function reindentHtml(src: string, unit: string): string {
       inTag = false;
       const selfClosed = s[close - 1] === "/";
       if (!selfClosed && pendingTag && !VOID.has(pendingTag)) {
-        if (RAW.has(pendingTag)) { raw = { tag: pendingTag, body: [s.slice(close + 1)].filter((x) => x.trim()), depth }; pendingTag = ""; continue; }
+        if (RAW.has(pendingTag)) { raw = { tag: pendingTag, body: [], depth, rest: s.slice(close + 1).trim() }; pendingTag = ""; continue; }
         depth++;
       }
       pendingTag = "";
@@ -314,7 +349,7 @@ export function reindentHtml(src: string, unit: string): string {
         const closeRe = new RegExp(`</${tag}\\s*>`, "i");
         const cm = closeRe.exec(rest);
         if (cm) { re.lastIndex += cm.index + cm[0].length; continue; } // opened and closed on one line
-        raw = { tag, body: rest.trim() ? [rest] : [], depth };
+        raw = { tag, body: [], depth, rest: rest.trim() };
         // Re-emit this line's depth for the closer: raw.depth is the tag's own.
         break;
       }

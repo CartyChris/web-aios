@@ -7,7 +7,7 @@ import { useVFS } from "@/kernel/vfs";
 import { DiffTable } from "@/shell/DiffTable";
 import { diffFiles, diffKeys, formatBytes, type FileDiff } from "@/lib/rewind";
 import { relTime } from "@/lib/format";
-import { Empty, Spinner } from "./_ui";
+import { Empty, ErrorNote, Spinner } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 
@@ -30,6 +30,7 @@ export default function Rewind({}: AppProps) {
      pre-restore snapshot and silently revert anything changed since. */
   const [undo, setUndo] = useState<{ id: string; path?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [epoch, setEpoch] = useState(0);
 
   useEffect(() => {
@@ -46,41 +47,56 @@ export default function Rewind({}: AppProps) {
       const now = currentData();
       setThenVfs(then.vfs);
       setDiff({ files: diffFiles(then.vfs, now.vfs), settings: diffKeys(then.settings, now.settings as Record<string, unknown>) });
-    });
+    }).catch(() => { if (live) { setSel(null); setError("That snapshot could not be read."); } });
     return () => { live = false; };
   }, [sel]);
 
   const refresh = () => setEpoch((e) => e + 1);
-  const snapNow = async () => { setBusy(true); await takeSnapshot("Manual", { force: true }); setBusy(false); refresh(); };
-  const restoreOneFile = async (path: string) => {
+  /** Run one snapshot job: the buttons always come back, and a failure is said. */
+  const run = async (work: () => Promise<void>, failed: string) => {
+    setBusy(true); setError(null);
+    try { await work(); }
+    catch { setError(failed); }
+    finally { setBusy(false); }
+  };
+  const FULL = "The browser may be out of space. Free some in Settings, Storage, then try again.";
+  // A restore saves the current state first, so a failure there has changed nothing.
+  const NOT_RESTORED = `Nothing was restored, because the current state could not be saved first. ${FULL}`;
+
+  const snapNow = () => run(async () => { await takeSnapshot("Manual", { force: true }); refresh(); }, `The snapshot was not saved. ${FULL}`);
+  const restoreOneFile = (path: string) => run(async () => {
     if (!sel) return;
-    setBusy(true);
     const r = await restoreFile(sel, path);
     if (r.undoId) setUndo({ id: r.undoId, path });
-    setBusy(false);
     setComparing(null);
     // Re-read so the list reflects the file that just moved.
     const keep = sel;
     setSel(null); setDiff(null);
     queueMicrotask(() => setSel(keep));
     refresh();
-  };
+  }, NOT_RESTORED);
   const saveName = async (id: string) => {
-    await renameSnapshot(id, draft);
+    await run(async () => { await renameSnapshot(id, draft); refresh(); }, `The name was not saved. ${FULL}`);
     setRenaming(null);
-    refresh();
   };
-  const restore = async (id: string) => { setBusy(true); const before = await restoreSnapshot(id); setUndo(before ? { id: before } : null); setBusy(false); setSel(null); setDiff(null); refresh(); };
-  const undoLast = async () => {
-    if (!undo) return;
-    if (!undo.path) return restore(undo.id);
-    setBusy(true);
-    const r = await restoreFile(undo.id, undo.path);
-    // Undoing a file restore is itself undoable, one file at a time.
-    setUndo(r.undoId ? { id: r.undoId, path: undo.path } : null);
-    setBusy(false);
+  const togglePin = (s: SnapshotInfo) => run(async () => { await setPinned(s.id, !s.pinned); refresh(); }, `The pin was not saved. ${FULL}`);
+  const restore = (id: string) => run(async () => {
+    const before = await restoreSnapshot(id);
+    setUndo(before ? { id: before } : null);
     setSel(null); setDiff(null);
     refresh();
+  }, NOT_RESTORED);
+  const undoLast = async () => {
+    if (!undo) return;
+    const { id, path } = undo;
+    if (!path) return restore(id);
+    return run(async () => {
+      const r = await restoreFile(id, path);
+      // Undoing a file restore is itself undoable, one file at a time.
+      setUndo(r.undoId ? { id: r.undoId, path } : null);
+      setSel(null); setDiff(null);
+      refresh();
+    }, NOT_RESTORED);
   };
 
   const chosen = snaps?.find((s) => s.id === sel) ?? null;
@@ -88,8 +104,8 @@ export default function Rewind({}: AppProps) {
   return (
     <div className="app-split flex h-full">
       <div className="app-sidebar flex w-64 shrink-0 flex-col border-r border-[var(--border)]">
-        <div className="flex gap-1.5 p-2">
-          <button className="os-btn flex-1 !py-1 text-[11px]" data-variant="primary" onClick={() => void snapNow()} disabled={busy}><Icon name="save" size={12} className="mr-1" />Snapshot now</button>
+        <div className="flex flex-wrap gap-1.5 p-2">
+          <button className="os-btn flex-auto !py-1 text-[11px]" data-variant="primary" onClick={() => void snapNow()} disabled={busy}><Icon name="save" size={12} className="mr-1" />Snapshot now</button>
           {undo && <button className="os-btn !py-1 text-[11px]" onClick={() => void undoLast()} disabled={busy} title={undo.path ? `Put ${undo.path} back as it was` : "Put the whole OS back as it was"}>Undo restore</button>}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -112,12 +128,13 @@ export default function Rewind({}: AppProps) {
                 </button>
               )}
               <button className="text-[10px] opacity-40 hover:opacity-100" onClick={() => { setRenaming(s.id); setDraft(s.label); }} aria-label={`Name ${s.label} (naming pins it)`} title="Name it (naming pins it)"><Icon name="sticky" size={11} /></button>
-              <button className={cn("text-[10px]", s.pinned ? "opacity-100" : "opacity-40 hover:opacity-100")} onClick={() => void setPinned(s.id, !s.pinned).then(refresh)} aria-label={s.pinned ? `Unpin ${s.label}` : `Pin ${s.label} so it is never pruned`} aria-pressed={!!s.pinned}><Icon name="pin" size={11} /></button>
+              <button className={cn("text-[10px]", s.pinned ? "opacity-100" : "opacity-40 hover:opacity-100")} onClick={() => void togglePin(s)} aria-label={s.pinned ? `Unpin ${s.label}` : `Pin ${s.label} so it is never pruned`} aria-pressed={!!s.pinned}><Icon name="pin" size={11} /></button>
             </div>
           ))}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <ErrorNote error={error} onDismiss={() => setError(null)} />
         {!chosen ? (
           <Empty icon="backup" title="Pick a snapshot" body="See exactly what restoring it would change, then restore. Your files, settings, scenes and custom themes are covered. Snapshots stay in this browser." />
         ) : !diff ? <Spinner label="Comparing with now" /> : (

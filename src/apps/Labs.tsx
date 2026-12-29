@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -146,6 +146,9 @@ What to draw on screen while tuning, and why each readout earns its place.`,
   },
 ];
 
+interface Doc { text: string; saved: string | null; error: string | null }
+const EMPTY: Doc = { text: "", saved: null, error: null };
+
 export default function Labs({}: AppProps) {
   const vfs = useVFS();
   const [lab, setLab] = useState<Lab | null>(null);
@@ -153,10 +156,13 @@ export default function Labs({}: AppProps) {
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const input = lab ? inputs[lab.id] ?? "" : "";
   const setInput = (v: string) => { if (lab) setInputs((m) => ({ ...m, [lab.id]: v })); };
-  const [output, setOutput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [savedPath, setSavedPath] = useState<string | null>(null);
+  // So does its document, and the lab that is writing stays its own while you look at another:
+  // one shared document showed, and saved, a blueprint as a test matrix.
+  const [docs, setDocs] = useState<Record<string, Doc>>({});
+  const [running, setRunning] = useState<string | null>(null);
+  const { text: output, saved: savedPath, error } = (lab && docs[lab.id]) || EMPTY;
+  const busy = running !== null, here = busy && running === lab?.id;
+  const put = (id: string, p: Partial<Doc>) => setDocs((m) => ({ ...m, [id]: { ...(m[id] ?? EMPTY), ...p } }));
   const abortRef = useRef<AbortController | null>(null);
 
   /** Earlier runs of this lab, straight from the filesystem: Save writes them
@@ -166,26 +172,25 @@ export default function Labs({}: AppProps) {
     [vfs.nodes, lab],
   );
 
-  const run = useCallback(async () => {
+  const run = async () => {
     if (!lab || !input.trim() || busy) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setBusy(true); setError(null); setOutput(""); setSavedPath(null);
+    setRunning(lab.id); put(lab.id, EMPTY);
     try {
       const res = await ask({
         messages: [{ role: "user", content: input }],
         system: `${lab.prompt}\n\nWrite the document and nothing else. Be concrete and specific — a blueprint full of placeholders is worse than no blueprint. Where you genuinely do not know something, write what you would need to find out.`,
         maxTokens: 5000,
         signal: ctrl.signal,
-        onDelta: (_d, full) => setOutput(full),
+        onDelta: (_d, full) => put(lab.id, { text: full }),
       });
-      setOutput(res.text);
+      put(lab.id, { text: res.text, error: res.finish === "length" ? "The document reached the length limit, so its end is missing. A narrower brief fits." : null });
     } catch (e) {
       // A stop keeps whatever had streamed in; it is marked, not discarded.
-      if ((e as Error).name === "AbortError") setError("Stopped. The partial document is kept below.");
-      else setError(e instanceof Error ? e.message : "Lab failed.");
-    } finally { setBusy(false); abortRef.current = null; }
-  }, [lab, input, busy]);
+      put(lab.id, { error: (e as Error).name === "AbortError" ? "Stopped. The partial document is kept below." : e instanceof Error ? e.message : "Lab failed." });
+    } finally { setRunning(null); abortRef.current = null; }
+  };
 
   return (
     <div className="app-split flex h-full">
@@ -193,7 +198,7 @@ export default function Labs({}: AppProps) {
         {LABS.map((l) => (
           <button
             key={l.id}
-            onClick={() => { setLab(l); setOutput(""); setSavedPath(null); }}
+            onClick={() => setLab(l)}
             className={cn("mb-1 block w-full rounded-[calc(var(--radius)*0.6)] px-2 py-2 text-left", lab?.id === l.id ? "bg-[var(--accent)]/16 ring-1 ring-[var(--accent)]/40" : "hover:bg-white/6")}
           >
             <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
@@ -210,29 +215,31 @@ export default function Labs({}: AppProps) {
         ) : (
           <>
             <div className="shrink-0 border-b border-[var(--border)] p-2.5">
-              <ErrorNote error={error} onDismiss={() => setError(null)} />
+              <ErrorNote error={error} onDismiss={() => put(lab.id, { error: null })} />
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 rows={3}
                 placeholder={lab.placeholder}
+                aria-label={`Brief for ${lab.name}`}
                 className="os-input mb-2 resize-none text-[12px]"
               />
               <div className="flex flex-wrap items-center gap-1.5">
                 <button className="os-btn !py-1 text-[11px]" data-variant="primary" onClick={run} disabled={busy || !input.trim()}>
-                  {busy ? "Running…" : `Run ${lab.name}`}
+                  {here ? "Running…" : `Run ${lab.name}`}
                 </button>
-                {busy && <Spinner label={`${output.length.toLocaleString()} chars`} />}
+                {here && <Spinner label={`${output.length.toLocaleString()} chars`} />}
+                {busy && !here && <span className="text-[10.5px] text-[var(--muted)]">{LABS.find((l) => l.id === running)?.name} is still running.</span>}
                 {busy && <button className="os-btn !py-1 text-[11px]" onClick={() => abortRef.current?.abort()}><Icon name="stop" size={11} className="mr-1" />Stop</button>}
-                {!busy && output && <span className="text-[10.5px] tabular-nums text-[var(--muted)]">{output.split(/\s+/).filter(Boolean).length.toLocaleString()} words</span>}
+                {!here && output && <span className="text-[10.5px] tabular-nums text-[var(--muted)]">{output.split(/\s+/).filter(Boolean).length.toLocaleString()} words</span>}
                 <div className="flex-1" />
                 {output && (
                   <>
                     <CopyButton text={output} />
                     <button
                       className="os-btn !py-1 text-[11px]"
-                      onClick={() => { const p = `/labs/${lab.id}-${Date.now()}.md`; vfs.write(p, output, { appId: "labs" }); setSavedPath(p); notifySaved({ title: "Saved to Files", body: p }); }}
-                      disabled={busy}
+                      onClick={() => { const p = `/labs/${lab.id}-${Date.now()}.md`; vfs.write(p, output, { appId: "labs" }); put(lab.id, { saved: p }); notifySaved({ title: "Saved to Files", body: p }); }}
+                      disabled={here}
                     >
                       {savedPath ? "Saved" : "Save"}
                     </button>
@@ -243,7 +250,7 @@ export default function Labs({}: AppProps) {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {output ? <Markdown text={output} /> : <div className="py-10 text-center text-[12px] text-[var(--muted)]">{lab.blurb}</div>}
-              {!busy && past.length > 0 && (
+              {!here && past.length > 0 && (
                 <div className="mt-6 border-t border-[var(--border)] pt-3">
                   <div className="os-label mb-1.5">Saved runs of this lab ({past.length})</div>
                   <div className="grid gap-1">
@@ -251,7 +258,7 @@ export default function Labs({}: AppProps) {
                       <button
                         key={f.path}
                         className={cn("flex items-center gap-2 rounded px-2 py-1 text-left text-[11.5px] hover:bg-white/6", savedPath === f.path && "bg-[var(--accent)]/12")}
-                        onClick={() => { setOutput(vfs.read(f.path)?.content ?? ""); setSavedPath(f.path); }}
+                        onClick={() => put(lab.id, { text: vfs.read(f.path)?.content ?? "", saved: f.path, error: null })}
                       >
                         <Icon name="file" size={12} />
                         <span className="min-w-0 flex-1 truncate">{f.name}</span>

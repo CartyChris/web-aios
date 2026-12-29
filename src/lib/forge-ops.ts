@@ -7,6 +7,8 @@
    honest result for a rotated part is an approximation, and the UI says so.
    ──────────────────────────────────────────────────────────────────────────── */
 
+import { SHAPES } from "./forge-schema";
+
 export type V3 = [number, number, number];
 
 const clean = (n: number) => Math.round(n * 1e6) / 1e6 || 0; // never -0
@@ -73,7 +75,8 @@ export function alignTo(positions: readonly V3[], reference: V3, axis: AlignAxis
 
 /* ── parts from a model ──────────────────────────────────────────────────── */
 
-export const PART_SHAPES = ["box", "sphere", "cylinder", "cone", "plane", "capsule"] as const;
+/** The shapes the brief offers and the viewport draws. A shorter list here turned roofs into boxes. */
+export const PART_SHAPES = SHAPES;
 export type PartShape = (typeof PART_SHAPES)[number];
 
 export interface CleanPart {
@@ -87,6 +90,7 @@ export interface CleanPart {
   roughness?: number;
   metalness?: number;
   emissive?: string;
+  opacity?: number;
 }
 
 const HEX = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i;
@@ -137,6 +141,7 @@ export function sanitizeParts(raw: unknown, maxParts = 200): { parts: CleanPart[
     if (typeof p.emissive === "string" && HEX.test(p.emissive.trim())) part.emissive = p.emissive.trim().toLowerCase();
     if (typeof p.roughness === "number" && Number.isFinite(p.roughness)) part.roughness = clamp(p.roughness, 0, 1);
     if (typeof p.metalness === "number" && Number.isFinite(p.metalness)) part.metalness = clamp(p.metalness, 0, 1);
+    if (typeof p.opacity === "number" && Number.isFinite(p.opacity)) part.opacity = clamp(p.opacity, 0, 1);
     parts.push(part);
   });
   return { parts, dropped, reshaped };

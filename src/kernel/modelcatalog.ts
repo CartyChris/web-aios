@@ -14,6 +14,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useSettings } from "./settings";
 import { getProvider } from "@/lib/providers";
+import { priceFor, type Price } from "@/lib/ai-cost";
 import { localModelFetch } from "./bridge";
 import {
   mergeModelLists, normaliseEntries, parseOpenAIModels,
@@ -110,4 +111,9 @@ export const useModelCatalog = create<ModelCatalogState>()(
  *  otherwise the built-in catalogue. */
 export function modelsFor(providerId: string, lists: Record<string, ProviderList>): ModelEntry[] {
   return lists[providerId]?.models ?? mergeModelLists(null, getProvider(providerId)?.models ?? []);
+}
+
+/** What a call to this model is charged at: the live listing's price first. */
+export function modelPrice(providerId: string, model: string, lists = useModelCatalog.getState().lists): Price {
+  return priceFor(providerId, model, lists[providerId]?.models?.find((m) => m.id === model));
 }

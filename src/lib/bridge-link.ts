@@ -40,6 +40,15 @@ export function parsePairingHash(hash: string): Pairing | null {
   return { base, token };
 }
 
+/** What a pairing link does to the pairing already saved. Any website can link here with one, so
+ *  a saved pairing is only replaced by a bridge that has answered to the new token ("check"),
+ *  and one at another address is most likely another computer, so the person decides ("ask").
+ *  A restarted bridge comes back at the same address with a new token and needs no question. */
+export function pairingStep(saved: Pairing, next: Pairing): "pair" | "check" | "ask" {
+  if (!saved.base || !saved.token || (saved.base === next.base && saved.token === next.token)) return "pair";
+  return saved.base === next.base ? "check" : "ask";
+}
+
 /** The hash with the pairing removed, so a reload or a shared link does not carry the token. */
 export function stripPairing(hash: string): string {
   const q = new URLSearchParams(hash.replace(/^#/, ""));

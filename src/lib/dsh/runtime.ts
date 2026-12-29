@@ -18,13 +18,17 @@ import { getProvider } from "../providers";
 import { useVFS, aiMark, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { useJobs } from "@/kernel/jobs";
 import { bus } from "@/kernel/bus";
+import { dayCall, describeDayCall, isDayTool } from "@/kernel/day-tools";
 import { useSettings } from "@/kernel/settings";
 import { execTool } from "@/shell/AiosChat";
 import { OPERATOR_TOOLS, operatorSchema } from "@/lib/operator";
+import { PrivateGate, shown, visibleText } from "@/lib/private-gate";
+import { parseToolArgs, type ToolCall } from "../ai-transport";
 import { DshContext, type DshPlugin } from "./context";
 import { dshWebTools } from "./webtools";
+import { dshDayTools } from "./daytools";
 import { DshLog, deriveMessages, forkSeed, repairTail, toJsonl, fromJsonl, turnBounds, type DshSessionMeta } from "./session";
-import { runTurn, jsonProtocolSystem, flattenForJsonProtocol, parseJsonProtocolReply, type DshTool, type ModelFn, type TurnResult } from "./loop";
+import { runTurn, jsonProtocolSystem, flattenForJsonProtocol, parseJsonProtocolReply, type DshTool, type DshToolResult, type ModelFn, type TurnResult } from "./loop";
 import { approvalPlugin, validationPlugin, compactionPlugin, skillsPlugin, runGoal, runRalph, parseVerdict, roundEvidence, type PermissionPreset, type GoalVerdict } from "./policy";
 // Vendored DeepSeek Harness code (MIT, verbatim; see src/vendor/dsh/NOTICE.md).
 import { validateJsonSchemaValue, assertSupportedJsonSchema } from "@/vendor/dsh/packages/core/tools/src/json-schema.ts";
@@ -103,6 +107,8 @@ function validate(schema: Record<string, unknown>, value: unknown): string[] {
   return validateJsonSchemaValue(schema, value, "args");
 }
 
+const argsOf = (json: string): Record<string, unknown> => { const a = parseToolArgs(json); return a.ok ? a.value : {}; };
+
 /* ── the runtime ──────────────────────────────────────────────────────── */
 
 class DshRuntime {
@@ -117,6 +123,10 @@ class DshRuntime {
   private tsFormatter = createTimestampFormatter();
   readonly compaction = resolveCompactionConfig({ thresholdRatio: 0.8 });
   private booted = false;
+  /** The private-data gate of each session. A subagent or a Ralph round shares its parent's, because
+   *  what the parent read can be in the task it hands over. */
+  private gates = new Map<string, PrivateGate>();
+  private gate = new PrivateGate();
 
   boot(): void {
     if (this.booted) return;
@@ -132,10 +142,13 @@ class DshRuntime {
   /** Every plugin dsh-lite ships. Order = registration order. */
   allPlugins(): DshPlugin[] {
     return [
-      { name: "session-log", description: "Append-only session event log, persisted as JSONL in /dsh/sessions.", required: true, apply: (c) => { c.provide("sessions", this); } },
-      { name: "tool-registry", description: "Scoped tool registry: files, grep, run_js, web_search / web_read / web_open, OS actions, subagent, todo, ask_user.", required: true, apply: (c) => { c.provide("tools", () => this.tools()); } },
+      { name: "session-log", description: "Append-only session event log, persisted as JSONL in /dsh/sessions.", required: true, apply: (c) => {
+        c.provide("sessions", this);
+        c.waterfall<{ call: ToolCall; result: DshToolResult }, unknown>("tools/post-execute", (p, next) => { this.gate.saw(p.call.name, argsOf(p.call.args), p.result.content); return next(p); });
+      } },
+      { name: "tool-registry", description: "Scoped tool registry: files, grep, run_js, web_search / web_read / web_open, calendar / tasks / memory, OS actions, subagent, todo, ask_user.", required: true, apply: (c) => { c.provide("tools", () => this.tools()); } },
       validationPlugin(validate),
-      approvalPlugin({ preset: () => useDsh.getState().preset, approve: (p) => this.requestApproval(p) }),
+      approvalPlugin({ preset: () => useDsh.getState().preset, approve: (p) => this.requestApproval(p), question: (tool, args) => this.gate.question(tool, args) }),
       compactionPlugin({
         log: () => this.activeLog(),
         prune: { thresholdChars: PRUNE_DEFAULTS.thresholdChars, headChars: PRUNE_DEFAULTS.headChars, tailChars: PRUNE_DEFAULTS.tailChars, keepRecent: 2, marker: PRUNE_MARKER },
@@ -293,7 +306,7 @@ class DshRuntime {
         onReasoning: (d) => onReasoning?.(d),
         trace: { role: "dsh", name: `dsh · ${model}` },
       });
-      const base = { costUsd: res.costUsd, model, ...(res.reasoning ? { reasoning: res.reasoning } : {}) };
+      const base = { costUsd: res.costUsd, ...(res.priceKnown ? {} : { priceUnknown: true }), model, ...(res.reasoning ? { reasoning: res.reasoning } : {}) };
       if (json) return { ...base, ...parseJsonProtocolReply(res.text || full, rid("j")) };
       return { ...base, text: res.text, ...(res.toolCalls?.length ? { toolCalls: res.toolCalls } : {}) };
     };
@@ -321,9 +334,11 @@ class DshRuntime {
 
   /* approval, wired to the live-jobs kernel */
 
-  private requestApproval(p: { callId: string; name: string; args: Record<string, unknown>; risk: string }): Promise<boolean> {
+  private requestApproval(p: { callId: string; name: string; args: Record<string, unknown>; risk: string; question?: string }): Promise<boolean> {
     return new Promise((resolve) => {
-      const what = `${p.name}(${JSON.stringify(p.args).slice(0, 140)})`;
+      // A change to someone's day is asked in words: an id says nothing, and a cut-off note would be approved unseen.
+      const inWords = p.question ?? (isDayTool(p.name) ? visibleText(describeDayCall(p.name, p.args)) : null);
+      const what = inWords ?? visibleText(`${p.name}(${shown(JSON.stringify(p.args))})`);
       const jobId = useJobs.getState().start({ title: "DeepSeek Harness needs your OK", detail: what, kind: "agent", status: "blocked", target: { appId: "deepseek-harness" } });
       let done = false;
       const settle = (ok: boolean) => {
@@ -343,7 +358,7 @@ class DshRuntime {
           { id: "deny", label: "Deny", run: () => settle(false) },
         ],
       });
-      useDsh.getState().set({ approvals: [...useDsh.getState().approvals, { callId: p.callId, name: p.name, args: JSON.stringify(p.args), risk: p.risk, jobId }] });
+      useDsh.getState().set({ approvals: [...useDsh.getState().approvals, { callId: p.callId, name: p.name, args: inWords ?? JSON.stringify(p.args, (_k, v: unknown) => (typeof v === "string" ? visibleText(v) : v)), risk: p.risk, jobId }] });
       bus.emit("notify", { title: "DeepSeek Harness needs your OK", body: what, kind: "warn", jobId });
     });
   }
@@ -382,6 +397,7 @@ class DshRuntime {
         read: async (a) => (await import("@/kernel/webtools")).webRead(str(a.url), { maxChars: Number(a.maxChars) || undefined, links: !(a.links === false || a.links === "false") }),
         open: async (a) => (await import("@/kernel/webtools")).webOpen(str(a.url)),
       }),
+      ...dshDayTools(async (name, a) => { const r = await dayCall(name, a, "DeepSeek Harness"); return { content: r.text, isError: r.isError }; }),
       { name: "read_os", risk: "read", description: "Summary of the desktop: open windows, apps, files.", parameters: { type: "object", properties: {} }, run: os("read_os") },
       { name: "list_apps", risk: "read", description: "Every app id you can open.", parameters: { type: "object", properties: {} }, run: os("list_apps") },
       { name: "timeline", risk: "read", description: "What happened on this device, by time: 'yesterday', '3 days ago', 'since monday', 'in march', optionally with search words. Dated entries, each with its source.", parameters: { type: "object", properties: { query: { type: "string" } } }, run: os("timeline") },
@@ -454,10 +470,26 @@ class DshRuntime {
     };
   }
 
-  private async guard<T>(fn: (log: DshLog, signal: AbortSignal) => Promise<T>): Promise<T | null> {
+  /** After a reload the log says what was read. What was typed is not taken from it, because a
+   *  goal's turns hold the judge's words too: those addresses ask once more. */
+  private gateOf(id: string, log: DshLog): PrivateGate {
+    let g = this.gates.get(id);
+    if (g) return g;
+    this.gates.set(id, (g = new PrivateGate()));
+    const calls = new Map<string, string>();
+    for (const e of log.events) {
+      if (e.type === "tool/call") calls.set(e.data.callId, e.data.args);
+      if (e.type === "tool/result") g.saw(e.data.name, argsOf(calls.get(e.data.callId) ?? ""), e.data.approval === "denied" ? null : e.data.content);
+    }
+    return g;
+  }
+
+  private async guard<T>(typed: string, fn: (log: DshLog, signal: AbortSignal) => Promise<T>): Promise<T | null> {
     if (useDsh.getState().running) return null;
     const log = this.activeLog();
     const id = useDsh.getState().activeId!;
+    this.gate = this.gateOf(id, log);
+    this.gate.person(typed);
     this.abort = new AbortController();
     const signal = this.abort.signal;
     useDsh.getState().set({ running: true, streamText: "", streamReasoning: "" });
@@ -480,11 +512,11 @@ class DshRuntime {
   }
 
   send(input: string): Promise<TurnResult | null> {
-    return this.guard((log, signal) => runTurn(input, this.deps(log, signal)));
+    return this.guard(input, (log, signal) => runTurn(input, this.deps(log, signal)));
   }
 
   goal(objective: string, maxRounds = 4) {
-    return this.guard(async (log, signal) => {
+    return this.guard(objective, async (log, signal) => {
       useDsh.getState().set({ goalStatus: `running: ${objective}` });
       const r = await runGoal({
         log, objective, maxRounds, signal, judgeName: `${useDsh.getState().judgeProvider}/${useDsh.getState().judgeModel}`,
@@ -499,7 +531,7 @@ class DshRuntime {
   /** Ralph: every round is a FRESH child session; only the bounded report
    *  crosses rounds, and a worker's "complete" is re-checked by the judge. */
   ralph(objective: string, maxRounds = 4) {
-    return this.guard(async (log, signal) => {
+    return this.guard(objective, async (log, signal) => {
       log.append("note", { text: `ralph started: ${objective}` });
       const ui = useDsh.getState();
       const r = await runRalph({
@@ -530,17 +562,18 @@ class DshRuntime {
   /** Totals for the meter, from the log (the vendored heuristic for context). */
   meter(id: string) {
     const log = this.logs.get(id);
-    if (!log) return { contextTokens: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, requests: 0 };
+    if (!log) return { contextTokens: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, priceUnknown: false, requests: 0 };
     const d = deriveMessages(log.events);
-    let inputTokens = 0, outputTokens = 0, costUsd = 0, requests = 0;
+    let inputTokens = 0, outputTokens = 0, costUsd = 0, priceUnknown = false, requests = 0;
     for (const e of log.events) {
       if (e.type !== "assistant/message") continue;
       requests++;
       costUsd += e.data.costUsd ?? 0;
+      if (e.data.priceUnknown && e.data.costUsd) priceUnknown = true;
       inputTokens += e.data.usage?.inputTokens ?? 0;
       outputTokens += e.data.usage?.outputTokens ?? 0;
     }
-    return { contextTokens: estimateTokens(d.system, d.messages), inputTokens, outputTokens, costUsd, requests };
+    return { contextTokens: estimateTokens(d.system, d.messages), inputTokens, outputTokens, costUsd, priceUnknown, requests };
   }
 
   providerSupportsNative(provider: string): boolean {

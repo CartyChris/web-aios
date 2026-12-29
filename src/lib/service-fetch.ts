@@ -5,28 +5,32 @@
 
 import type { ServiceDef } from "./services";
 
+const parsed = (body: string): unknown => { try { return JSON.parse(body); } catch { return undefined; } };
+
+/** What an error body says went wrong: `error` as text, or its `message` (openFDA's shape). */
+function errorText(json: unknown): string {
+  const e = (json as { error?: unknown } | null | undefined)?.error;
+  const said = typeof e === "string" ? e : (e as { message?: unknown } | null | undefined)?.message;
+  return typeof said === "string" ? said : "";
+}
+
 /** A host that sends CORS headers is called directly; everything else goes
  *  through the SSRF-guarded relay. A non-ok status throws so an error page is
- *  never handed to a parser, which would report it as an API shape change. */
+ *  never handed to a parser, which would report it as an API shape change. The
+ *  exception is a service whose way of saying "no matches" is a 404. */
 export async function fetchServiceText(
   def: ServiceDef,
   args: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<{ body: string; url: string }> {
   const url = def.url(args);
-  if (def.reach === "direct") {
-    const res = await fetch(url, { signal, headers: { accept: "application/json, text/plain, */*" } });
-    if (!res.ok) throw new Error(`${def.provider} answered HTTP ${res.status}.`);
-    return { body: await res.text(), url };
-  }
-  const res = await fetch(`/api/proxy?mode=raw&url=${encodeURIComponent(url)}`, { signal });
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
-    try {
-      const j = (await res.json()) as { error?: string };
-      if (j.error) detail = j.error;
-    } catch { /* a non-JSON error body is still an error */ }
-    throw new Error(detail);
-  }
-  return { body: await res.text(), url };
+  const direct = def.reach === "direct";
+  const res = direct
+    ? await fetch(url, { signal, headers: { accept: "application/json, text/plain, */*" } })
+    : await fetch(`/api/proxy?mode=raw&url=${encodeURIComponent(url)}`, { signal });
+  const body = await res.text();
+  if (res.ok) return { body, url };
+  const json = parsed(body);
+  if (res.status === 404 && def.missIs404 && json !== undefined) return { body, url };
+  throw new Error(direct ? `${def.provider} answered HTTP ${res.status}.` : errorText(json) || `HTTP ${res.status}`);
 }

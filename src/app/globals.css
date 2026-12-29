@@ -391,6 +391,21 @@ select.os-input:not([multiple], [size]) {
     border-left: 0;
     border-top: 1px solid var(--border);
   }
+  /* A share of the window, not of the screen: the document keeps the larger part. */
+  .app-short { max-height: 42%; }
+  /* A list of thumbnails or tabs down the side becomes one row across the top. */
+  .app-rail {
+    width: 100% !important;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-rail > * { width: auto; max-width: 9rem; }
+  .app-rail > .os-label { display: none; }
+  /* The buttons may be on any line here, so their menus hang from the whole bar. */
+  .os-office-menu-at { position: static; }
+  .os-office-menu { right: 8px; max-width: calc(100% - 16px); }
 }
 
 /* Touch surfaces get finger-sized hit targets without changing the visual scale. */

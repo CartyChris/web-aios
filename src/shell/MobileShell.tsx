@@ -298,8 +298,9 @@ export function MobileShell() {
           <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
             <span className="os-label">Open apps ({wm.windows.length})</span>
             <div className="flex-1" />
+            {/* Every card listed here, whichever desktop it was opened on: closeAll() is one desktop's. */}
             {wm.windows.length > 0 && (
-              <button className="os-btn !py-1 text-[11px]" onClick={() => { wm.closeAll(); setView("home"); }}>Close all</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => { for (const w of wm.windows) wm.close(w.id); setView("home"); }}>Close all</button>
             )}
             <button className="os-btn !py-1 text-[11px]" onClick={goDesktop} aria-label="Switch to full desktop">
               <Icon name="monitor" size={12} className="mr-1" />Full desktop

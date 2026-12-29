@@ -9,6 +9,7 @@ import { uid } from "@/lib/format";
 import { Empty } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { mergeUrls, newTracks, trackId, type DeckTrack as Track } from "@/lib/media-deck";
 import { shuffleNext, moveItem, keyAction, clampRate } from "@/lib/mediactl";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -21,7 +22,6 @@ import { shuffleNext, moveItem, keyAction, clampRate } from "@/lib/mediactl";
    than silently presenting dead entries.
    ──────────────────────────────────────────────────────────────────────────── */
 
-interface Track { id: string; name: string; type: string; size: number }
 interface Deck { id: string; name: string; trackIds: string[]; shuffle?: boolean; repeat?: "off" | "one" | "all" }
 
 interface DeckState {
@@ -52,7 +52,7 @@ const useDecks = create<DeckState>()(
       addTracks: (deckId, tracks) =>
         set((s) => ({
           tracks: [...s.tracks, ...tracks.filter((t) => !s.tracks.some((x) => x.id === t.id))],
-          decks: s.decks.map((d) => (d.id === deckId ? { ...d, trackIds: [...d.trackIds, ...tracks.map((t) => t.id)] } : d)),
+          decks: s.decks.map((d) => (d.id === deckId ? { ...d, trackIds: [...new Set([...d.trackIds, ...tracks.map((t) => t.id)])] } : d)),
         })),
       setDeckPrefs: (deckId, patch) => set((s) => ({ decks: s.decks.map((d) => (d.id === deckId ? { ...d, ...patch } : d)) })),
       moveTrack: (deckId, index, delta) => set((s) => ({ decks: s.decks.map((d) => (d.id === deckId ? { ...d, trackIds: moveItem(d.trackIds, index, delta) } : d)) })),
@@ -86,22 +86,21 @@ export default function MediaDeck({}: AppProps) {
   const shuffle = deck?.shuffle ?? false;
   const repeat = deck?.repeat ?? "off";
 
-  useEffect(() => () => { Object.values(urls).forEach(URL.revokeObjectURL); }, [urls]);
+  // Revoked when the window goes, not on every change: that killed the tracks already attached.
+  const live = useRef(urls);
+  useEffect(() => { live.current = urls; }, [urls]);
+  useEffect(() => () => { for (const u of Object.values(live.current)) URL.revokeObjectURL(u); }, []);
 
   const attach = useCallback((files: FileList | null) => {
     if (!files?.length || !deck) return;
-    const added: Track[] = [];
-    const nextUrls: Record<string, string> = {};
-    for (const f of Array.from(files)) {
-      // Identity is name+size, so re-attaching the same file after a reload
-      // matches the remembered entry rather than duplicating it.
-      const id = `tr_${f.name}_${f.size}`.replace(/\W/g, "_");
-      nextUrls[id] = URL.createObjectURL(f);
-      if (!store.tracks.some((t) => t.id === id)) added.push({ id, name: f.name, type: f.type, size: f.size });
-    }
-    setUrls((u) => ({ ...u, ...nextUrls }));
+    const list = Array.from(files), fresh: Record<string, string> = {};
+    for (const f of list) { const id = trackId(f.name, f.size); fresh[id] ??= URL.createObjectURL(f); }
+    const next = mergeUrls(urls, fresh, playing);
+    for (const u of next.revoke) URL.revokeObjectURL(u);
+    setUrls(next.urls);
+    const added = newTracks(list, deck.trackIds);
     if (added.length) store.addTracks(deck.id, added);
-  }, [deck, store]);
+  }, [deck, store, urls, playing]);
 
   const play = useCallback((id: string) => {
     if (!urls[id]) return;

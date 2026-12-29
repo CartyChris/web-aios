@@ -79,7 +79,11 @@ export const useScenes = create<SceneState>()(
           if (p.state === "maximized") s.toggleMaximize(winId);
           else if (p.state === "minimized") s.minimize(winId);
         }
-        useWM.getState().setWorkspace(plan.activeWorkspace);
+        const s = useWM.getState();
+        const needed = Math.max(plan.activeWorkspace, ...plan.open.map((p) => p.workspace));
+        // The scene may come from a desktop, or a device, with more of them than there are here.
+        if (needed > s.workspaces) s.setWorkspaceCount(needed);
+        useWM.getState().setWorkspace(Math.min(plan.activeWorkspace, useWM.getState().workspaces));
 
         bus.emit("notify", {
           title: `Restored "${scene.name}"`,

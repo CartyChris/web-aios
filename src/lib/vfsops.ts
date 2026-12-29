@@ -47,8 +47,13 @@ function subtree(all: string[], root: string, dest: string): Array<[string, stri
 
 function checkCollisions(all: string[], pairs: Array<[string, string]>): string | null {
   const moving = new Set(pairs.map(([f]) => f));
-  const existing = new Set(all.map(normPath));
-  for (const [, to] of pairs) if (existing.has(to) && !moving.has(to)) return `${to} already exists.`;
+  // A folder need not have a node of its own: a file under it is enough to take the name.
+  const taken = new Set<string>();
+  for (const p of all.map(normPath)) {
+    if (moving.has(p)) continue;
+    for (let q = p; q !== "/" && !taken.has(q); q = dirOf(q)) taken.add(q);
+  }
+  for (const [, to] of pairs) if (taken.has(to)) return `${to} already exists.`;
   return null;
 }
 
@@ -209,6 +214,13 @@ export function childrenOf(nodes: EntryNode[], dir: string, opts: { showTrash?: 
     }
   }
   return [...dirs.values(), ...files];
+}
+
+/** What is at a path. A folder counts when files lie under it, whether or not anyone made it. */
+export function kindAt(nodes: Record<string, EntryNode>, path: string): "file" | "dir" | null {
+  const p = normPath(path);
+  if (Object.hasOwn(nodes, p)) return nodes[p].kind;
+  return p === "/" || Object.keys(nodes).some((k) => k.startsWith(`${p}/`)) ? "dir" : null;
 }
 
 export type SortKey = "name" | "modified" | "size";

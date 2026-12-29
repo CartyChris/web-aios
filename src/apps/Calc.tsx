@@ -7,6 +7,7 @@ import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { cn } from "@/lib/cn";
 import { convert, parseConversion, unitsFor, formatNumber, DIMENSIONS, type Dimension } from "@/lib/units";
+import { evaluate, shownNumber, typedNumber } from "@/lib/calc";
 import { Icon } from "@/shell/icons";
 
 /** Expression history, kept across reloads. */
@@ -34,28 +35,29 @@ export default function Calc({}: AppProps) {
   const [showConv, setShowConv] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const result = (() => {
-    if (!expr.trim()) return "";
+  // `next` is what Enter leaves to go on from: the number itself, not the way it is shown.
+  const { result, next } = ((): { result: string; next: string } => {
+    if (!expr.trim()) return { result: "", next: "" };
     // "5 km to mi" is a conversion, not arithmetic.
     const conv = parseConversion(expr);
     if (conv) {
       const r = convert(conv.value, conv.from, conv.to);
-      return r.ok ? `${formatNumber(r.value)} ${r.to.id}` : "";
+      // A conversion result carries a unit, so it cannot be the next operand.
+      return { result: r.ok ? `${formatNumber(r.value)} ${r.to.id}` : "", next: "" };
     }
     try {
       const v = evaluate(expr);
-      return Number.isFinite(v) ? format(v) : "—";
+      return Number.isFinite(v) ? { result: shownNumber(v), next: typedNumber(v) } : { result: "—", next: "" };
     } catch {
-      return "";
+      return { result: "", next: "" };
     }
   })();
 
   const commit = useCallback(() => {
     if (!expr.trim() || !result || result === "—") return;
     pushHistory({ expr, value: result });
-    // A conversion result carries a unit, so it cannot be the next operand.
-    setExpr(parseConversion(expr) ? "" : result.replace(/,/g, ""));
-  }, [expr, result, pushHistory]);
+    setExpr(next);
+  }, [expr, result, next, pushHistory]);
 
   // Keyboard input, scoped to this window: the listener used to be on the
   // whole page, so typing in another app's textarea also typed into Calc.
@@ -169,67 +171,4 @@ function Converter({ onUse }: { onUse: (v: string) => void }) {
       </div>
     </div>
   );
-}
-
-/* Recursive-descent parser: expr → term → factor → power → primary. */
-function evaluate(src: string): number {
-  const s = src.replace(/[×x]/g, "*").replace(/[÷]/g, "/").replace(/[−–]/g, "-").replace(/\s+/g, "");
-  let i = 0;
-  const peek = () => s[i];
-  const eat = (c: string) => (s[i] === c ? (i++, true) : false);
-
-  function expr(): number {
-    let v = term();
-    for (;;) {
-      if (eat("+")) v += term();
-      else if (eat("-")) v -= term();
-      else return v;
-    }
-  }
-  function term(): number {
-    let v = power();
-    for (;;) {
-      if (eat("*")) v *= power();
-      else if (eat("/")) {
-        const d = power();
-        if (d === 0) throw new Error("divide by zero");
-        v /= d;
-      } else if (eat("%")) v %= power();
-      else return v;
-    }
-  }
-  function power(): number {
-    const base = unary();
-    // Right-associative, so 2^3^2 is 512 rather than 64.
-    if (eat("^")) return Math.pow(base, power());
-    return base;
-  }
-  function unary(): number {
-    if (eat("-")) return -unary();
-    if (eat("+")) return unary();
-    return primary();
-  }
-  function primary(): number {
-    if (eat("(")) {
-      const v = expr();
-      if (!eat(")")) throw new Error("unbalanced parenthesis");
-      return v;
-    }
-    const start = i;
-    while (i < s.length && /[0-9.]/.test(s[i])) i++;
-    if (start === i) throw new Error(`unexpected "${peek() ?? "end"}"`);
-    const n = Number(s.slice(start, i));
-    if (Number.isNaN(n)) throw new Error("bad number");
-    return n;
-  }
-
-  const out = expr();
-  if (i !== s.length) throw new Error(`trailing input at ${i}`);
-  return out;
-}
-
-function format(v: number): string {
-  if (Number.isInteger(v) && Math.abs(v) < 1e15) return v.toLocaleString();
-  const r = Number(v.toPrecision(12));
-  return Math.abs(r) < 1e-7 || Math.abs(r) >= 1e15 ? r.toExponential(6) : String(r);
 }

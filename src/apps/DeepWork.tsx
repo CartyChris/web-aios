@@ -12,6 +12,7 @@ import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { useJobs } from "@/kernel/jobs";
+import { stageResult } from "@/lib/stage-result";
 import { remainingSteps, stepProgress, markInterrupted } from "@/lib/run-resume";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -71,6 +72,9 @@ interface DeepWorkState {
   interrupted: number;
   clearInterrupted: () => void;
 }
+
+/** Room for a whole artifact. ask() steps down to 8192 for a provider that allows less. */
+const STAGE_MAX_TOKENS = 16000;
 
 /** Stages this tab is running now. */
 const working = new Set<string | number>();
@@ -278,13 +282,15 @@ export default function DeepWork({}: AppProps) {
             content: `Overall goal: ${plan.goal}\n\n${prior ? `Completed stages:\n${prior}\n\n` : ""}Current stage: ${stage.title}\nIntent: ${stage.intent}\n\nThis stage must satisfy:\n${gateText || "(no gates defined)"}\n\nProduce the stage's output.`,
           }],
           system: "You execute one stage of a plan. Produce the actual artifact this stage calls for — not a description of it. At the end, state plainly for each gate whether the work satisfies it and what the observable evidence is. If a gate cannot be satisfied, say so rather than claiming success.",
-          maxTokens: 2500,
+          maxTokens: STAGE_MAX_TOKENS,
           signal,
           onDelta: (_d, full) => dw.patchStage(plan.id, stage.id, { output: full }),
         });
-        dw.patchStage(plan.id, stage.id, { output: res.text, status: "ready" });
+        const end = stageResult(res);
+        dw.patchStage(plan.id, stage.id, { output: res.text, status: end.status });
         dw.invalidateFrom(plan.id, stage.id);
-        return true;
+        if (end.problem) setError(`${stage.title}: ${end.problem}`);
+        return !end.problem;
       } catch (e) {
         if ((e as Error).name === "AbortError") {
           dw.patchStage(plan.id, stage.id, { status: "pending" });

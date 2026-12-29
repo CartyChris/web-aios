@@ -33,15 +33,15 @@ before(async () => {
   });
   await new Promise((res, rej) => { proc.stdout.on("data", (d) => { if (String(d).includes("Pairing token")) res(); }); proc.on("exit", (c) => rej(new Error(`daemon exited ${c}`))); setTimeout(() => rej(new Error("daemon did not start")), 8000); });
 });
-after(() => { proc?.kill(); rmSync(dir, { recursive: true, force: true }); });
+after(() => { proc?.kill(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 const url = (p) => `http://127.0.0.1:${PORT}${p}`;
 const ai = (body, token = TOKEN) => fetch(url("/ai"), { method: "POST", headers: { "content-type": "application/json", "x-aurora-token": token }, body: JSON.stringify(body) });
 
 test("health lists the allowlisted AI CLIs it can find, and only those", async () => {
-  const h = await (await fetch(url("/health"))).json();
+  const h = await (await fetch(url("/health"), { headers: { "x-aurora-token": TOKEN } })).json();
   assert.deepEqual(h.clis.sort(), ["claude", "codex"], "a program called bash on PATH is not an AI CLI");
-  assert.equal(h.version, "2.1.0");
+  assert.equal(h.version, "2.2.0");
 });
 
 test("no token, no AI", async () => {

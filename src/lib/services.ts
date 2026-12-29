@@ -83,6 +83,8 @@ export interface ServiceDef {
    *  — see the header: a parser that returns nothing on a changed shape is a
    *  silent outage. */
   parse: (body: string) => ServiceResult;
+  /** The host says "nothing matched" with HTTP 404 and a JSON body that `parse` reads as empty. */
+  missIs404?: boolean;
 }
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
@@ -930,6 +932,7 @@ export const SERVICES: ServiceDef[] = [
     reach: "proxy",
     params: [{ name: "word", label: "Word", placeholder: "eigenstate", required: true, kind: "text" }],
     url: (a) => `https://api.dictionaryapi.dev/api/v2/entries/en/${q(need(a, "word", "dictionary"))}`,
+    missIs404: true,
     parse: (body) => {
       const json = asJson("dictionary", body);
       // A miss is an object with `title`, not an array. Reporting that as a
@@ -1091,6 +1094,7 @@ export const SERVICES: ServiceDef[] = [
     reach: "proxy",
     params: [{ name: "drug", label: "Drug", placeholder: "ibuprofen", required: true, kind: "text" }],
     url: (a) => `https://api.fda.gov/drug/label.json?search=openfda.generic_name:${q(need(a, "drug", "openfda"))}&limit=5`,
+    missIs404: true,
     parse: (body) => {
       const json = asJson("openfda", body);
       // openFDA reports a miss as an `error` object with NOT_FOUND, which is a
@@ -1383,6 +1387,7 @@ export const SERVICES: ServiceDef[] = [
     url: (a) =>
       `https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/all-agents/` +
       `${q(need(a, "article", "pageviews").replace(/ /g, "_"))}/monthly/${q(opt(a, "start", "20250101"))}/${q(opt(a, "end", "20251231"))}`,
+    missIs404: true,
     parse: (body) => {
       const json = asJson("pageviews", body);
       // A 404 body carries `type`/`title` instead of items; that is "no data
@@ -1586,6 +1591,7 @@ export const SERVICES: ServiceDef[] = [
       { name: "code", label: "Postal code", placeholder: "90210", required: true, kind: "text" },
     ],
     url: (a) => `https://api.zippopotam.us/${q(opt(a, "country", "us").toLowerCase())}/${q(need(a, "code", "postcode"))}`,
+    missIs404: true,
     parse: (body) => {
       const json = asJson("postcode", body);
       // An unknown code answers with an empty object and HTTP 404.

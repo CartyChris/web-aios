@@ -6,8 +6,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   TEMPLATES, injectBridge, readBridge, pushConsole, fixPrompt, errorCount,
-  lineDiff, diffStats, hunks, pushBuildVersion, changedPath, BRIDGE_KEY,
+  lineDiff, diffStats, hunks, pushBuildVersion, changedPath, mediaName, BRIDGE_KEY,
 } from "../.test-build/studio-kit.js";
+import { dataUrlToBytes } from "../.test-build/data-url.js";
+import { uniquePath } from "../.test-build/vfsops.js";
 import { TARGETS } from "../.test-build/scaffold.js";
 
 test("every template names a real build target", () => {
@@ -15,15 +17,15 @@ test("every template names a real build target", () => {
   for (const t of TEMPLATES) assert.ok(ids.has(t.target), `${t.id} -> ${t.target}`);
 });
 
-test("the bridge goes first inside <head>, addressed to the parent origin only", () => {
+test("the bridge leads the document, whatever its markup, addressed to the parent origin only", () => {
   const out = injectBridge("<!doctype html><html><head><title>x</title></head><body></body></html>", "tok1", "https://os.example");
-  const i = out.indexOf("<script>");
-  assert.ok(i > out.indexOf("<head>") && i < out.indexOf("<title>"));
   assert.ok(out.includes('"o":"https://os.example"'));
   assert.ok(out.includes('"t":"tok1"'));
-  // No head: after <html>. Nothing at all: prepended.
-  assert.ok(injectBridge("<html><body>x</body></html>", "t", "o").startsWith("<html><script>"));
-  assert.ok(injectBridge("<p>x</p>", "t", "o").startsWith("<script>"));
+  const own = "<script>boom()</script>";
+  for (const app of ["<!doctype html><html><head><title>x</title></head></html>", `<!-- <head> -->${own}`, `<header>x</header>${own}`, `${own}<html><head></head></html>`, "<p>x</p>"]) {
+    const doc = injectBridge(app, "t", "o");
+    assert.ok(doc.startsWith("<!doctype html><script>(function(){") && doc.endsWith(app), app);
+  }
 });
 
 test("a token cannot break out of the bridge script", () => {
@@ -104,4 +106,17 @@ test("changedPath prefers index.html and sees removed files", () => {
   assert.equal(changedPath(A, [{ path: "a.js", content: "2" }, { path: "index.html", content: "x" }]), "a.js");
   assert.equal(changedPath(A, [{ path: "index.html", content: "x" }]), "a.js");
   assert.equal(changedPath(A, A), null);
+});
+
+test("mediaName follows what came back, and never comes out empty", () => {
+  assert.equal(mediaName("A red fox, at dawn!", "m_1", "image", "image/jpeg"), "A-red-fox-at-dawn.jpg");
+  assert.equal(mediaName("狐狸", "m_1", "image", "image/png"), "狐狸.png");
+  assert.equal(mediaName("???", "m_1", "video", "video/webm"), "m_1.webm");
+  assert.equal(mediaName("a", "m_1", "video"), "a.mp4");
+});
+
+test("a second picture from the same prompt is a second file, and downloads as real bytes", () => {
+  const first = `/media/images/${mediaName("a fox", "m_1", "image", "image/png")}`;
+  assert.equal(uniquePath(new Set([first]), first), "/media/images/a-fox copy.png");
+  assert.deepEqual([...dataUrlToBytes("data:image/png;base64,iVBORw==").bytes], [0x89, 0x50, 0x4e, 0x47]);
 });
