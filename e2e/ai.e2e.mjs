@@ -59,6 +59,24 @@ test("AIOS Chat shows a final answer that has code with braces in it", LIMIT, as
   assert.match(await wordsIn(p, PANEL), /function area\(side\) \{ return \{ size: side \* side \}; \}/);
 });
 
+test("AIOS Chat offers a run that a reload cut off, and finishes it", LIMIT, async (t) => {
+  const { p, model } = await setUp(t, [{ when: "tallest tree", reply: '{"final":"It is a redwood."}' }]);
+  model.hold = () => true;
+  await press(p, 'button[aria-label="AIOS Chat"]');
+  await askAios(p, "Which is the tallest tree?");
+  await eventually("the model to be asked", () => model.held.length === 1);
+
+  await reload(p);
+  await says(p, `${PANEL} [data-aios-resume]`, /A run was cut off at step 1: \S*Which is the tallest tree\?/);
+  assert.doesNotMatch(await wordsIn(p, PANEL), /Failed to fetch|Stopped/, "being cut off is not a failure");
+  await p.shot("ai-resume-offer");
+  model.hold = null;
+  await press(p, `${PANEL} [data-aios-resume] button`, "Resume from step 1");
+  await says(p, PANEL, /It is a redwood\./);
+  assert.equal(await count(p, `${PANEL} [data-aios-resume]`), 0, "a finished run is not offered");
+  assert.equal(model.names.length, 2);
+});
+
 /* ── Chat ────────────────────────────────────────────────────────────────── */
 
 const BOX = 'textarea[aria-label="Message"]';

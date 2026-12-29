@@ -8,6 +8,7 @@ import { bus } from "@/kernel/bus";
 import { getProvider } from "./providers";
 import { chargeFor, mergeUsage, overBudget, type Charge } from "./ai-cost";
 import { streamChat, messageText, ToolCallAccumulator, type ChatMessage, type ToolCall, type ToolSpec } from "./ai-transport";
+import { brokeOff, holdIfLeaving } from "./leaving";
 import { promptOnDevice } from "./ondevice";
 import { promptGguf } from "@/kernel/gguf-engine";
 import { localModelFetch } from "@/kernel/bridge";
@@ -232,8 +233,8 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
         headers: { "content-type": "application/json", "x-aurora-token": apiKey },
         body: JSON.stringify({ cli: which.cli, model: which.model, system: system ?? "", prompt: transcriptPrompt(messages) }),
         signal: opts.signal,
-      }).catch((e: unknown) => { throw new Error(`Could not reach the Bridge at ${baseUrl} (${(e as Error).message}). Is the daemon running? From an https page some browsers block localhost; see the Bridge app.`); });
-      const body = (await res.json().catch(() => ({}))) as { text?: string; error?: string; stderr?: string };
+      }).catch((e: unknown) => { throw new Error(`Could not reach the Bridge at ${baseUrl} (${(e as Error).message}). Is the daemon running? From an https page some browsers block localhost; see the Bridge app.`, { cause: e }); });
+      const body = (await res.json().catch((e: unknown) => { if (brokeOff(e)) throw e; return {}; })) as { text?: string; error?: string; stderr?: string };
       if (!res.ok) throw new Error(`Bridge ${which.cli}: ${body.error ?? res.status}${body.stderr ? ` -- ${body.stderr.slice(-300)}` : ""}`);
       text = body.text ?? "";
       opts.onDelta?.(text, text);
@@ -314,6 +315,9 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
       }
     }
   } catch (e) {
+    // A page that is reloaded breaks its requests off while its code still runs. Every caller
+    // would save that as a failure, over the "running" that the next start can resume from.
+    if (!opts.signal?.aborted && brokeOff(e)) await holdIfLeaving();
     const stopped = (opts.signal?.aborted || (e as Error)?.name === "AbortError") && !unsent;
     settle(stopped ? "stopped" : "failed", stopped || unsent ? "Stopped before it finished." : e instanceof Error ? e.message : "Request failed.");
     throw e;
