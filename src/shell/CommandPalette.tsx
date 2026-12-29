@@ -7,6 +7,7 @@ import { bus } from "@/kernel/bus";
 import { goTo } from "@/kernel/jobs";
 import { openFile } from "@/kernel/openfile";
 import { findFiles, rankCommands } from "@/lib/palette-search";
+import { KIND_LABELS, type Excerpt, type Hit } from "@/lib/search-all";
 import { useSettings } from "@/kernel/settings";
 import { useVFS } from "@/kernel/vfs";
 import { WALLPAPERS } from "@/kernel/themes";
@@ -17,6 +18,7 @@ import { SNAP_ZONES } from "@/lib/shellnav";
 import { describeScene } from "@/lib/scenes";
 import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
+import { Marked } from "./Marked";
 import { turnOnLinux, turnOffLinux } from "@/kernel/linux";
 import { typeAhead } from "@/kernel/lazypart";
 
@@ -24,13 +26,16 @@ interface Command {
   id: string;
   label: string;
   hint?: string;
-  /** For a match inside a file: the line it is on, shown under the label. */
-  line?: string;
   group: string;
   /** Optional glyph from the icon set, shown at the head of the row. */
   icon?: string;
   run: () => void;
 }
+/** `line`: for a match inside something saved, the words around it. */
+interface Row extends Command { line?: Excerpt }
+
+/** How many matches inside saved things are listed. Find shows the rest. */
+const EVERYWHERE = 6;
 
 /** One palette over apps, windows, settings, themes and the filesystem.
  *  Ranking is a simple subsequence match with a bonus for prefix hits — good
@@ -45,6 +50,22 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [inside, setInside] = useState<{ q: string; hits: Hit[] } | null>(null);
+
+  // The search over what is saved loads and runs after a pause in typing, so it never holds up
+  // the commands. An answer that arrives for an earlier query is dropped.
+  useEffect(() => {
+    if (q.trim().length < 2) return;
+    let on = true;
+    const t = setTimeout(() => {
+      import("@/kernel/search").then((m) => m.searchAll(q, { limit: EVERYWHERE + 4 })).then(
+        // Matches for some of the words would drown a command such as "dock left".
+        (r) => { if (on) setInside({ q, hits: r.partial ? [] : r.hits }); },
+        () => { if (on) setInside({ q, hits: [] }); },
+      );
+    }, 150);
+    return () => { on = false; clearTimeout(t); };
+  }, [q]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => inputRef.current?.focus());
@@ -172,23 +193,28 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     }
 
     if (q.trim().length > 1) {
-      for (const f of findFiles(Object.values(vfs.nodes), q)) {
-        out.push({
-          id: `file:${f.path}`,
-          label: `Open ${f.name}`,
-          hint: f.path,
-          line: f.line,
-          group: f.line === undefined ? "Files" : "Inside files",
-          icon: "file",
-          run: () => openFile(f.path),
-        });
+      for (const f of findFiles(Object.values(vfs.nodes), q, 8, false)) {
+        out.push({ id: `file:${f.path}`, label: `Open ${f.name}`, hint: f.path, group: "Files", icon: "file", run: () => openFile(f.path) });
       }
     }
 
     return out;
   }, [wm, settings, vfs, q, generatedThemes, scenes]);
 
-  const results = useMemo(() => rankCommands(commands, q), [commands, q]);
+  const searching = q.trim().length > 1 && inside?.q !== q;
+  const results = useMemo<Row[]>(() => {
+    const ranked = rankCommands(commands, q), named = new Set(ranked.map((c) => c.id));
+    const hits = inside?.q === q ? inside.hits.filter((h) => !named.has(h.doc.id)).slice(0, EVERYWHERE) : [];
+    if (!hits.length) return ranked;
+    return [
+      ...ranked,
+      ...hits.map((h) => ({
+        id: `in:${h.doc.id}`, label: h.doc.title, line: h.snippet, hint: [KIND_LABELS[h.doc.kind].one, h.doc.where].filter(Boolean).join(" · "), group: "Everywhere", icon: KIND_LABELS[h.doc.kind].icon,
+        run: () => { void import("@/kernel/search").then((m) => m.openFound(h.doc)).catch(() => bus.emit("notify", { title: "It could not be opened", body: "Check the connection and try again.", kind: "error" })); },
+      })),
+      { id: "find.all", label: "See all results in Find", group: "Everywhere", icon: "search", run: () => goTo({ appId: "find", args: { q } }) },
+    ];
+  }, [commands, q, inside]);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" });
@@ -248,7 +274,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                   {c.icon && <Icon name={c.icon} size={13} className="shrink-0 text-[var(--muted)]" />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px]">{c.label}</span>
-                    {c.line !== undefined && <span className="block truncate text-[11px] text-[var(--muted)]">{c.line}</span>}
+                    {c.line !== undefined && <span className="block truncate text-[11px] text-[var(--muted)]"><Marked of={c.line} /></span>}
                   </span>
                   {c.hint && <span className="max-w-[45%] truncate text-[11px] text-[var(--muted)]">{c.hint}</span>}
                   {i === sel && <kbd className="os-kbd">↵</kbd>}
@@ -259,8 +285,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           {results.length === 0 && (
             <div className="os-empty" role="status">
               <Icon name="search" size={22} />
-              <div className="os-empty-title">No matches for “{q.trim()}”</div>
-              <div>Try an app name, a setting such as “theme” or “dock”, or words from a file.</div>
+              <div className="os-empty-title">{searching ? "Looking through what is saved…" : `No matches for “${q.trim()}”`}</div>
+              <div>Try an app name, a setting such as “theme” or “dock”, or words from anything saved here.</div>
               <button className="os-btn min-h-8 !py-1 text-[11px]" onClick={() => { setQ(""); setSel(0); inputRef.current?.focus(); }}>Clear search</button>
             </div>
           )}

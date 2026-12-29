@@ -139,6 +139,7 @@ export function Desktop() {
       // that is the whole point of a global command surface.
       if (matches(e, kb["palette.open"])) { e.preventDefault(); setPalette((v) => !v); setLauncher(false); return; }
       if (matches(e, kb["launcher.open"])) { e.preventDefault(); setLauncher((v) => !v); setPalette(false); return; }
+      if (kb["find.open"] && matches(e, kb["find.open"])) { e.preventDefault(); bus.emit("app:open", { appId: "find", args: {} }); bus.emit("shell:show-app", { appId: "find" }); return; }
       if (kb["shell.shortcuts"] && matches(e, kb["shell.shortcuts"])) { e.preventDefault(); setSheet((v) => !v); return; }
       if (typing) return;
       // "?" is the web's convention for "show the shortcuts" (GitHub, Gmail).

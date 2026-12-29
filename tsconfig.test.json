@@ -225,6 +225,7 @@
     "src/lib/cloud-desk.ts",
     "src/lib/service-fetch.ts",
     "src/lib/browser-saved.ts",
-    "src/lib/atlas-missions.ts"
+    "src/lib/atlas-missions.ts",
+    "src/lib/search-all.ts"
   ]
 }

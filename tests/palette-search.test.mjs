@@ -27,6 +27,10 @@ test("folders and the trash are never offered", () => {
   assert.deepEqual(findFiles(files, "ferry"), []);
 });
 
+test("with contents off, only names are looked at", () => {
+  assert.deepEqual(findFiles([file("/ferry.md", "x"), file("/b.md", "the ferry")], "ferry", 8, false).map((h) => h.path), ["/ferry.md"]);
+});
+
 test("a long line is cut to a stretch around the match", () => {
   const [hit] = findFiles([file("/a.txt", `${"x ".repeat(200)}ferry${" y".repeat(200)}`)], "ferry");
   assert.match(hit.line, /^\.\.\..*ferry/);

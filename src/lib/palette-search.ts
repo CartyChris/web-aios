@@ -36,17 +36,18 @@ function matchIn(f: SearchFile, needle: string): string | null {
 }
 
 /** Files whose name matches, then files whose text does; newest first, `each` of either.
- *  Folders and the trash are left out. */
-export function findFiles(files: SearchFile[], q: string, each = 8): FileHit[] {
+ *  Folders and the trash are left out. `contents` false looks at names only: the palette
+ *  finds text through lib/search-all.ts. */
+export function findFiles(files: SearchFile[], q: string, each = 8, contents = true): FileHit[] {
   const needle = q.trim().toLowerCase();
   if (!needle) return [];
   const names: FileHit[] = [], inside: FileHit[] = [];
   const live = files.filter((f) => f.kind === "file" && !isTrashed(f.path)).sort((a, b) => b.updatedAt - a.updatedAt);
   for (const f of live) {
-    if (names.length >= each && inside.length >= each) break;
+    if (names.length >= each && (!contents || inside.length >= each)) break;
     if (f.name.toLowerCase().includes(needle)) {
       if (names.length < each) names.push({ path: f.path, name: f.name });
-    } else if (inside.length < each) {
+    } else if (contents && inside.length < each) {
       const line = matchIn(f, needle);
       if (line !== null) inside.push({ path: f.path, name: f.name, line });
     }
