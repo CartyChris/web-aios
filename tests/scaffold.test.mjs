@@ -107,3 +107,14 @@ test("generated files win over the base scaffold on conflict", () => {
 test("an unknown target id falls back rather than crashing", () => {
   assert.equal(getTarget("nope").id, TARGETS[0].id);
 });
+
+test("a line of === inside a file does not cut the file in two", () => {
+  const files = parseProjectFiles("=== src/index.js ===\nexport const banner = `\n=== RESULTS ===\n=== Took 3.14 ===\n=== PASS/FAIL ===\n`;\nexport const x = 1;\n=== README.md ===\nhi\n");
+  assert.deepEqual(files.map((x) => x.path), ["src/index.js", "README.md"]);
+  assert.match(files[0].content, /=== RESULTS ===[\s\S]*x = 1/);
+});
+
+test("the names real projects use are all taken as files", () => {
+  const paths = ["Makefile", "Dockerfile", ".gitignore", ".env.example", "app/[id]/page.tsx", "app/[...slug]/page.tsx", "app/(shop)/layout.tsx", "Assets/My Scripts/Player.cs", "bin/run", "Assets/Scripts/.gitkeep", "a.mp3", "Game.Build.cs", ...TARGETS.flatMap((t) => [...t.expects, ...t.base("x").map((f) => f.path)])];
+  for (const p of paths) assert.deepEqual(parseProjectFiles(`=== ${p} ===\nx\n`).map((f) => f.path), [p]);
+});

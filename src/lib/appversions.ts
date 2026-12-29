@@ -212,6 +212,28 @@ export function revertTo(history: AppVersion[], targetId: string, id: string, at
 
 export const currentVersion = (history: AppVersion[]): AppVersion | undefined => history[history.length - 1];
 
+/* ── removing, and taking it back ────────────────────────────────────────── */
+
+export interface RemovedApp<A> { app: A; versions: AppVersion[] | undefined; index: number }
+
+/** Take an app out together with its history, keeping what it needs to come back. */
+export function takeOut<A extends { id: string }>(apps: A[], versions: Record<string, AppVersion[]>, id: string) {
+  const index = apps.findIndex((a) => a.id === id);
+  if (index < 0) return null;
+  const { [id]: history, ...rest } = versions;
+  const removed: RemovedApp<A> = { app: apps[index], versions: history, index };
+  return { apps: apps.filter((a) => a.id !== id), versions: rest, removed };
+}
+
+/** Put it back where it was. An app that is already there is left alone. */
+export function putBack<A extends { id: string }>(apps: A[], versions: Record<string, AppVersion[]>, r: RemovedApp<A>) {
+  if (apps.some((a) => a.id === r.app.id)) return { apps, versions };
+  return {
+    apps: [...apps.slice(0, r.index), r.app, ...apps.slice(r.index)],
+    versions: r.versions ? { ...versions, [r.app.id]: r.versions } : versions,
+  };
+}
+
 /* ── diffing ─────────────────────────────────────────────────────────────── */
 
 export interface VersionDiff {
@@ -319,10 +341,24 @@ export function looksLikeDocument(html: string): { ok: true } | { ok: false; rea
   return { ok: true };
 }
 
-/** Strip a markdown fence a model added despite being asked not to. */
+/** Strip a markdown fence a model added despite being asked not to. A document may hold fences
+ *  of its own (a Markdown editor's sample text), so only one that opens outside the document
+ *  counts, and it closes at the last line that is nothing but a fence. */
 export function unfence(text: string): string {
-  const fenced = text.match(/```(?:html|xml)?\s*([\s\S]*?)```/i);
-  return (fenced ? (fenced[1] ?? "") : text).trim();
+  const body = text.trim();
+  const open = /^[ \t]*(`{3,}|~{3,})[\w-]*[ \t]*\r?\n/m.exec(body);
+  const markup = body.search(/<(?:!doctype|html|head|body|[a-z][\w-]*[\s>])/i);
+  if (!open || (markup >= 0 && markup < open.index)) {
+    // One line, "```html <p>hi</p>```", has no line of its own to look for.
+    const inline = /^`{3,}(?:html|xml)?\s*([\s\S]*?)`{3,}$/i.exec(body);
+    return (inline ? inline[1] : body).trim();
+  }
+  const inside = body.slice(open.index + open[0].length);
+  const closes = [...inside.matchAll(new RegExp(`^[ \\t]*${open[1][0]}{${open[1].length},}[ \\t]*$`, "gm"))];
+  // A document that ends says where its fence is: what follows may be a second, unrelated block.
+  const end = /<\/html>/i.exec(inside);
+  const close = (end && closes.find((c) => c.index > end.index)) || closes[closes.length - 1];
+  return (close ? inside.slice(0, close.index) : inside).trim();
 }
 
 /** Replace the files a model returned, keep the ones it did not mention. A

@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "./follow-tabs";
 import type { ProjectFile } from "@/lib/scaffold";
-import { makeVersion, appendVersion, revertTo, type AppVersion, type VersionSource } from "@/lib/appversions";
+import { makeVersion, appendVersion, revertTo, takeOut, putBack, type AppVersion, type RemovedApp, type VersionSource } from "@/lib/appversions";
 import { uid } from "@/lib/format";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -50,7 +50,10 @@ interface UserAppState {
   installProject: (name: string, files: ProjectFile[], html: string, target: string, icon?: string, prompt?: string) => string;
   update: (id: string, patch: Partial<UserApp>) => void;
   rename: (id: string, name: string, icon: string) => void;
+  /** Removed a moment ago and still possible to bring back. Not saved. */
+  removed: RemovedApp<UserApp>[];
   remove: (id: string) => void;
+  undoRemove: (id: string) => void;
   get: (id: string) => UserApp | undefined;
 
   /** Replace an app's content AND record it as a version. Every AI rewrite
@@ -62,11 +65,15 @@ interface UserAppState {
   historyFor: (id: string) => AppVersion[];
 }
 
+/** Long enough to notice the wrong app is gone. */
+const UNDO_MS = 10_000;
+
 export const useUserApps = create<UserAppState>()(
   persist(
     (set, get) => ({
       apps: [],
       versions: {},
+      removed: [],
       install: (name, html, icon, extra) => {
         const id = uid("uapp");
         const now = Date.now();
@@ -92,11 +99,22 @@ export const useUserApps = create<UserAppState>()(
       // Removing an app takes its history with it. Orphaned version arrays are
       // invisible and each one holds whole documents — that is how a quota
       // fills up with data nothing can reach.
-      remove: (id) => { void import("./frames").then((m) => m.forgetFrame(id)).catch(() => {}); set((s) => {
-        const versions = { ...s.versions };
-        delete versions[id];
-        return { apps: s.apps.filter((a) => a.id !== id), versions };
-      }); },
+      // It is held for a few seconds first, with what the app itself saved, so
+      // one wrong press can be undone.
+      remove: (id) => {
+        const out = takeOut(get().apps, get().versions, id);
+        if (!out) return;
+        set((s) => ({ apps: out.apps, versions: out.versions, removed: [...s.removed.filter((r) => r.app.id !== id), out.removed] }));
+        setTimeout(() => {
+          if (!get().removed.includes(out.removed)) return;
+          set((s) => ({ removed: s.removed.filter((r) => r !== out.removed) }));
+          void import("./frames").then((m) => m.forgetFrame(id)).catch(() => {});
+        }, UNDO_MS);
+      },
+      undoRemove: (id) => {
+        const r = get().removed.find((x) => x.app.id === id);
+        if (r) set((s) => ({ ...putBack(s.apps, s.versions, r), removed: s.removed.filter((x) => x !== r) }));
+      },
       get: (id) => get().apps.find((a) => a.id === id),
 
       // Compute first, commit after. A zustand updater must stay pure, so the
@@ -156,6 +174,7 @@ export const useUserApps = create<UserAppState>()(
       // built disappears when the app is replaced.
       name: "webaios.studio.v1",
       storage: createJSONStorage(() => localStorage),
+      partialize: (s) => ({ apps: s.apps, versions: s.versions }),
     },
   ),
 );
