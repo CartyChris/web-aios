@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useVFS, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
@@ -11,7 +11,7 @@ import { syncFolder, SyncStop } from "@/lib/folder-sync";
 import { Toggle, Spinner } from "./_ui";
 
 /* Desktop sync (Bridge app, Sync tab): a folder in this OS and a folder in the bridge's
-   workspace on the person's computer kept the same, two ways (lib/sync-plan.ts decides, lib/folder-sync.ts copies).
+   workspace on the person's computer kept the same, two ways: lib/sync-plan.ts decides, lib/folder-sync.ts copies.
    It never deletes on either side. */
 
 interface SyncPrefs {
@@ -49,6 +49,8 @@ export function BridgeSync() {
   const prefs = useSyncPrefs();
   const root = useBridge((s) => s.info?.root ?? "");
   const [busy, setBusy] = useState(false);
+  // A run over many pictures can outlast the minute; two at once would each see the other half done.
+  const running = useRef(false);
   const [log, setLog] = useState<string[]>([]);
   const dirs = useMemo(() => ["/", ...Object.values(nodes).filter((n) => n.kind === "dir").map((n) => n.path).sort()], [nodes]);
   const key = `${prefs.local}|${prefs.remote}`;
@@ -56,6 +58,8 @@ export function BridgeSync() {
   const syncNow = useCallback(async () => {
     const { local, remote, bases } = useSyncPrefs.getState();
     if (!safeRelPath(remote)) { setLog(["The computer folder must be a plain name like Web-AIOS or notes/work."]); return; }
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     const lines: string[] = [];
     try {
@@ -80,6 +84,7 @@ export function BridgeSync() {
     } finally {
       setLog(lines);
       setBusy(false);
+      running.current = false;
     }
   }, [key]);
 
