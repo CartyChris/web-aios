@@ -6,7 +6,7 @@ import { useSettings } from "@/kernel/settings";
 import { assistantSteeringLine } from "@/lib/petmind";
 import { bus } from "@/kernel/bus";
 import { getProvider } from "./providers";
-import { chargeFor, mergeUsage, type Charge } from "./ai-cost";
+import { chargeFor, mergeUsage, overBudget, type Charge } from "./ai-cost";
 import { streamChat, messageText, ToolCallAccumulator, type ChatMessage, type ToolCall, type ToolSpec } from "./ai-transport";
 import { promptOnDevice } from "./ondevice";
 import { promptGguf } from "@/kernel/gguf-engine";
@@ -163,6 +163,12 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
     throw new Error(`AI budget of $${s.ai.budgetUsd.toFixed(2)} reached. Raise it in Settings → AI to continue.`);
   }
 
+  const sent = messages.map(messageText).join(" ");
+  const over = overBudget({ price, sent, spentUsd: s.ai.spentUsd, budgetUsd: s.ai.budgetUsd });
+  if (over) {
+    throw new Error(`AI budget of $${s.ai.budgetUsd.toFixed(2)} is nearly used: $${over.leftUsd.toFixed(4)} is left, and sending this alone costs about $${over.costUsd.toFixed(4)}. Raise it in Settings → AI, or send less.`);
+  }
+
   const started = performance.now();
   const startedAt = Date.now();
   let text = "";
@@ -194,7 +200,7 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
   const settle = (outcome: "done" | "stopped" | "failed", error?: string): Charge => {
     const charge = chargeFor({
       price, usage, outcome,
-      sent: messages.map(messageText).join(" "),
+      sent,
       // Thinking is billed as output, so an estimate that ignores it undercounts
       // exactly the calls that cost the most.
       received: text + reasoning + calls.result().map((c) => c.args).join(""),
