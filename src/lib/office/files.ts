@@ -12,6 +12,7 @@
    ──────────────────────────────────────────────────────────────────────────── */
 
 import type { Doc, Block } from "./doc";
+import { parsePage } from "./page";
 import type { Workbook } from "./formula";
 import { normaliseTheme, type Deck, type Slide, type Layout } from "./slides";
 import type { Shape, ShapeKind } from "./draw";
@@ -90,7 +91,8 @@ export function parseDoc(v: unknown): Doc {
       case "pagebreak": blocks.push({ t: "pagebreak" }); break;
     }
   }
-  return { title: str(o.title, 200) || "Untitled", blocks };
+  const page = parsePage(o.page);
+  return { title: str(o.title, 200) || "Untitled", blocks, ...(page ? { page } : {}) };
 }
 
 export interface CellFormat { b?: boolean; i?: boolean; align?: "left" | "center" | "right"; nf?: string; bg?: string; color?: string }

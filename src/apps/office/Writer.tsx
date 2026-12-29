@@ -6,6 +6,8 @@ import { toHtml, toDocx, toOdt, toMarkdown, fromMarkdown, fromDocx, fromOdt, wor
 import { parseDoc } from "@/lib/office/files";
 import { WRITER_ACTIONS, TRANSLATE_TO, EDIT_SYSTEM, writerPrompt, cleanReply } from "@/lib/office/ai";
 import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
+import { PageDialog } from "./PageDialog";
+import { DEFAULT_PAGE, headerParts, pageSize } from "@/lib/office/page";
 import { domToDoc, htmlToDoc } from "./dom";
 import { cn } from "@/lib/cn";
 
@@ -30,6 +32,7 @@ export default function Writer({ args, win }: AppProps) {
   // Open by default where there is room; on a phone the document comes first.
   const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
   const [showNav, setShowNav] = useState(false);
+  const [showPage, setShowPage] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [font, setFont] = useState(FONTS[0]);
   const [paper, setPaper] = useState<"white" | "theme">("white");
@@ -49,8 +52,8 @@ export default function Writer({ args, win }: AppProps) {
 
   const sync = useCallback(() => {
     if (!page.current) return;
-    const d = domToDoc(page.current, f.name);
-    f.update(d);
+    const text = domToDoc(page.current, f.name);
+    f.update((d) => ({ ...d, ...text }));
   }, [f]);
 
   const onInput = () => sync();
@@ -208,8 +211,21 @@ export default function Writer({ args, win }: AppProps) {
     hs?.[k]?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
+  // The sheet is the paper at 96 px to the inch. Its margins are a share of its width, so they
+  // keep their proportion when the window is narrower than the paper.
+  const setup = f.data.page ?? DEFAULT_PAGE;
+  const [sheetW, sheetH] = pageSize(setup).map((n) => n * 96 * zoom);
+  const share = (inches: number) => `${(inches / pageSize(setup)[0]) * 100}%`;
+  const pageLine = (kind: "header" | "footer", margin: number) => setup[kind] && (
+    <div className="h-0" style={kind === "header" ? { paddingTop: share(margin / 2) } : { paddingBottom: share(margin / 2) }} data-writer-line={kind}>
+      <button className="relative block min-h-[28px] w-full -translate-y-1/2 truncate px-6 text-center opacity-70 hover:opacity-100" style={{ fontFamily: font, fontSize: `${12 * zoom}px` }} onClick={() => setShowPage(true)} aria-label={`Edit the ${kind}: ${setup[kind]}`} title={`Edit the ${kind}`}>
+        {headerParts(setup[kind]).map((x) => ("field" in x ? "#" : x.text)).join("")}
+      </button>
+    </div>
+  );
+
   return (
-    <div className="flex h-full flex-col" data-office="writer">
+    <div className="relative flex h-full flex-col" data-office="writer">
       <FileBar
         icon="writer" name={f.name} savedAt={f.savedAt} onRename={f.rename} files={f.files} current={f.path}
         onOpen={f.open}
@@ -250,6 +266,7 @@ export default function Writer({ args, win }: AppProps) {
         <TB label="Insert image" icon="image" onClick={() => void insertImage()} />
         <TB label="Horizontal rule" text="Rule" onClick={() => cmd("insertHorizontalRule")} />
         <TB label="Page break" text="Break" onClick={() => cmd("insertHTML", `<div style="page-break-after:always" data-pagebreak="1" class="os-pagebreak"></div><p><br></p>`)} />
+        <TB label="Page setup" text="Page" active={showPage} onClick={() => setShowPage(true)} />
         <TB label="Clear formatting" text="Clear" onClick={() => cmd("removeFormat")} />
         <TB label="Find and replace" icon="search" active={!!find} onClick={() => setFind(find ? null : { q: "", r: "", n: null })} />
         <select className="os-input !w-auto !py-0.5 text-[11.5px]" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
@@ -276,10 +293,16 @@ export default function Writer({ args, win }: AppProps) {
           </nav>
         )}
         <div className="min-h-0 flex-1 overflow-auto bg-black/20 p-3 sm:p-6" onClick={(e) => { if (e.target === e.currentTarget) page.current?.focus(); }}>
+          <div className={cn("mx-auto rounded-sm shadow-2xl", paper === "white" ? "bg-white text-[#1a1a1a]" : "bg-[var(--panel-solid)] text-[var(--text)]")} style={{ maxWidth: sheetW }} data-writer-sheet>
+          {pageLine("header", setup.margins.top)}
           <div
             ref={page}
-            className={cn("os-writer-page mx-auto min-h-full max-w-[816px] rounded-sm px-6 py-8 shadow-2xl outline-none sm:px-[72px] sm:py-[72px]", paper === "white" ? "bg-white text-[#1a1a1a]" : "bg-[var(--panel-solid)] text-[var(--text)]")}
-            style={{ fontFamily: font, fontSize: `${16 * zoom}px`, lineHeight: 1.6 }}
+            className="os-writer-page outline-none"
+            style={{
+              fontFamily: font, fontSize: `${16 * zoom}px`, lineHeight: 1.6, minHeight: sheetH,
+              paddingTop: share(setup.margins.top / (setup.header ? 2 : 1)), paddingBottom: share(setup.margins.bottom / (setup.footer ? 2 : 1)),
+              paddingLeft: share(setup.margins.left), paddingRight: share(setup.margins.right),
+            }}
             contentEditable
             suppressContentEditableWarning
             spellCheck
@@ -295,6 +318,8 @@ export default function Writer({ args, win }: AppProps) {
               if ((e.metaKey || e.ctrlKey) && e.key === "f") { e.preventDefault(); setFind({ q: document.getSelection()?.toString() ?? "", r: "", n: null }); }
             }}
           />
+          {pageLine("footer", setup.margins.bottom)}
+          </div>
         </div>
         {showAi && (
           <AiPanel
@@ -322,6 +347,7 @@ export default function Writer({ args, win }: AppProps) {
         <span>{stats.chars} characters</span>
         <span>{f.data.blocks.filter((b) => b.t === "pagebreak").length + 1} section{f.data.blocks.some((b) => b.t === "pagebreak") ? "s" : ""}</span>
       </div>
+      {showPage && <PageDialog page={setup} onApply={(next) => { f.update((d) => ({ ...d, page: next })); setShowPage(false); }} onClose={() => setShowPage(false)} />}
     </div>
   );
 }

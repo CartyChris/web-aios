@@ -20,6 +20,7 @@
    ──────────────────────────────────────────────────────────────────────────── */
 
 import { escapeXml, parseXml, all, kids, child, attr, textOf, local, type XNode } from "./xml";
+import { DEFAULT_PAGE, docxHeaderPart, docxPage, docxSection, odtPage, odtPageStyles, pageCss, type PageSetup } from "./page";
 import type { ZipEntry } from "../zip";
 
 export interface Run {
@@ -51,6 +52,8 @@ export type Block =
 export interface Doc {
   title: string;
   blocks: Block[];
+  /** Absent until someone sets the page up; DEFAULT_PAGE is what they see until then. */
+  page?: PageSetup;
 }
 
 export const plain = (runs: Run[]): string => runs.map((r) => r.text).join("");
@@ -305,7 +308,7 @@ export function toHtml(doc: Doc, opts: { standalone?: boolean } = {}): string {
     })
     .join("\n");
   if (!opts.standalone) return body;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{font:16px/1.6 Georgia,serif;max-width:46em;margin:3em auto;padding:0 1em;color:#1a1a1a}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3em .6em}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:1em;color:#555}pre{background:#f4f4f4;padding:1em;overflow:auto}img{max-width:100%}</style></head><body>\n${body}\n</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>body{font:16px/1.6 Georgia,serif;max-width:46em;margin:3em auto;padding:0 1em;color:#1a1a1a}h1,h2,h3,h4{font-family:system-ui,sans-serif;line-height:1.25}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.3em .6em}blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:1em;color:#555}pre{background:#f4f4f4;padding:1em;overflow:auto}img{max-width:100%}${doc.page ? pageCss(doc.page) : ""}</style></head><body>\n${body}\n</body></html>`;
 }
 
 /* ── .docx (WordprocessingML) ────────────────────────────────────────────── */
@@ -317,6 +320,9 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     `<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`,
     `<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>`,
   ];
+  const page = doc.page ?? DEFAULT_PAGE;
+  const lines = (["header", "footer"] as const).filter((k) => page[k]);
+  for (const k of lines) rels.push(`<Relationship Id="rId${k}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${k}" Target="${k}1.xml"/>`);
   const media: ZipEntry[] = [];
   const mediaTypes = new Set<string>();
   let relN = 0;
@@ -385,12 +391,13 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const when = opts.when ?? "2026-01-01T00:00:00Z";
 
   return [
-    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...mediaTypes].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
+    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...mediaTypes].map((e) => `<Default Extension="${e}" ContentType="image/${e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>${lines.map((k) => `<Override PartName="/word/${k}1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${k}+xml"/>`).join("")}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
     { path: "_rels/.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
     { path: "docProps/core.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escapeXml(doc.title)}</dc:title><dc:creator>Web-AIOS Writer</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${when}</dcterms:created></cp:coreProperties>` },
-    { path: "word/document.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${body.join("")}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>` },
+    { path: "word/document.xml", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${body.join("")}${docxSection(page)}</w:body></w:document>` },
     { path: "word/styles.xml", content: styles },
     { path: "word/numbering.xml", content: numbering },
+    ...lines.map((k) => ({ path: `word/${k}1.xml`, content: docxHeaderPart(k, page[k], W_NS) })),
     { path: "word/_rels/document.xml.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>` },
     ...media,
   ];
@@ -475,14 +482,15 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
     return out;
   };
 
+  /** A relationship's target as a path in the package. */
+  const inWord = (target: string) => `word/${target.replace(/^\/?word\//, "")}`;
   /** Every picture under a node. The model holds pictures as blocks of their own. */
   const picturesOf = (n: XNode): Block[] =>
     all(n, "drawing").flatMap((d) => {
       const px = (name: string) => { const e = all(d, "extent")[0]; return e ? Math.round(Number(attr(e, name) ?? 0) / 9525) : 0; };
       const alt = attr(all(d, "docPr")[0] ?? d, "descr") ?? "";
       return all(d, "blip").flatMap((b) => {
-        const target = relMap.get(attr(b, "embed") ?? "") ?? "";
-        return pictureBlock(files, `word/${target.replace(/^\/?word\//, "")}`, alt, px("cx"), px("cy")) ?? [];
+        return pictureBlock(files, inWord(relMap.get(attr(b, "embed") ?? "") ?? ""), alt, px("cx"), px("cy")) ?? [];
       });
     });
 
@@ -544,7 +552,8 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
       blocks.push(...picturesOf(node));
     }
   }
-  return { title, blocks };
+  const page = docxPage(body, (id) => text(inWord(relMap.get(id) ?? "")));
+  return { title, blocks, ...(page ? { page } : {}) };
 }
 
 /* ── .odt (OpenDocument text) ───────────────────────────────────────────── */
@@ -636,8 +645,9 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     + `<text:list-style style:name="L_bullet">${Array.from({ length: 5 }, (_, l) => `<text:list-level-style-bullet text:level="${l + 1}" text:bullet-char="${l % 2 ? "◦" : "•"}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-0.25in" fo:margin-left="${(0.5 * (l + 1)).toFixed(2)}in"/></style:list-level-properties></text:list-level-style-bullet>`).join("")}</text:list-style>`
     + `<text:list-style style:name="L_num">${Array.from({ length: 5 }, (_, l) => `<text:list-level-style-number text:level="${l + 1}" style:num-suffix="." style:num-format="${l % 3 === 1 ? "a" : l % 3 === 2 ? "i" : "1"}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-0.25in" fo:margin-left="${(0.5 * (l + 1)).toFixed(2)}in"/></style:list-level-properties></text:list-level-style-number>`).join("")}</text:list-style>`;
   const content = `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${ODF_NS}><office:font-face-decls><style:font-face style:name="Liberation Mono" svg:font-family="'Liberation Mono'" style:font-pitch="fixed"/></office:font-face-decls><office:automatic-styles>${auto}</office:automatic-styles><office:body><office:text>${body.join("")}</office:text></office:body></office:document-content>`;
+  const page = doc.page && odtPageStyles(doc.page);
   const hStyle = (l: number, size: string) => `<style:style style:name="Heading_20_${l}" style:display-name="Heading ${l}" style:family="paragraph" style:parent-style-name="Standard" style:default-outline-level="${l}"><style:paragraph-properties fo:margin-top="0.17in" fo:margin-bottom="0.08in" fo:keep-with-next="always"/><style:text-properties fo:font-size="${size}" fo:font-weight="bold"/></style:style>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS}><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt"/></style:default-style><style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/></style:style>${hStyle(1, "20pt")}${hStyle(2, "16pt")}${hStyle(3, "13pt")}${hStyle(4, "12pt")}<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="0.4in"/><style:text-properties fo:font-style="italic" fo:color="#555555"/></style:style><style:style style:name="Preformatted_20_Text" style:display-name="Preformatted Text" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="0in"/><style:text-properties style:font-name="Liberation Mono" fo:font-size="10pt"/></style:style><style:style style:name="Horizontal_20_Line" style:display-name="Horizontal Line" style:family="paragraph"><style:paragraph-properties fo:border-bottom="0.5pt solid #999999"/></style:style></office:styles></office:document-styles>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS}><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:font-size="11pt"/></style:default-style><style:style style:name="Standard" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/></style:style>${hStyle(1, "20pt")}${hStyle(2, "16pt")}${hStyle(3, "13pt")}${hStyle(4, "12pt")}<style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="0.4in"/><style:text-properties fo:font-style="italic" fo:color="#555555"/></style:style><style:style style:name="Preformatted_20_Text" style:display-name="Preformatted Text" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="0in"/><style:text-properties style:font-name="Liberation Mono" fo:font-size="10pt"/></style:style><style:style style:name="Horizontal_20_Line" style:display-name="Horizontal Line" style:family="paragraph"><style:paragraph-properties fo:border-bottom="0.5pt solid #999999"/></style:style></office:styles>${page ? `<office:automatic-styles>${page.automatic}</office:automatic-styles><office:master-styles>${page.master}</office:master-styles>` : ""}</office:document-styles>`;
   return [
     { path: "mimetype", content: "application/vnd.oasis.opendocument.text" },
     { path: "META-INF/manifest.xml", content: odfManifest("application/vnd.oasis.opendocument.text", [{ path: "content.xml", type: "text/xml" }, { path: "styles.xml", type: "text/xml" }, { path: "meta.xml", type: "text/xml" }, ...mediaParts]) },
@@ -759,5 +769,6 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
     }
   };
   read(textRoot);
-  return { title, blocks };
+  const page = odtPage(shared);
+  return { title, blocks, ...(page ? { page } : {}) };
 }
