@@ -38,8 +38,15 @@ const FUNCS = new Set(["sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arcc
 const ACCENT: Record<string, string> = { hat: "^", bar: "¯", vec: "→", dot: "˙", ddot: "¨", tilde: "~", overline: "¯" };
 const MATRIX: Record<string, [string, string]> = { matrix: ["", ""], pmatrix: ["(", ")"], bmatrix: ["[", "]"], vmatrix: ["|", "|"], Vmatrix: ["‖", "‖"], cases: ["{", ""] };
 
+/** A map's own entry, so \constructor and \toString are unknown commands and not what every object inherits. */
+const own = <V,>(map: Record<string, V>, k: string): V | undefined => (Object.hasOwn(map, k) ? map[k] : undefined);
+
+/** Deeper than any real formula; without a limit a page of "{" overflows the stack. */
+const MAX_DEPTH = 200;
+
 class P {
   i = 0;
+  depth = 0;
   constructor(private s: string) {}
   peek() { return this.s[this.i]; }
   eof() { return this.i >= this.s.length; }
@@ -72,7 +79,7 @@ class P {
       else if (c === "'" && sup === null) { this.i++; sup = "<mo>′</mo>"; }
       else break;
     }
-    const under = BIG[startCmd] !== undefined && startCmd !== "int" && startCmd !== "iint" && startCmd !== "iiint" && startCmd !== "oint" || startCmd === "lim" || startCmd === "max" || startCmd === "min";
+    const under = own(BIG, startCmd) !== undefined && startCmd !== "int" && startCmd !== "iint" && startCmd !== "iiint" && startCmd !== "oint" || startCmd === "lim" || startCmd === "max" || startCmd === "min";
     if (sup !== null && sub !== null) return under ? `<munderover>${base}${sub}${sup}</munderover>` : `<msubsup>${base}${sub}${sup}</msubsup>`;
     if (sup !== null) return under ? `<mover>${base}${sup}</mover>` : `<msup>${base}${sup}</msup>`;
     if (sub !== null) return under ? `<munder>${base}${sub}</munder>` : `<msub>${base}${sub}</msub>`;
@@ -119,14 +126,18 @@ class P {
 
   atom(): string {
     this.ws();
-    const c = this.peek();
+    if (this.eof()) return "";
+    if (this.depth >= MAX_DEPTH) { this.i = this.s.length; return "<merror><mtext>nested too deeply</mtext></merror>"; }
+    this.depth++;
+    try { return this.atomAt(this.peek()); } finally { this.depth--; }
+  }
+
+  private atomAt(c: string): string {
     if (c === "{") return this.group();
     if (c !== "\\") {
-      if (/[0-9.]/.test(c)) {
-        const m = /^[0-9]*\.?[0-9]+|^[0-9]+/.exec(this.s.slice(this.i))!;
-        this.i += m[0].length;
-        return `<mn>${m[0]}</mn>`;
-      }
+      // No match for a full stop on its own, as in "x = 1.": that is punctuation, below.
+      const n = /^[0-9]*\.?[0-9]+/.exec(this.s.slice(this.i));
+      if (n) { this.i += n[0].length; return `<mn>${n[0]}</mn>`; }
       this.i++;
       if (/[A-Za-z]/.test(c)) return `<mi>${esc(c)}</mi>`;
       if (c === "~") return `<mspace width="0.3em"/>`;
@@ -150,11 +161,11 @@ class P {
       }
       return `<msqrt>${this.arg()}</msqrt>`;
     }
-    if (name in GREEK) return `<mi>${GREEK[name]}</mi>`;
-    if (name in BIG) return `<mo largeop="true">${BIG[name]}</mo>`;
-    if (name in OPS) return name === "quad" || name === "qquad" || name === "," || name === ";" ? `<mspace width="${name === "qquad" ? 2 : name === "quad" ? 1 : 0.25}em"/>` : `<mo>${OPS[name]}</mo>`;
+    if (own(GREEK, name)) return `<mi>${GREEK[name]}</mi>`;
+    if (own(BIG, name)) return `<mo largeop="true">${BIG[name]}</mo>`;
+    if (own(OPS, name) !== undefined) return name === "quad" || name === "qquad" || name === "," || name === ";" ? `<mspace width="${name === "qquad" ? 2 : name === "quad" ? 1 : 0.25}em"/>` : `<mo>${OPS[name]}</mo>`;
     if (FUNCS.has(name)) return `<mi>${name}</mi>`;
-    if (name in ACCENT) return `<mover accent="true">${this.arg()}<mo>${esc(ACCENT[name])}</mo></mover>`;
+    if (own(ACCENT, name)) return `<mover accent="true">${this.arg()}<mo>${esc(ACCENT[name])}</mo></mover>`;
     if (name === "text" || name === "mathrm" || name === "operatorname") { const t = this.rawGroup(); return name === "text" ? `<mtext>${esc(t)}</mtext>` : `<mi mathvariant="normal">${esc(t)}</mi>`; }
     if (name === "mathbf") return `<mrow style="font-weight:bold">${this.arg().replace(/<mi>/g, '<mi mathvariant="bold">')}</mrow>`;
     if (name === "mathit") return this.arg();
@@ -178,7 +189,7 @@ class P {
         if (this.peek() === "}") { this.i++; continue; }
         break;
       }
-      const [l, r] = MATRIX[env] ?? ["", ""];
+      const [l, r] = own(MATRIX, env) ?? ["", ""];
       const table = `<mtable${env === "cases" ? ' columnalign="left"' : ""}>${rows.filter((row) => row.some((x) => x && x !== "<mrow></mrow>")).map((row) => `<mtr>${row.map((cell) => `<mtd>${cell}</mtd>`).join("")}</mtr>`).join("")}</mtable>`;
       return `<mrow>${l ? `<mo>${esc(l)}</mo>` : ""}${table}${r ? `<mo>${esc(r)}</mo>` : ""}</mrow>`;
     }
