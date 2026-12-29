@@ -102,8 +102,8 @@ export async function trackJob<T>(
 
 /** Take the user to a job's or notification's target: focus the exact window
  *  if it still exists, on whichever desktop it is, otherwise open the app.
- *  Emits `shell:show-app` so the
- *  phone shell leaves its home screen for the app view. */
+ *  Emits `shell:show-app` so the phone shell leaves its home screen for the
+ *  app view. */
 export function goTo(target: JobTarget | undefined): void {
   if (!target) return;
   const wm = useWM.getState();
