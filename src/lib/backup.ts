@@ -280,8 +280,12 @@ function withoutSecrets(entry: StoreEntry, value: unknown, sweep: Sweep): unknow
   return sweepValue(out, sweep);
 }
 
-/** Until 2026-12-29 Forge 3D saved its scene bare, without the { state, version } wrapper. */
-const shaped = (e: StoreEntry, v: unknown): unknown => (e.key === FORGE && isObj(v) && !isObj(v.state) ? { state: { scene: v }, version: 0 } : v);
+/** Forge 3D has its scene at the top, where the version of 2026-12-29 looks for it, and usually in
+ *  a wrapper beside that too. The one at the top is the newest; a backup needs it once. */
+const shaped = (e: StoreEntry, v: unknown): unknown => {
+  if (e.key !== FORGE || !isObj(v) || (isObj(v.state) && !Array.isArray(v.entities))) return v;
+  return { state: { scene: Object.fromEntries(Object.entries(v).filter(([k]) => k !== "state" && k !== "version" && k !== "past")) }, version: 0 };
+};
 
 /** Every saved store, with its secrets out. `read` gives the parsed value, or undefined when there is none. */
 export function collectStores(read: (key: string) => unknown, sweep: Sweep): Obj {

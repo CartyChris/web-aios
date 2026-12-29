@@ -61,6 +61,26 @@ test("the Atlas draft becomes the first mission and the Forge scene opens from i
   assert.deepEqual(lost(old["webaios.forge.scene.v1"], app.kept()["webaios.forge.scene.v1"].scene), []);
 });
 
+/** Forge3D.tsx of 777787f, `loadScene`, which gives an empty scene when this is not met. */
+const oldForgeReads = (raw) => { const parsed = JSON.parse(raw); return Array.isArray(parsed.entities) ? { fx: [], ...parsed } : null; };
+
+test("the version before still finds the Forge scene this one saved, and its own save is read back", opts, () => {
+  const KEY = "webaios.forge.scene.v1", app = openStores(text(old)), forge = app.stores[KEY];
+  const rename = (name) => (s) => ({ hist: { ...s.hist, present: { ...s.hist.present, name } } });
+  forge.setState(rename("New name"));
+  app.module("kernel/storage.ts").flushStorage();
+  const seen = oldForgeReads(app.disk(KEY));
+  assert.equal(seen.name, "New name");
+  assert.deepEqual(lost(app.kept()[KEY].scene, seen), []);
+  // It writes back everything it read, today's wrapper with it. Its own edit must win.
+  const again = openStores({ [KEY]: JSON.stringify({ ...seen, name: "Named by the old version" }) });
+  assert.deepEqual(again.errors, []);
+  assert.equal(again.state(KEY).hist.present.name, "Named by the old version");
+  assert.deepEqual(Object.keys(again.kept()[KEY].scene).sort(), Object.keys(app.kept()[KEY].scene).sort(), "and the wrapper does not become part of the scene");
+  // The shape saved between the two still opens.
+  assert.equal(openStores({ [KEY]: JSON.stringify({ state: app.kept()[KEY], version: 0 }) }).state(KEY).hist.present.name, "New name");
+});
+
 test("very old entries, without the fields added since, open too", opts, () => {
   const was = file("older.json"), app = openStores(text(was));
   assert.deepEqual(app.errors, []);

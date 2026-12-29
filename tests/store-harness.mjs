@@ -91,6 +91,8 @@ export function openStores(saved) {
     kept: () => Object.fromEntries(Object.entries(stores).map(([k, s]) => { const o = s.persist.getOptions(); return [k, JSON.parse(JSON.stringify(o.partialize({ ...s.getState() })))]; })),
     /** The version each store saves as. */
     versions: () => Object.fromEntries(Object.entries(stores).map(([k, s]) => [k, s.persist.getOptions().version])),
+    /** The text localStorage holds under a key. */
+    disk: (key) => mem.get(key) ?? null,
     module: (p) => load(path.join(SRC, p)),
   };
 }
