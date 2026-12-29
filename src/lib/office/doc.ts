@@ -115,6 +115,18 @@ export function imgSize(b: { w?: number; h?: number }): [number, number] {
   return [w, Math.max(1, h)];
 }
 
+const MIME_OF: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/** A picture from a package as a block, or a line of text in its place when no browser can show
+ *  the format (Word's .emf and .wmf), so the reader knows something was there. */
+function pictureBlock(files: Map<string, string | Uint8Array>, path: string, alt: string, w: number, h: number): Block | null {
+  const bytes = files.get(path);
+  if (!bytes || typeof bytes === "string") return null;
+  const mime = MIME_OF[path.split(".").pop()?.toLowerCase() ?? ""];
+  if (!mime) return { t: "p", runs: [{ text: `[image: ${alt}]`, i: true }] };
+  return { t: "img", src: `data:${mime};base64,${toBase64(bytes)}`, alt, ...(w > 0 && h > 0 ? { w, h } : {}) };
+}
+
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" };
 
 /* ── Markdown ────────────────────────────────────────────────────────────── */
@@ -327,13 +339,19 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
 
   const body: string[] = [];
   let imgN = 0;
+  // Word numbers every paragraph of one numId as one list, so each numbered list needs its own.
+  let numIds = 1;
   for (const b of doc.blocks) {
     switch (b.t) {
       case "h": body.push(para(`Heading${b.level}`, b.runs, jc(b.align))); break;
       case "p": body.push(para(null, b.runs, jc(b.align))); break;
       case "quote": body.push(para("Quote", b.runs)); break;
       case "code": body.push(...b.text.split("\n").map((l) => para("Code", [{ text: l, code: true }]))); break;
-      case "list": for (const it of b.items) body.push(para("ListParagraph", it.runs, `<w:numPr><w:ilvl w:val="${Math.min(8, it.level)}"/><w:numId w:val="${b.ordered ? 2 : 1}"/></w:numPr>`)); break;
+      case "list": {
+        const numId = b.ordered ? ++numIds : 1;
+        for (const it of b.items) body.push(para("ListParagraph", it.runs, `<w:numPr><w:ilvl w:val="${Math.min(8, it.level)}"/><w:numId w:val="${numId}"/></w:numPr>`));
+        break;
+      }
       case "table": {
         const w = Math.max(1, ...b.rows.map((r) => r.length));
         body.push(`<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((e) => `<w:${e} w:val="single" w:sz="4" w:space="0" w:color="999999"/>`).join("")}</w:tblBorders></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.floor(9000 / w)}"/>`.repeat(w)}</w:tblGrid>${b.rows
@@ -362,7 +380,7 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${heading(1, 36)}${heading(2, 30)}${heading(3, 26)}${heading(4, 24)}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/><w:color w:val="555555"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="40"/></w:pPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style></w:styles>`;
   const lvls = (ordered: boolean) =>
     Array.from({ length: 9 }, (_, l) => `<w:lvl w:ilvl="${l}"><w:start w:val="1"/><w:numFmt w:val="${ordered ? (l % 3 === 1 ? "lowerLetter" : l % 3 === 2 ? "lowerRoman" : "decimal") : "bullet"}"/><w:lvlText w:val="${ordered ? `%${l + 1}.` : l % 2 ? "◦" : "•"}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (l + 1)}" w:hanging="360"/></w:pPr></w:lvl>`).join("");
-  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W_NS}><w:abstractNum w:abstractNumId="0">${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="1">${lvls(true)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W_NS}><w:abstractNum w:abstractNumId="0">${lvls(false)}</w:abstractNum><w:abstractNum w:abstractNumId="1">${lvls(true)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${Array.from({ length: numIds - 1 }, (_, i) => `<w:num w:numId="${i + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join("")}</w:numbering>`;
   const when = opts.when ?? "2026-01-01T00:00:00Z";
 
   return [
@@ -375,6 +393,16 @@ export function toDocx(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     { path: "word/_rels/document.xml.rels", content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>` },
     ...media,
   ];
+}
+
+/** The value of a child's w:val, the way WordprocessingML writes most properties. */
+const valOf = (n: XNode | undefined, name: string): string | undefined => { const c = n && child(n, name); return c && attr(c, "val"); };
+
+/** The children that hold content, looking through the wrappers Word puts around it: content
+ *  controls (forms, cover pages, a table of contents), tracked insertions, custom XML. */
+const WRAPPERS = new Set(["sdt", "sdtContent", "ins", "moveTo", "customXml", "smartTag"]);
+function content(n: XNode, name?: string): XNode[] {
+  return kids(n).flatMap((c) => (WRAPPERS.has(local(c.name)) ? content(c, name) : name === undefined || local(c.name) === name ? [c] : []));
 }
 
 /** Read the parts of an unzipped .docx. */
@@ -391,13 +419,24 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
   const absOrdered = new Map<string, boolean>();
   for (const an of all(numXml, "abstractNum")) {
     const lvl0 = kids(an, "lvl").find((l) => attr(l, "ilvl") === "0") ?? kids(an, "lvl")[0];
-    const fmt = lvl0 ? attr(child(lvl0, "numFmt") ?? { name: "", attrs: {}, children: [] }, "val") : undefined;
+    const fmt = valOf(lvl0, "numFmt");
     absOrdered.set(attr(an, "abstractNumId") ?? "", !!fmt && fmt !== "bullet" && fmt !== "none");
   }
   for (const n of all(numXml, "num")) {
-    const abs = attr(child(n, "abstractNumId") ?? { name: "", attrs: {}, children: [] }, "val") ?? "";
-    if (absOrdered.get(abs)) orderedNum.add(attr(n, "numId") ?? "");
+    if (absOrdered.get(valOf(n, "abstractNumId") ?? "")) orderedNum.add(attr(n, "numId") ?? "");
   }
+
+  // Styles by id. Their names stay English in a translated Word, where the ids do not.
+  const styles = new Map(all(parseXml(text("word/styles.xml")), "style").map((st) => [attr(st, "styleId") ?? "", st]));
+  /** The list a paragraph style carries, its own or inherited ("List Bullet" has one). */
+  const styleNum = (id: string | undefined): XNode | undefined => {
+    for (let k = 0; id && k < 20; k++) {
+      const st = styles.get(id), pr = st && child(st, "pPr"), num = pr && child(pr, "numPr");
+      if (num) return num;
+      id = valOf(st, "basedOn");
+    }
+    return undefined;
+  };
 
   const runsOf = (p: XNode): Run[] => {
     const out: Run[] = [];
@@ -405,7 +444,7 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
       for (const c of kids(n)) {
         const ln = local(c.name);
         if (ln === "hyperlink") { const id = attr(c, "id"); visit(c, id ? relMap.get(id) : href); continue; }
-        if (ln === "ins" || ln === "smartTag" || ln === "sdt" || ln === "sdtContent" || ln === "fldSimple") { visit(c, href); continue; }
+        if (WRAPPERS.has(ln) || ln === "fldSimple") { visit(c, href); continue; }
         if (ln !== "r") continue;
         const pr = child(c, "rPr");
         const on = (name: string) => { const e = pr && child(pr, name); return !!e && !["0", "false"].includes(attr(e, "val") ?? ""); };
@@ -435,57 +474,74 @@ export function fromDocx(files: Map<string, string | Uint8Array>, title = "Impor
     return out;
   };
 
+  /** Every picture under a node. The model holds pictures as blocks of their own. */
+  const picturesOf = (n: XNode): Block[] =>
+    all(n, "drawing").flatMap((d) => {
+      const px = (name: string) => { const e = all(d, "extent")[0]; return e ? Math.round(Number(attr(e, name) ?? 0) / 9525) : 0; };
+      const alt = attr(all(d, "docPr")[0] ?? d, "descr") ?? "";
+      return all(d, "blip").flatMap((b) => {
+        const target = relMap.get(attr(b, "embed") ?? "") ?? "";
+        return pictureBlock(files, `word/${target.replace(/^\/?word\//, "")}`, alt, px("cx"), px("cy")) ?? [];
+      });
+    });
+
   const blocks: Block[] = [];
   const body = all(parseXml(docXml), "body")[0];
   if (!body) return { title, blocks };
-  for (const node of kids(body)) {
-    const ln = local(node.name);
-    if (ln === "tbl") {
-      const rows = kids(node, "tr").map((tr) => kids(tr, "tc").map((tc) => kids(tc, "p").flatMap((p, k) => (k ? [{ text: "\n" }, ...runsOf(p)] : runsOf(p)))));
-      blocks.push({ t: "table", rows });
-      continue;
-    }
-    if (ln !== "p") continue;
+  /** The numIds of the list being read: a new one at the top level is a new list. */
+  let listNums = new Set<string>();
+  const paragraph = (node: XNode) => {
     const pr = child(node, "pPr");
-    const style = (pr && child(pr, "pStyle") && attr(child(pr, "pStyle")!, "val")) ?? "";
-    const numPr = pr && child(pr, "numPr");
-    const jcv = pr && child(pr, "jc") && attr(child(pr, "jc")!, "val");
+    const styleId = valOf(pr, "pStyle") ?? "";
+    const style = valOf(styles.get(styleId), "name") ?? styleId;
+    const jcv = valOf(pr, "jc");
     const align: Align | undefined = jcv === "center" ? "center" : jcv === "right" || jcv === "end" ? "right" : jcv === "both" ? "justify" : undefined;
-    if (all(node, "br").some((b) => attr(b, "type") === "page") && !textOf(node).trim()) { blocks.push({ t: "pagebreak" }); continue; }
-    const drawing = all(node, "blip")[0];
-    if (drawing) {
-      const target = relMap.get(attr(drawing, "embed") ?? "") ?? "";
-      const bytes = files.get(`word/${target.replace(/^\/?word\//, "")}`);
-      const ext = target.split(".").pop()?.toLowerCase() ?? "png";
-      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : "image/png";
-      const alt = attr(all(node, "docPr")[0] ?? { name: "", attrs: {}, children: [] }, "descr") ?? "";
-      const ext0 = all(node, "extent")[0];
-      const w = ext0 ? Math.round(Number(attr(ext0, "cx") ?? 0) / 9525) : 0, h = ext0 ? Math.round(Number(attr(ext0, "cy") ?? 0) / 9525) : 0;
-      if (bytes && typeof bytes !== "string") { blocks.push({ t: "img", src: `data:${mime};base64,${toBase64(bytes)}`, alt, ...(w > 0 && h > 0 ? { w, h } : {}) }); continue; }
-    }
     const runs = runsOf(node);
-    const h = /^heading\s?([1-6])$/i.exec(style) ?? /^Heading([1-6])$/.exec(style);
-    if (h) { blocks.push({ t: "h", level: Math.min(4, Number(h[1])) as 1 | 2 | 3 | 4, runs, ...(align ? { align } : {}) }); continue; }
-    if (/^title$/i.test(style)) { blocks.push({ t: "h", level: 1, runs, ...(align ? { align } : {}) }); continue; }
-    if (numPr) {
-      const numId = attr(child(numPr, "numId") ?? { name: "", attrs: {}, children: [] }, "val") ?? "";
-      const level = Number(attr(child(numPr, "ilvl") ?? { name: "", attrs: {}, children: [] }, "val") ?? 0) || 0;
-      const ordered = orderedNum.has(numId);
+    if (!runs.length && all(node, "drawing").length) return;
+    const h = /^heading\s?([1-6])$/i.exec(style);
+    if (h) { blocks.push({ t: "h", level: Math.min(4, Number(h[1])) as 1 | 2 | 3 | 4, runs, ...(align ? { align } : {}) }); return; }
+    if (/^title$/i.test(style)) { blocks.push({ t: "h", level: 1, runs, ...(align ? { align } : {}) }); return; }
+    // The paragraph's own list wins (numId 0 takes it out of one), then the style's. Word's
+    // "List Bullet 2" and "List Number 3" hold their depth in the name.
+    const named = /^list\s?(bullet|number)\s?([2-5])?$/i.exec(style);
+    const own = pr && child(pr, "numPr");
+    const numPr = own ?? styleNum(styleId);
+    const numId = valOf(numPr, "numId") ?? (named ? style : "0");
+    if (numId !== "0") {
+      const level = named && !own ? Number(named[2] ?? 1) - 1 : Number(valOf(numPr, "ilvl") ?? 0) || 0;
+      const ordered = orderedNum.has(numId) || (!!named && !own && named[1].toLowerCase() === "number");
       const last = blocks[blocks.length - 1];
-      if (last?.t === "list" && last.ordered === ordered) last.items.push({ runs, level });
-      else blocks.push({ t: "list", ordered, items: [{ runs, level }] });
-      continue;
+      if (last?.t === "list" && (level > 0 || (last.ordered === ordered && listNums.has(numId)))) last.items.push({ runs, level });
+      else { blocks.push({ t: "list", ordered, items: [{ runs, level }] }); listNums = new Set(); }
+      listNums.add(numId);
+      return;
     }
-    if (/quote/i.test(style)) { blocks.push({ t: "quote", runs }); continue; }
+    if (/quote/i.test(style)) { blocks.push({ t: "quote", runs }); return; }
     if (/^code$/i.test(style)) {
       const last = blocks[blocks.length - 1];
       const line = plain(runs);
       if (last?.t === "code") last.text += `\n${line}`;
       else blocks.push({ t: "code", text: line });
-      continue;
+      return;
     }
-    if (!runs.length && all(node, "pBdr").length) { blocks.push({ t: "hr" }); continue; }
+    if (!runs.length && all(node, "pBdr").length) { blocks.push({ t: "hr" }); return; }
     blocks.push({ t: "p", runs, ...(align ? { align } : {}) });
+  };
+  for (const node of content(body)) {
+    const ln = local(node.name);
+    if (ln === "tbl") {
+      // A table inside a cell has no place in the model; its text stays in the cell.
+      const cellParas = (tc: XNode): XNode[] => content(tc).flatMap((c) => (local(c.name) === "p" ? [c] : local(c.name) === "tbl" ? all(c, "p") : []));
+      const rows = content(node, "tr").map((tr) => content(tr, "tc").map((tc) => cellParas(tc).flatMap((p, k) => (k ? [{ text: "\n" }, ...runsOf(p)] : runsOf(p)))));
+      blocks.push({ t: "table", rows }, ...picturesOf(node));
+    } else if (ln === "p") {
+      // A page break sits in a run, before or after the paragraph's own words.
+      const marks = all(node, "r").flatMap((r) => kids(r)).filter((x) => local(x.name) === "t" || (local(x.name) === "br" && attr(x, "type") === "page")).map((x) => local(x.name));
+      if (marks[0] === "br") blocks.push({ t: "pagebreak" });
+      if (!marks.includes("br") || marks.includes("t")) paragraph(node);
+      if (marks[0] === "t" && marks.includes("br")) blocks.push({ t: "pagebreak" });
+      blocks.push(...picturesOf(node));
+    }
   }
   return { title, blocks };
 }
@@ -533,7 +589,7 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
   const body: string[] = [];
   for (const b of doc.blocks) {
     switch (b.t) {
-      case "h": body.push(`<text:h text:style-name="Heading_20_${b.level}" text:outline-level="${b.level}">${runsXml(b.runs)}</text:h>`); break;
+      case "h": body.push(`<text:h text:style-name="${b.align && b.align !== "left" ? `H${b.level}_${b.align}` : `Heading_20_${b.level}`}" text:outline-level="${b.level}">${runsXml(b.runs)}</text:h>`); break;
       case "p": body.push(`<text:p text:style-name="${paraStyle(b.align)}">${runsXml(b.runs)}</text:p>`); break;
       case "quote": body.push(`<text:p text:style-name="Quotations">${runsXml(b.runs)}</text:p>`); break;
       case "code": body.push(...b.text.split("\n").map((l) => `<text:p text:style-name="Preformatted_20_Text">${runsXml([{ text: l }])}</text:p>`)); break;
@@ -573,7 +629,7 @@ export function toOdt(doc: Doc, opts: { when?: string } = {}): ZipEntry[] {
     }
   }
   const auto = [...spanStyles.entries()].map(([k, n]) => `<style:style style:name="${n}" style:family="text"><style:text-properties ${spanProps(k)}/></style:style>`).join("")
-    + (["center", "right", "justify"] as const).map((a) => `<style:style style:name="P_${a}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="${a === "right" ? "end" : a}"/></style:style>`).join("")
+    + (["center", "right", "justify"] as const).map((a) => [["P", "Standard"], ...[1, 2, 3, 4].map((l) => [`H${l}`, `Heading_20_${l}`])].map(([n, parent]) => `<style:style style:name="${n}_${a}" style:family="paragraph" style:parent-style-name="${parent}"><style:paragraph-properties fo:text-align="${a === "right" ? "end" : a}"/></style:style>`).join("")).join("")
     + `<style:style style:name="PageBreak" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:break-after="page"/></style:style>`
     + `<style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:padding="0.04in" fo:border="0.5pt solid #999999"/></style:style>`
     + `<text:list-style style:name="L_bullet">${Array.from({ length: 5 }, (_, l) => `<text:list-level-style-bullet text:level="${l + 1}" text:bullet-char="${l % 2 ? "◦" : "•"}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="-0.25in" fo:margin-left="${(0.5 * (l + 1)).toFixed(2)}in"/></style:list-level-properties></text:list-level-style-bullet>`).join("")}</text:list-style>`
@@ -619,6 +675,23 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
     if (c && /^#[0-9a-f]{6}$/i.test(c) && c.toLowerCase() !== "#000000") f.color = c.toLowerCase();
     fmt.set(attr(st, "name") ?? "", f);
   }
+  // LibreOffice names a paragraph's style P1, P2, ... and says what it is through its parent.
+  const shared = parseXml(get("styles.xml"));
+  const paraStyles = new Map([...all(shared, "style"), ...all(content, "style")].filter((st) => attr(st, "family") === "paragraph").map((st) => [attr(st, "name") ?? "", st]));
+  const chain = (name: string | undefined): XNode[] => {
+    const out: XNode[] = [];
+    for (let st = paraStyles.get(name ?? ""); st && out.length < 20; st = paraStyles.get(attr(st, "parent-style-name") ?? "")) out.push(st);
+    return out;
+  };
+  const paraProp = (styles: XNode[], name: string): string | undefined => {
+    for (const st of styles) { const pp = child(st, "paragraph-properties"), v = pp && attr(pp, name); if (v) return v; }
+    return undefined;
+  };
+  const alignOf = (n: XNode): { align?: Align } => {
+    const a = paraProp(chain(attr(n, "style-name")), "text-align");
+    return a === "center" || a === "justify" ? { align: a } : a === "end" || a === "right" ? { align: "right" } : {};
+  };
+  const numbered = new Map([...all(shared, "list-style"), ...all(content, "list-style")].map((l) => [attr(l, "name") ?? "", kids(l, "list-level-style-number").some((v) => attr(v, "level") === "1")]));
   const runsOf = (n: XNode, base: Omit<Run, "text"> = {}): Run[] => {
     const out: Run[] = [];
     for (const c of n.children) {
@@ -643,40 +716,47 @@ export function fromOdt(files: Map<string, string | Uint8Array>, title = "Import
       }
     }
   };
-  for (const n of kids(textRoot)) {
-    const ln = local(n.name);
-    if (ln === "h") blocks.push({ t: "h", level: Math.min(4, Math.max(1, Number(attr(n, "outline-level") ?? 1))) as 1 | 2 | 3 | 4, runs: runsOf(n) });
-    else if (ln === "p") {
-      const st = attr(n, "style-name") ?? "";
-      const frame = all(n, "image")[0];
-      if (frame) {
-        const href = attr(frame, "href") ?? "";
-        const bytes = files.get(href);
-        const ext = href.split(".").pop()?.toLowerCase();
-        const fr = all(n, "frame")[0];
-        const w = fr ? lengthPx(attr(fr, "width")) : 0, h = fr ? lengthPx(attr(fr, "height")) : 0;
-        if (bytes && typeof bytes !== "string") { blocks.push({ t: "img", src: `data:${ext === "jpg" || ext === "jpeg" ? "image/jpeg" : "image/png"};base64,${toBase64(bytes)}`, alt: textOf(all(n, "desc")[0] ?? { name: "", attrs: {}, children: [] }), ...(w > 0 && h > 0 ? { w, h } : {}) }); continue; }
+  const picturesOf = (n: XNode): Block[] =>
+    all(n, "frame").flatMap((fr) => {
+      // A frame can hold the same picture twice, as a fallback; the first is the one to show.
+      const image = child(fr, "image");
+      return (image && pictureBlock(files, (attr(image, "href") ?? "").replace(/^\.\//, ""), textOf(child(fr, "desc") ?? { name: "", attrs: {}, children: [] }), lengthPx(attr(fr, "width")), lengthPx(attr(fr, "height")))) ?? [];
+    });
+  const read = (parent: XNode) => {
+    for (const n of kids(parent)) {
+      const ln = local(n.name);
+      if (ln === "section" || ln === "index-body") { read(n); continue; }
+      if (/^(table-of-content|illustration-index|table-index|user-index|alphabetical-index|bibliography)$/.test(ln)) { const b = child(n, "index-body"); if (b) read(b); continue; }
+      if (ln === "h") blocks.push({ t: "h", level: Math.min(4, Math.max(1, Number(attr(n, "outline-level") ?? 1))) as 1 | 2 | 3 | 4, runs: runsOf(n), ...alignOf(n) }, ...picturesOf(n));
+      else if (ln === "p") {
+        const styles = chain(attr(n, "style-name"));
+        const is = (re: RegExp) => re.test(attr(n, "style-name") ?? "") || styles.some((st) => re.test(attr(st, "parent-style-name") ?? ""));
+        const runs = runsOf(n), pictures = picturesOf(n);
+        const after = paraProp(styles, "break-after") === "page";
+        if (paraProp(styles, "break-before") === "page") blocks.push({ t: "pagebreak" });
+        if (!runs.length && (pictures.length || after)) { /* only a picture, or only a break */ }
+        else if (is(/quotation/i)) blocks.push({ t: "quote", runs });
+        else if (is(/preformatted/i)) {
+          const last = blocks[blocks.length - 1];
+          // runsOf, not textOf: repeated spaces are <text:s> elements, not text.
+          const line = plain(runs);
+          if (last?.t === "code") last.text += `\n${line}`;
+          else blocks.push({ t: "code", text: line });
+        } else if (is(/horizontal/i)) blocks.push({ t: "hr" });
+        else blocks.push({ t: "p", runs, ...alignOf(n) });
+        blocks.push(...pictures);
+        if (after) blocks.push({ t: "pagebreak" });
+      } else if (ln === "list") {
+        const items: ListItem[] = [];
+        listItems(n, 0, items);
+        const style = attr(n, "style-name") ?? "";
+        blocks.push({ t: "list", ordered: numbered.get(style) ?? /num/i.test(style), items }, ...picturesOf(n));
+      } else if (ln === "table") {
+        const rows = (t: XNode): XNode[] => kids(t).flatMap((c) => (local(c.name) === "table-row" ? [c] : /^table-(header-rows|rows|row-group)$/.test(local(c.name)) ? rows(c) : []));
+        blocks.push({ t: "table", rows: rows(n).map((tr) => kids(tr, "table-cell").map((tc) => kids(tc, "p").flatMap((p, k) => (k ? [{ text: "\n" }, ...runsOf(p)] : runsOf(p))))) }, ...picturesOf(n));
       }
-      if (/quotation/i.test(st)) blocks.push({ t: "quote", runs: runsOf(n) });
-      else if (/preformatted/i.test(st)) {
-        const last = blocks[blocks.length - 1];
-        // runsOf, not textOf: repeated spaces are <text:s> elements, not text.
-        const line = plain(runsOf(n));
-        if (last?.t === "code") last.text += `\n${line}`;
-        else blocks.push({ t: "code", text: line });
-      } else if (/horizontal/i.test(st)) blocks.push({ t: "hr" });
-      else if (/^PageBreak$/.test(st)) blocks.push({ t: "pagebreak" });
-      else {
-        const align = /center/.test(st) ? "center" : /right/.test(st) ? "right" : /justify/.test(st) ? "justify" : undefined;
-        blocks.push({ t: "p", runs: runsOf(n), ...(align ? { align: align as Align } : {}) });
-      }
-    } else if (ln === "list") {
-      const items: ListItem[] = [];
-      listItems(n, 0, items);
-      blocks.push({ t: "list", ordered: /num/i.test(attr(n, "style-name") ?? ""), items });
-    } else if (ln === "table") {
-      blocks.push({ t: "table", rows: kids(n, "table-row").map((tr) => kids(tr, "table-cell").map((tc) => kids(tc, "p").flatMap((p) => runsOf(p)))) });
     }
-  }
+  };
+  read(textRoot);
   return { title, blocks };
 }
