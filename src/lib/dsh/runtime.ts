@@ -306,7 +306,7 @@ class DshRuntime {
         onReasoning: (d) => onReasoning?.(d),
         trace: { role: "dsh", name: `dsh · ${model}` },
       });
-      const base = { costUsd: res.costUsd, model, ...(res.reasoning ? { reasoning: res.reasoning } : {}) };
+      const base = { costUsd: res.costUsd, ...(res.priceKnown ? {} : { priceUnknown: true }), model, ...(res.reasoning ? { reasoning: res.reasoning } : {}) };
       if (json) return { ...base, ...parseJsonProtocolReply(res.text || full, rid("j")) };
       return { ...base, text: res.text, ...(res.toolCalls?.length ? { toolCalls: res.toolCalls } : {}) };
     };
@@ -562,17 +562,18 @@ class DshRuntime {
   /** Totals for the meter, from the log (the vendored heuristic for context). */
   meter(id: string) {
     const log = this.logs.get(id);
-    if (!log) return { contextTokens: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, requests: 0 };
+    if (!log) return { contextTokens: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, priceUnknown: false, requests: 0 };
     const d = deriveMessages(log.events);
-    let inputTokens = 0, outputTokens = 0, costUsd = 0, requests = 0;
+    let inputTokens = 0, outputTokens = 0, costUsd = 0, priceUnknown = false, requests = 0;
     for (const e of log.events) {
       if (e.type !== "assistant/message") continue;
       requests++;
       costUsd += e.data.costUsd ?? 0;
+      if (e.data.priceUnknown && e.data.costUsd) priceUnknown = true;
       inputTokens += e.data.usage?.inputTokens ?? 0;
       outputTokens += e.data.usage?.outputTokens ?? 0;
     }
-    return { contextTokens: estimateTokens(d.system, d.messages), inputTokens, outputTokens, costUsd, requests };
+    return { contextTokens: estimateTokens(d.system, d.messages), inputTokens, outputTokens, costUsd, priceUnknown, requests };
   }
 
   providerSupportsNative(provider: string): boolean {

@@ -66,7 +66,7 @@ function analyse(spans: Span[]): Array<{ severity: "warn" | "error"; label: stri
   if (costs.length > 2) {
     const mean = costs.reduce((a, b) => a + b, 0) / costs.length;
     const spike = model.find((s) => (s.costUsd ?? 0) > mean * 4 && (s.costUsd ?? 0) > 0.01);
-    if (spike) flags.push({ severity: "warn", label: "Cost spike", detail: `"${spike.name}" cost ~$${spike.costUsd!.toFixed(4)}, over 4× the run average.` });
+    if (spike) flags.push({ severity: "warn", label: "Cost spike", detail: `"${spike.name}" cost ~$${spike.costUsd!.toFixed(4)}${spike.priceUnknown ? " (price unknown, a cautious stand-in)" : ""}, over 4× the run average.` });
   }
 
   const slow = spans.find((s) => s.endedAt && s.endedAt - s.startedAt > 60_000);
@@ -110,6 +110,7 @@ export default function Observatory({}: AppProps) {
     ms: spans.reduce((a, s) => a + ((s.endedAt ?? now) - s.startedAt), 0),
   }), [spans, now]);
 
+  const guessed = spans.some((s) => s.priceUnknown && s.costUsd);
   const roots = spans.filter((s) => !s.parentId);
   const filtering = Boolean(filter.query.trim()) || filter.kind !== "all" || filter.status !== "all";
   const matched = useMemo(() => (filtering ? filterSpans(spans, filter) : []), [spans, filter, filtering]);
@@ -237,6 +238,7 @@ export default function Observatory({}: AppProps) {
               ] as [string, string][]).map(([k, v]) => (
                 <div key={k} className="flex justify-between text-[12px]"><span className="text-[var(--muted)]">{k}</span><span className="tabular-nums">{v}</span></div>
               ))}
+              {guessed && <div className="mt-1 text-[11px] text-[var(--os-warn)]">The price of some of these models is not known. Their part of every cost here is a cautious stand-in, marked with ?.</div>}
             </div>
             <div className="os-card mb-3">
               <div className="os-label mb-2">Cost per completed task</div>
@@ -264,7 +266,7 @@ export default function Observatory({}: AppProps) {
                       </span>
                       <span className="min-w-0 flex-1 truncate">{t.label}</span>
                       <span className="shrink-0 text-[10px] text-[var(--muted)]">{t.spans} spans</span>
-                      <span className="shrink-0 tabular-nums">${t.costUsd.toFixed(4)}</span>
+                      <span className="shrink-0 tabular-nums" title={t.priceUnknown ? "Price unknown: a cautious stand-in" : undefined}>{t.priceUnknown ? "?" : ""}${t.costUsd.toFixed(4)}</span>
                     </div>
                   ))}
                 </div>

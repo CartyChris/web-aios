@@ -12,6 +12,8 @@ export interface SpanLike {
   startedAt: number;
   endedAt?: number;
   costUsd?: number;
+  /** The model has no known price, so `costUsd` is a stand-in. */
+  priceUnknown?: boolean;
   tokensIn?: number;
   tokensOut?: number;
   text?: string;
@@ -61,6 +63,8 @@ export interface TaskRow {
   label: string;
   spans: number;
   costUsd: number;
+  /** Part of `costUsd` is a stand-in. */
+  priceUnknown: boolean;
   status: "completed" | "failed" | "running";
 }
 
@@ -104,7 +108,7 @@ export function costPerTask(spans: SpanLike[]): TaskCost {
     else {
       status = calls.length && calls.every((s) => !(s.text ?? "").trim()) ? "failed" : "completed";
     }
-    tasks.push({ key, label: g.label, spans: g.list.length, costUsd: cost, status });
+    tasks.push({ key, label: g.label, spans: g.list.length, costUsd: cost, priceUnknown: calls.some((s) => s.priceUnknown), status });
   }
   const completed = tasks.filter((t) => t.status === "completed").length;
   const failed = tasks.filter((t) => t.status === "failed").length;

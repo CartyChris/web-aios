@@ -11,9 +11,11 @@ test("base and shim go first in head, before the page's own tags", () => {
   assert.match(out, /<meta name="referrer" content="no-referrer">/);
 });
 
-test("pages without head or html still get both", () => {
-  assert.match(computerSrcdoc("<html><body>hi</body></html>", "https://x.dev/"), /<html><head><base href="https:\/\/x\.dev\/">/);
-  assert.match(computerSrcdoc("just text", "https://x.dev/"), /^<!doctype html><html><head><base/);
+test("both lead the document, whatever the page's markup", () => {
+  for (const page of ["<html><body>hi</body></html>", "just text", "<!-- <head> --><script>x()</script>", "<script>x()</script><html><head></head></html>"]) {
+    const out = computerSrcdoc(page, "https://x.dev/");
+    assert.ok(out.startsWith('<!doctype html><base href="https://x.dev/">') && out.endsWith(page), page);
+  }
 });
 
 test("a hostile final URL cannot break out of the base attribute", () => {

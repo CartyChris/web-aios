@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/kernel/settings";
 import { useModelCatalog, modelsFor, modelPrice } from "@/kernel/modelcatalog";
 import { PROVIDERS, getProvider, pickJudgeModel } from "@/lib/providers";
-import { costLabel, fitsBudget, type Charge } from "@/lib/ai-cost";
+import { costLabel, fitsBudget } from "@/lib/ai-cost";
 import { ask } from "@/lib/useAI";
 import type { ChatMessage } from "@/lib/ai-transport";
+import { MAX_COMPARED as MAX_MODELS, type Compared, type CompareColumn as Column } from "@/lib/chat-thread";
 import { Icon } from "@/shell/icons";
 import { Markdown, CopyButton } from "./_ui";
 import type { Turn } from "./Chat";
@@ -14,31 +15,24 @@ import type { Turn } from "./Chat";
 /* ────────────────────────────────────────────────────────────────────────────
    One question to two to four models at once.
 
-   The answers wait here, outside the thread, until one is chosen: a thread is
+   The answers wait beside the thread's turns until one is chosen: a thread is
    one conversation, and only one answer can be what the next question follows.
+   They are saved there at the start and as each one ends, because they are paid
+   for whether or not this window is still open when the choice is made.
    The budget is checked for all of them together before any is sent, because
    calls that run side by side cannot see what the others are spending.
    ──────────────────────────────────────────────────────────────────────────── */
 
 const MIN_MODELS = 2;
-const MAX_MODELS = 4;
 
 export interface Pick { provider: string; model: string }
 
-export interface Column extends Pick {
-  text: string;
-  reasoning: string;
-  state: "writing" | "done" | "stopped" | "failed";
-  error?: string;
-  ms?: number;
-  charge?: Charge;
-}
-
-export interface CompareRun { threadId: string; question: Turn; columns: Column[] }
+export type CompareRun = Compared<Turn>;
 
 const money = (n: number) => `$${n.toFixed(n < 0.1 ? 4 : 2)}`;
 
-export function useCompare() {
+/** `keep` saves a comparison. `began` is true for the first save of one, which makes a place for it. */
+export function useCompare(keep: (run: CompareRun, began: boolean) => void) {
   /** null while comparing is off. */
   const [picks, setPicks] = useState<Pick[] | null>(null);
   const [run, setRun] = useState<CompareRun | null>(null);
@@ -64,9 +58,17 @@ export function useCompare() {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     const columns = picks.map((p): Column => ({ provider: p.provider, model: p.model.trim(), text: "", reasoning: "", state: "writing" }));
-    setRun({ threadId, question, columns });
-    const patch = (i: number, f: Partial<Column>) =>
-      setRun((r) => (r?.question.id === question.id ? { ...r, columns: r.columns.map((c, k) => (k === i ? { ...c, ...f } : c)) } : r));
+    // Kept here as well as in state, which is gone once the window is closed.
+    let now: CompareRun = { threadId, question, columns };
+    // Full storage must not break off a call that is being paid for. The answers still show here.
+    const save = (began: boolean) => { try { keep(now, began); } catch { /* storage is full */ } };
+    setRun(now);
+    save(true);
+    const patch = (i: number, f: Partial<Column>) => {
+      now = { ...now, columns: now.columns.map((c, k) => (k === i ? { ...c, ...f } : c)) };
+      const next = now;
+      setRun((r) => (r?.question.id === question.id ? next : r));
+    };
     await Promise.all(columns.map(async (c, i) => {
       const began = performance.now();
       try {
@@ -83,12 +85,13 @@ export function useCompare() {
         const stopped = ctrl.signal.aborted || (e as Error).name === "AbortError";
         patch(i, { state: stopped ? "stopped" : "failed", ms: Math.round(performance.now() - began), ...(stopped ? {} : { error: e instanceof Error ? e.message : "Request failed." }) });
       }
+      save(false);
     }));
     abortRef.current = null;
-  }, [picks]);
+  }, [picks, keep]);
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
-  const clear = useCallback(() => setRun(null), []);
+  const clear = useCallback((threadId: string) => setRun((r) => (r?.threadId === threadId ? null : r)), []);
   return { picks, setPicks, toggle, run, running: run?.columns.some((c) => c.state === "writing") ?? false, refuse, start, stop, clear };
 }
 
@@ -98,7 +101,9 @@ export const usable = (c: Column) => c.state !== "failed" && c.state !== "writin
 export function ComparePicker({ picks, onChange, onClose, sent }: { picks: Pick[]; onChange: (p: Pick[]) => void; onClose: () => void; sent: string }) {
   const ai = useSettings((s) => s.ai);
   const lists = useModelCatalog((s) => s.lists);
-  const { worstUsd } = fitsBudget({ prices: picks.map((p) => modelPrice(p.provider, p.model.trim(), lists)), sent, maxTokens: ai.maxTokens, spentUsd: 0, budgetUsd: 0 });
+  const prices = picks.map((p) => modelPrice(p.provider, p.model.trim(), lists));
+  const unpriced = picks.filter((p, i) => p.model.trim() && prices[i].source === "unknown").map((p) => p.model.trim());
+  const { worstUsd } = fitsBudget({ prices, sent, maxTokens: ai.maxTokens, spentUsd: 0, budgetUsd: 0 });
   const put = (i: number, p: Pick) => onChange(picks.map((x, k) => (k === i ? p : x)));
   return (
     <div className="os-card mb-1.5 !p-2" role="group" aria-label="Models to compare">
@@ -136,7 +141,7 @@ export function ComparePicker({ picks, onChange, onClose, sent }: { picks: Pick[
         <button className="os-btn !min-h-[28px] !py-0.5 text-[11px]" onClick={() => onChange([...picks, { provider: ai.provider, model: "" }])} disabled={picks.length >= MAX_MODELS}>
           <Icon name="plus" size={10} /> Add a model
         </button>
-        <span>At most about {money(worstUsd)} for all {picks.length}, if every answer runs to its full length.</span>
+        <span>At most about {money(worstUsd)} for all {picks.length}, if every answer runs to its full length.{unpriced.length > 0 && ` The price of ${unpriced.join(" and ")} is not known, so a cautious one is counted.`}</span>
       </div>
     </div>
   );

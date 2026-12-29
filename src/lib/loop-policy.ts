@@ -154,6 +154,8 @@ export interface LoopIteration extends PolicyIteration {
   learning: string;
   ms: number;
   costUsd: number;
+  /** A model with no known price was used, so part of `costUsd` is a stand-in. */
+  priceUnknown?: true;
   /** Who planned and who acted, so a mixed-model run is legible afterwards. */
   planner?: string;
   actor?: string;

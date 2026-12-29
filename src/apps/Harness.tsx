@@ -6,6 +6,7 @@ import { useHarness, type RunSummary } from "@/kernel/harness";
 import { useVFS } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { startRun, installHarness } from "@/lib/harness-runtime";
+import { costLabel } from "@/lib/ai-cost";
 import { createRegistry, builtinTools } from "@/lib/harness/tools";
 import { FIXTURES } from "@/lib/harness/fixtures";
 import { DEFAULT_LOOP_CONFIG, DOD_EXPLORATORY } from "@/lib/harness/config";
@@ -192,7 +193,7 @@ export default function Harness({}: AppProps) {
                   </div>
                   <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-[var(--muted)]">
                     <span>{r.steps} steps</span><span>·</span>
-                    <span>${r.costUsd.toFixed(4)}</span><span>·</span>
+                    <span>{costLabel({ costUsd: r.costUsd, priceKnown: !r.priceUnknown })}</span><span>·</span>
                     <span>{relTime(r.startedAt)}</span>
                     {needsSignOff(r) && <span className="os-chip !px-1.5 !py-0 !text-[9px]" style={{ color: "var(--os-warn)" }}>Needs your sign-off</span>}
                     {r.status === "finished" && r.pendingHuman.length > 0 && !r.review && (
@@ -420,7 +421,7 @@ function GoldenPanel() {
                 {result.nonDiscriminating} non-discriminating
               </span>
             )}
-            <span className="os-chip !px-1.5 !py-0 !text-[9px]">${result.totals.costUsd.toFixed(4)}</span>
+            <span className="os-chip !px-1.5 !py-0 !text-[9px]">{costLabel({ costUsd: result.totals.costUsd, priceKnown: !result.totals.priceUnknown })}</span>
             <div className="flex-1" />
             <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={pin}>Pin as baseline</button>
             <button
@@ -697,7 +698,7 @@ function RunReport({ result, saved }: { result: RunResult; saved?: RunSummary })
         </span>
         <div className="flex-1" />
         <span className="os-chip !px-1.5 !py-0 !text-[9px]">{result.totals.steps} steps</span>
-        <span className="os-chip !px-1.5 !py-0 !text-[9px]">${result.totals.costUsd.toFixed(4)}</span>
+        <span className="os-chip !px-1.5 !py-0 !text-[9px]">{costLabel({ costUsd: result.totals.costUsd, priceKnown: !result.totals.priceUnknown })}</span>
       </div>
 
       {result.answer

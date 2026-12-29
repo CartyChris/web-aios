@@ -120,6 +120,28 @@ test("Chat compares two models and goes on with the chosen one", LIMIT, async (t
   assert.deepEqual(model.names.slice().sort(), ["local-model", "local-model", "stub-model"]);
 });
 
+test("Chat still has the finished answers after a reload, before one was chosen", LIMIT, async (t) => {
+  const { p, model } = await setUp(t, [{ when: "red planet", reply: "Mars, says {{model}}." }]);
+  model.hold = () => model.names.at(-1) === "local-model";
+  const chat = await openApp(p, "chat");
+  await press(p, `${chat} button`, "Compare models");
+  await askChat(p, chat, "Which is the red planet?");
+  const [stub, local] = ["stub-model", "local-model"].map((m) => `${chat} [aria-label="Answer from ${m}"]`);
+  await says(p, stub, /Mars, says stub-model\.[\s\S]*Done/);
+  await says(p, local, /Writing/);
+
+  await reload(p);
+  assert.equal(await openApp(p, "chat"), chat, "the window is back");
+  await says(p, stub, /Mars, says stub-model\.[\s\S]*Done/);
+  await says(p, local, /Stopped/);
+  await p.shot("ai-compare-reloaded");
+  await press(p, `${stub} button`, "Continue with this one");
+  await p.until("the columns to close", (s) => !document.querySelector(s), [`${chat} [aria-label="Answers to compare"]`]);
+  await says(p, `${chat} [data-turn-id]`, /Which is the red planet\?/);
+  await says(p, chat, /Mars, says stub-model\./);
+  assert.equal(model.names.length, 2, "nothing was asked again");
+});
+
 test("a used-up budget stops a cloud model before anything is sent, and not a local one", LIMIT, async (t) => {
   const { b, p, model } = await setUp(t, [{ when: ".", reply: "Still working for free." }]);
   const chat = await openApp(p, "chat");

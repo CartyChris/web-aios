@@ -67,6 +67,11 @@ test("Observatory shows one run as one task, at what it cost", async () => {
   assert.deepEqual([t.tasks.length, +t.spentUsd.toFixed(2)], [1, 0.1]);
 });
 
+test("a run whose model has no known price says so", async () => {
+  const totals = async (priceKnown) => (await runtime({}, async () => ({ ...await finish(), priceKnown })).startRun({ objective: `price ${priceKnown}`, dod: dod(), webServices: [] })).totals;
+  assert.deepEqual([(await totals(false)).priceUnknown, (await totals(true)).priceUnknown], [true, undefined]);
+});
+
 test("a run is kept for signing only when it was held to a saved definition of done", async () => {
   const { startRun, recorded } = runtime({}, finish);
   await startRun({ objective: "saved", dod: dod(), webServices: [] });

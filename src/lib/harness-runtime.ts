@@ -169,7 +169,7 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
   };
 
   // This run's own calls. The settings hold everything ever spent, by every app.
-  let spentUsd = 0;
+  let spentUsd = 0, priceUnknown = false;
   const deps: LoopDeps = {
     runId,
     llm: async (req) => {
@@ -185,6 +185,7 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
         trace: { parentId: req.parentSpanId, runId, role: req.role, name: req.label },
       });
       spentUsd += res.costUsd;
+      if (res.priceKnown === false && res.costUsd > 0) priceUnknown = true;
       return {
         text: res.text, tokensIn: 0, tokensOut: 0, costUsd: res.costUsd, ms: res.ms,
         provider: req.provider, model: req.model, spanId: req.parentSpanId,
@@ -202,6 +203,7 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
   };
 
   const result = await withTraceParent({ runId }, () => runReAct(opts.objective, config, opts.dod, trigger, deps));
+  if (priceUnknown) result.totals.priceUnknown = true;
 
   // The receipt is written where the rest of the OS can read it, and the store
   // keeps only a pointer — a full trace per run would fill the quota.

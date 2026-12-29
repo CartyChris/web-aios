@@ -190,7 +190,8 @@ function rewriteTag(name: string, attrs: string, base: string, prefix: string): 
 }
 
 /** Rewrite a whole HTML document for the proxy and inject `headInject`
- *  (the <base> plus the runtime shim) at the top of <head>. Script and style
+ *  (the <base> plus the runtime shim) before its first tag, so that no script of
+ *  its own runs first and its doctype still comes before everything. Script and style
  *  bodies are not touched except that <style> bodies get CSS rewriting. */
 export function rewriteHtml(html: string, pageUrl: string, prefix: string, headInject: string): string {
   const base = effectiveBase(html, pageUrl);
@@ -199,29 +200,18 @@ export function rewriteHtml(html: string, pageUrl: string, prefix: string, headI
   // does not start over inside what it has already read.
   const re = /<!--(?:-?>|[\s\S]*?(?:-->|$))|<(script|style|textarea|title|noscript)\b((?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*)>([\s\S]*?)(<\/\1(?=[\s/>])[^<>]*>|$)|<([a-zA-Z][\w:-]*)((?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*)>/gi;
   let injected = false;
-  let body = html.replace(re, (whole, rawTag?: string, rawAttrs?: string, inner?: string, closer?: string, tag?: string, attrs?: string) => {
+  const body = html.replace(re, (whole, rawTag?: string, rawAttrs?: string, inner?: string, closer?: string, tag?: string, attrs?: string) => {
     if (whole.startsWith("<!--")) return whole;
+    const lead = injected ? "" : headInject;
+    injected = true;
     if (rawTag) {
       const open = rewriteTag(rawTag, rawAttrs ?? "", base, prefix) ?? "";
       const content = rawTag.toLowerCase() === "style" ? rewriteCss(inner ?? "", base, prefix) : inner ?? "";
-      return `${open}${content}${closer ?? ""}`;
+      return `${lead}${open}${content}${closer ?? ""}`;
     }
-    const name = tag ?? "";
-    const rewritten = rewriteTag(name, attrs ?? "", base, prefix);
-    if (rewritten === null) return "";
-    if (!injected && name.toLowerCase() === "head") {
-      injected = true;
-      return rewritten + headInject;
-    }
-    return rewritten;
+    return lead + (rewriteTag(tag ?? "", attrs ?? "", base, prefix) ?? "");
   });
-  if (!injected) {
-    const htmlOpen = /<html\b(?:[^<>"']|<(?![a-zA-Z])|"[^"]*"|'[^']*')*>/i.exec(body);
-    body = htmlOpen
-      ? body.slice(0, htmlOpen.index + htmlOpen[0].length) + `<head>${headInject}</head>` + body.slice(htmlOpen.index + htmlOpen[0].length)
-      : headInject + body;
-  }
-  return body;
+  return injected ? body : headInject + body;
 }
 
 /** The <base> tag plus the runtime shim, ready to inject. */

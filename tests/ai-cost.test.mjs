@@ -59,6 +59,7 @@ test("a cost with no known price says so", () => {
   assert.equal(costLabel({ costUsd: 0.01, priceKnown: false }), "price unknown, counted as ~$0.0100");
   assert.equal(costLabel({ costUsd: 0.01 }), "~$0.0100");
   assert.equal(costLabel({ costUsd: 0 }), "no cost");
+  assert.equal(costLabel({ costUsd: 0, priceKnown: false }), "no cost", "refused before a word came back: nothing was used at any price");
 });
 
 test("several models at once must fit the budget together, at full length", () => {

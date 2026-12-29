@@ -21,14 +21,11 @@ const SHIM = `(function(){var K=${JSON.stringify(COMPUTER_NAV_KEY)};function go(
 document.addEventListener("click",function(e){if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey)return;var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.charAt(0)==="#"||/^javascript:/i.test(h))return;if(go(a.href))e.preventDefault()},true);
 document.addEventListener("submit",function(e){var f=e.target;if(!f||(f.method||"get").toLowerCase()!=="get")return;var u=new URL(f.action||document.baseURI,document.baseURI);new FormData(f).forEach(function(v,k){if(typeof v==="string")u.searchParams.append(k,v)});if(go(u.href))e.preventDefault()},true);})();`;
 
-/** The srcdoc for a fetched page: <base> and the navigation shim first in <head>. */
+/** The srcdoc for a fetched page: <base> and the navigation shim in front of all of it, wherever its
+ *  <head> is. (A srcdoc document is never in quirks mode, so the doctype changes nothing.) */
 export function computerSrcdoc(html: string, finalUrl: string): string {
   const head = `<base href="${escapeAttr(finalUrl)}"><meta name="referrer" content="no-referrer"><script>${SHIM}</script>`;
-  const m = /<head(\s[^>]*)?>/i.exec(html);
-  if (m) return html.slice(0, m.index + m[0].length) + head + html.slice(m.index + m[0].length);
-  const h = /<html(\s[^>]*)?>/i.exec(html);
-  if (h) return html.slice(0, h.index + h[0].length) + `<head>${head}</head>` + html.slice(h.index + h[0].length);
-  return `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
+  return `<!doctype html>${head}${html}`;
 }
 
 /** Non-HTML responses (JSON, text, feeds) are shown as text rather than parsed as a page. */

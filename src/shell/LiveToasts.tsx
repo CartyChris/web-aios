@@ -103,9 +103,9 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
         </span>
         <button className="min-w-0 flex-1 text-left" onClick={go} disabled={!job.target} aria-label={`${job.title}${job.target ? " — open" : ""}`}>
           <div className="truncate text-[12px] font-medium">{job.title}</div>
-          {/* A question is shown whole: Approve sits under it, and a web address cut off
-              at the edge would be approved unseen. */}
-          {job.detail && <div className={cn("text-[11px] text-[var(--muted)]", job.status === "blocked" ? "max-h-16 overflow-y-auto [overflow-wrap:anywhere]" : "truncate")}>{job.detail}</div>}
+          {/* A question is shown whole, line by line: Approve sits under it, and a web address
+              cut off at the edge would be approved unseen. */}
+          {job.detail && <div className={cn("text-[11px] text-[var(--muted)]", job.status === "blocked" ? "max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>{job.detail}</div>}
           {job.status === "blocked" && <div className="text-[11px] text-[var(--warn)]">Waiting for you</div>}
           {job.status === "timeout" && <div className="text-[11px] text-[var(--warn)]">Timed out waiting for you</div>}
           {job.status === "running" && job.progress !== undefined && <ProgressBar value={job.progress} />}
@@ -145,7 +145,7 @@ export function NotificationRow({ n, onNavigate, onDismiss }: { n: Notification;
         <Icon name={KIND_ICON[n.kind]} size={13} style={{ marginTop: 2, color: KIND_COLOR[n.kind] }} />
         <button className="min-w-0 flex-1 text-left" onClick={() => { goTo(target); onNavigate?.(); }} disabled={!target} aria-label={`${n.title}${target ? " — open" : ""}`}>
           <div className="truncate text-[12px] font-medium">{n.title}</div>
-          {n.body && <div className="max-h-16 overflow-y-auto text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">{n.body}</div>}
+          {n.body && <div className="max-h-40 overflow-y-auto whitespace-pre-wrap text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">{n.body}</div>}
           <div className="mt-0.5 text-[11px] text-[var(--muted)]">{relTime(n.ts)}</div>
         </button>
         <button className="os-icon-btn" onClick={onDismiss} aria-label="Dismiss"><Icon name="close" size={11} /></button>
@@ -194,19 +194,22 @@ export function LiveToasts({ compact }: { compact?: boolean }) {
     <div
       aria-live="polite"
       className={cn(
-        "pointer-events-none fixed z-[9800] flex flex-col gap-1.5",
+        "pointer-events-none fixed z-[9800] flex flex-col gap-1.5 overflow-y-auto",
         compact ? "left-2 right-2" : "right-3 w-[320px] max-w-[calc(100vw-24px)]",
       )}
-      style={compact ? { top: "calc(env(safe-area-inset-top) + 34px)" } : { bottom: "calc(80px + var(--sa-b))" }}
+      // Several questions at once can be taller than the screen: they scroll, so every Approve can be reached.
+      style={compact
+        ? { top: "calc(env(safe-area-inset-top) + 34px)", maxHeight: "calc(100dvh - env(safe-area-inset-top) - 114px - var(--sa-b))" }
+        : { bottom: "calc(80px + var(--sa-b))", maxHeight: "calc(100dvh - 130px - var(--sa-b))" }}
       data-live-toasts
     >
       {live.map((j) => (
-        <div key={j.id} className="glass pointer-events-auto rounded-xl" style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out)" }}>
+        <div key={j.id} className="glass pointer-events-auto shrink-0 rounded-xl" style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out)" }}>
           <JobRow job={j} />
         </div>
       ))}
       {fresh.map((n) => (
-        <div key={n.id} className="glass pointer-events-auto rounded-xl" style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out)" }}>
+        <div key={n.id} className="glass pointer-events-auto shrink-0 rounded-xl" style={{ animation: "os-fade-up var(--os-dur-3) var(--os-ease-out)" }}>
           <NotificationRow n={n} onNavigate={() => hide(n.id)} onDismiss={() => { hide(n.id); dismiss(n.id); }} />
         </div>
       ))}

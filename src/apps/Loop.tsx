@@ -15,6 +15,7 @@ import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { ModelRefreshButton } from "@/shell/ModelRefresh";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
+import { costLabel } from "@/lib/ai-cost";
 import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider } from "./_ui";
 import { cn } from "@/lib/cn";
 
@@ -58,7 +59,7 @@ export default function Loop({ win }: AppProps) {
   const vfs = useVFS();
   const settings = useSettings();
   const prefs = useLoopPrefs();
-  const { running, inputs, iterations, result, phase, live, spent, error, note, saved } = useLoopRun();
+  const { running, inputs, iterations, result, phase, live, spent, priceUnknown, error, note, saved } = useLoopRun();
   // A window opened on a run that is already going shows what that run was asked.
   const [objective, setObjective] = useState(inputs?.objective ?? "");
   const [dod, setDod] = useState(inputs?.dod ?? "");
@@ -102,13 +103,13 @@ export default function Loop({ win }: AppProps) {
   };
 
   const log = useCallback(() => {
-    const lines = [`# Agent loop`, "", `**Objective:** ${ranFor}`, "", `> ${new Date().toISOString()} · ${iterations.length} iterations · $${(result?.costUsd ?? iterations.reduce((a, i) => a + i.costUsd, 0)).toFixed(4)} estimated`, ""];
+    const lines = [`# Agent loop`, "", `**Objective:** ${ranFor}`, "", `> ${new Date().toISOString()} · ${iterations.length} iterations · ${costLabel({ costUsd: result?.costUsd ?? iterations.reduce((a, i) => a + i.costUsd, 0), priceKnown: !priceUnknown })} estimated`, ""];
     for (const it of iterations) {
       lines.push(`## Iteration ${it.n} — ${it.verdict?.pass ? "PASSED" : "FAILED"}`, "", `**Plan:** ${it.plan}`, "", "**Result:**", "", it.action || (it.dropped ? "(not kept when this loop was saved)" : "(empty)"), "", `**Verdict:** ${it.verdict?.reason ?? "—"}`, "");
     }
     if (result) lines.push(`## Final result (${SOURCE_TEXT[result.final.source].label})`, "", result.final.text, "");
     return lines.join("\n");
-  }, [ranFor, iterations, result]);
+  }, [ranFor, iterations, result, priceUnknown]);
 
   const saveFiles = useCallback(() => {
     if (!result) return;
@@ -201,7 +202,7 @@ export default function Loop({ win }: AppProps) {
           {phase && <Spinner label={phase} />}
           <div className="flex-1" />
           {converged && <span className="os-chip" style={{ borderColor: "var(--os-ok)", color: "var(--os-ok)" }}>converged</span>}
-          {(iterations.length > 0 || running) && <span className="os-chip">~${cost.toFixed(4)}{capUsd > 0 ? ` / $${capUsd.toFixed(2)}` : ""}</span>}
+          {(iterations.length > 0 || running) && <span className="os-chip">{costLabel({ costUsd: cost, priceKnown: !priceUnknown })}{capUsd > 0 ? ` / $${capUsd.toFixed(2)}` : ""}</span>}
           {iterations.length > 0 && (
             <>
               <CopyButton text={log()} label="Copy log" />
@@ -296,7 +297,7 @@ export default function Loop({ win }: AppProps) {
               {it.rescued && <span className="os-chip" title="The first reply was empty; it was retried with more room and less thinking.">retried</span>}
               {it.bar && <span className="os-chip" title="The gauntlet bar this round was held to">bar: {it.bar}</span>}
               <div className="flex-1" />
-              <span className="text-[10px] text-[var(--muted)]">{(it.ms / 1000).toFixed(1)}s · ~${it.costUsd.toFixed(4)}</span>
+              <span className="text-[10px] text-[var(--muted)]">{(it.ms / 1000).toFixed(1)}s · {costLabel({ costUsd: it.costUsd, priceKnown: !it.priceUnknown })}</span>
             </div>
             <div className="mb-2">
               <div className="os-label mb-0.5">Plan{it.planner ? ` · ${it.planner}` : ""}</div>

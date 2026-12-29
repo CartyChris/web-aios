@@ -14,6 +14,7 @@ import {
   type LoopBeat, type LoopCheckpoint, type LoopInputs,
 } from "@/lib/loop-resume";
 import { uid } from "@/lib/format";
+import { costLabel } from "@/lib/ai-cost";
 
 /* The Agent Loop's run, kept here and not in its window: closing or minimizing
    the window used to leave the run spending with no Stop and its result lost.
@@ -48,6 +49,8 @@ interface LoopRunState {
   phase: string;
   live: { text: string; reasoning: string };
   spent: number;
+  /** Part of `spent` is a stand-in for a model with no known price. */
+  priceUnknown: boolean;
   error: string | null;
   /** Something the person should know that is not a failure of the run. */
   note: string | null;
@@ -56,7 +59,7 @@ interface LoopRunState {
 }
 
 export const useLoopRun = create<LoopRunState>()(() => ({
-  running: false, inputs: null, iterations: [], result: null, phase: "", live: { text: "", reasoning: "" }, spent: 0, error: null, note: null, saved: null,
+  running: false, inputs: null, iterations: [], result: null, phase: "", live: { text: "", reasoning: "" }, spent: 0, priceUnknown: false, error: null, note: null, saved: null,
 }));
 const set = useLoopRun.setState;
 
@@ -141,7 +144,7 @@ function makeJevJudge(key: string, provider: string | undefined, model: string |
     label: `emulated by ${model || useSettings.getState().ai.model}`,
     decide: async ({ state, questions }) => {
       const r = await ask({ messages: [{ role: "user", content: buildEmulatedPrompt(state, questions) }], system: EMULATED_SYSTEM, persona: false, temperature: 0, web: false, provider, model, signal, trace: { name: "loop-jev-emulated", role: "judge" } });
-      return { raw: parseEmulatedReply(r.text) ?? {}, costUsd: r.costUsd };
+      return { raw: parseEmulatedReply(r.text) ?? {}, costUsd: r.costUsd, priceUnknown: !r.priceKnown };
     },
   };
 }
@@ -162,7 +165,7 @@ async function run(inputs: LoopInputs, offered: LoopCheckpoint | null, windowId?
   const id = offered?.id ?? uid("run");
   let spent = offered?.spent ?? 0;
   let busy = offered?.busy ?? false;
-  set({ running: true, inputs, iterations: offered?.iterations ?? [], result: null, phase: "", live: { text: "", reasoning: "" }, spent, error: null, note: null, saved: null });
+  set({ running: true, inputs, iterations: offered?.iterations ?? [], result: null, phase: "", live: { text: "", reasoning: "" }, spent, priceUnknown: !!offered?.iterations.some((i) => i.priceUnknown), error: null, note: null, saved: null });
 
   const release = await claim({ id, owner: TAB, at: Date.now(), spent, busy });
   let from = offered;
@@ -238,7 +241,7 @@ async function run(inputs: LoopInputs, offered: LoopCheckpoint | null, windowId?
           spent = e.costUsd;
           busy = false;
           beat();
-          set({ spent });
+          set({ spent, priceUnknown: e.priceUnknown });
         } else if (e.type === "checkpoint" && mine && e.iterations.length && !taken()) {
           const now = Date.now();
           const cp: LoopCheckpoint = { v: 1, id, owner: TAB, beatAt: now, savedAt: now, inputs, iterations: e.iterations, spent: e.spent, phase: e.phase, busy };
@@ -256,11 +259,11 @@ async function run(inputs: LoopInputs, offered: LoopCheckpoint | null, windowId?
     const label = SOURCE_TEXT[res.final.source].label;
     const files = `${res.final.files.length} file${res.final.files.length === 1 ? "" : "s"}`;
     const good = !stopped && (res.final.source === "verified" || res.final.source === "final-pass");
-    set({ result: res, iterations: res.iterations, spent: res.costUsd, ...(res.error ? { error: `The loop stopped early: ${res.error}` } : {}) });
+    set({ result: res, iterations: res.iterations, spent: res.costUsd, priceUnknown: res.priceUnknown, ...(res.error ? { error: `The loop stopped early: ${res.error}` } : {}) });
     useJobs.getState().finish(jobId, good ? "done" : "error", `${stopped ? "Stopped · " : ""}${label} · ${files}`);
     bus.emit("notify", {
       title: res.stopped === "converged" ? `Loop converged in ${res.iterations.length} iteration${res.iterations.length === 1 ? "" : "s"}` : `Loop ${stopped ? "stopped" : "finished"}: ${label}`,
-      body: `${files} · ~$${res.costUsd.toFixed(4)}${res.stopped === "price-cap" ? " · stopped at your price cap" : res.stopped === "error" ? " · stopped by an error" : ""}`,
+      body: `${files} · ${costLabel({ costUsd: res.costUsd, priceKnown: !res.priceUnknown })}${res.stopped === "price-cap" ? " · stopped at your price cap" : res.stopped === "error" ? " · stopped by an error" : ""}`,
       kind: good ? "success" : "warn",
       target,
     });

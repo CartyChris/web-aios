@@ -99,9 +99,10 @@ test("runTurn: tool call, result, answer - exact durable event order", async () 
   const log = new DshLog(clock);
   const model = scripted([
     { text: "", toolCalls: [{ id: "c1", name: "read_file", args: "{\"path\":\"/a.txt\"}" }] },
-    { text: "It says alpha." },
+    { text: "It says alpha.", costUsd: 0.01, priceUnknown: true },
   ]);
   const r = await runTurn("what is in a.txt", deps(ctx, log, model));
+  assert.deepEqual(log.events.filter((e) => e.type === "assistant/message").map((e) => e.data.priceUnknown), [undefined, true], "the cost meter needs to know");
   assert.equal(r.reason, "done");
   assert.equal(r.steps, 2);
   assert.deepEqual(log.events.map((e) => e.type), [

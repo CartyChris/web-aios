@@ -130,7 +130,7 @@ function Meter({ id }: { id: string }) {
     <div className="flex shrink-0 gap-3 border-t border-[var(--border)] px-2 py-1 text-[10px] text-[var(--muted)]" aria-label="Token and cost meter">
       <span title="dsh token-meter heuristic (vendored estimate.ts) over the derived history">context ~{m.contextTokens.toLocaleString()} tok</span>
       <span>{m.requests} request{m.requests === 1 ? "" : "s"}</span>
-      <span title="Summed from each assistant/message's cost, as ask() computed it">${m.costUsd.toFixed(6)}</span>
+      <span title="Summed from each assistant/message's cost, as ask() computed it">{m.priceUnknown ? "price unknown, counted as ~" : ""}${m.costUsd.toFixed(6)}</span>
     </div>
   );
 }

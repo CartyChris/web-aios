@@ -31,7 +31,7 @@ export interface UpgradeOptions {
 }
 
 export type UpgradeResult =
-  | { ok: true; versionId: string; changedFiles: number; costUsd: number }
+  | { ok: true; versionId: string; changedFiles: number; costUsd: number; priceKnown: boolean }
   | { ok: false; reason: string };
 
 export async function upgradeApp(opts: UpgradeOptions): Promise<UpgradeResult> {
@@ -47,7 +47,7 @@ export async function upgradeApp(opts: UpgradeOptions): Promise<UpgradeResult> {
   const prompt = isProject ? projectUpgradePrompt(opts.intentId, opts.detail, app.files as ProjectFile[]) : upgradePrompt(opts.intentId, opts.detail, app.html);
 
   let reply: string;
-  let costUsd = 0;
+  let costUsd = 0, priceKnown = true;
   try {
     const res = await ask({
       messages: [{ role: "user", content: prompt }],
@@ -62,7 +62,7 @@ export async function upgradeApp(opts: UpgradeOptions): Promise<UpgradeResult> {
       onDelta: (_d, full) => opts.onDelta?.(full),
     });
     reply = res.text;
-    costUsd = res.costUsd;
+    ({ costUsd, priceKnown } = res);
   } catch (e) {
     if ((e as Error).name === "AbortError") return { ok: false, reason: "Cancelled." };
     return { ok: false, reason: e instanceof Error ? e.message : "The model call failed." };
@@ -78,7 +78,7 @@ export async function upgradeApp(opts: UpgradeOptions): Promise<UpgradeResult> {
     const committed = store.commit(opts.appId, { html, files: merged }, { source: "ai", prompt: `${intent.label}: ${opts.detail}`.trim() });
     if (!committed.ok) return { ok: false, reason: committed.reason };
     bus.emit("notify", { title: `Updated "${app.name}"`, body: `${files.length} file(s) rewritten. Revert from the Versions panel.`, kind: "success" });
-    return { ok: true, versionId: committed.versionId, changedFiles: files.length, costUsd };
+    return { ok: true, versionId: committed.versionId, changedFiles: files.length, costUsd, priceKnown };
   }
 
   const html = unfence(reply);
@@ -88,5 +88,5 @@ export async function upgradeApp(opts: UpgradeOptions): Promise<UpgradeResult> {
   const committed = store.commit(opts.appId, { html }, { source: "ai", prompt: `${intent.label}: ${opts.detail}`.trim() });
   if (!committed.ok) return { ok: false, reason: committed.reason };
   bus.emit("notify", { title: `Updated "${app.name}"`, body: "Revert from the Versions panel if it is worse.", kind: "success" });
-  return { ok: true, versionId: committed.versionId, changedFiles: 1, costUsd };
+  return { ok: true, versionId: committed.versionId, changedFiles: 1, costUsd, priceKnown };
 }

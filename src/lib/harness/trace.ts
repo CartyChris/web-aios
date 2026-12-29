@@ -588,7 +588,7 @@ export function traceToMarkdown(run: RunResult, secrets: string[] = []): string 
   out.push(`| tool errors | ${totals.toolErrors} |`);
   out.push(`| tokens in | ${totals.tokensIn} |`);
   out.push(`| tokens out | ${totals.tokensOut} |`);
-  out.push(`| cost | ${usd(totals.costUsd)} |`);
+  out.push(`| cost | ${usd(totals.costUsd)}${totals.priceUnknown ? " (price unknown, a cautious stand-in)" : ""} |`);
   out.push(`| wall time | ${totals.ms}ms |`);
   out.push("");
 
