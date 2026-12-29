@@ -179,6 +179,7 @@
     "src/lib/html-scan.ts",
     "src/lib/providers.ts",
     "src/lib/media.ts",
-    "src/lib/cloudbrowser.ts"
+    "src/lib/cloudbrowser.ts",
+    "src/lib/cloud-desk.ts"
   ]
 }

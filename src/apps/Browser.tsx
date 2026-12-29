@@ -23,6 +23,7 @@ import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
 import { useLinux } from "@/kernel/linux";
+import { createCloudDesk } from "@/lib/cloud-desk";
 import { computerSrcdoc, textSrcdoc, readComputerNav } from "@/lib/computer-page";
 import {
   type BrowserMode, type BrowserView, type TabsState, type BrowserTab, type Bookmark, type Visit, type HostMemory,
@@ -56,7 +57,8 @@ import {
 
 type Mode = BrowserMode;
 type View = BrowserView;
-interface CloudState { id: string; liveUrl: string; startedAt: number; timeoutMs: number }
+/** `key`: the key it was started with, which is the one that can release it. */
+interface CloudState { id: string; liveUrl: string; timeoutMs: number; key: string }
 interface ReaderPage { title: string; text: string; url: string }
 
 const MODES: Mode[] = ["auto", "frame", "web", "reader", "cloud", "computer"];
@@ -220,6 +222,7 @@ export default function Browser({ args, win }: AppProps) {
   const [error, setError] = useState<string | null>(null);
   const [sid] = useState(newSid);
   const [cloud, setCloud] = useState<CloudState | null>(null);
+  const [desk] = useState(() => createCloudDesk<CloudState>((s) => releaseBeacon(s.id, s.key), setCloud));
   const [needsKey, setNeedsKey] = useState(false);
   const [keyDraft, setKeyDraft] = useState("");
   const [library, setLibrary] = useState<null | "bookmarks" | "history">(null);
@@ -231,7 +234,6 @@ export default function Browser({ args, win }: AppProps) {
   /** Each web-mode tab's iframe, so a postMessage is attributed by its source window. */
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const computerFrames = useRef(new Map<string, HTMLIFrameElement>());
-  const cloudRef = useRef<{ id: string; key: string } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const readerBox = useRef<HTMLDivElement>(null);
@@ -282,28 +284,26 @@ export default function Browser({ args, win }: AppProps) {
   const cloudGo = useCallback(async (target: string) => {
     setBusy(cloud ? "Navigating the cloud browser…" : "Starting a cloud browser session…");
     try {
-      if (cloud) {
-        await cloudCall({ action: "navigate", sessionId: cloud.id, url: target });
-      } else {
-        const d = await cloudCall({ action: "create", url: target });
-        setCloud({ id: d.id, liveUrl: d.liveUrl, startedAt: Date.now(), timeoutMs: d.timeoutMs ?? 0 });
-        cloudRef.current = { id: d.id, key: cloudKey };
-        setNeedsKey(false);
-        if (d.warning) setError(`Session started, but the first navigation failed: ${d.warning}`);
-      }
+      await desk.go(target, {
+        navigate: (s, url) => cloudCall({ action: "navigate", sessionId: s.id, url }),
+        create: async (url) => {
+          const d = await cloudCall({ action: "create", url });
+          setNeedsKey(false);
+          if (d.warning) setError(`Session started, but the first navigation failed: ${d.warning}`);
+          return { id: d.id, liveUrl: d.liveUrl, timeoutMs: d.timeoutMs ?? 0, key: cloudKey };
+        },
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Cloud browser request failed.");
     } finally { setBusy(null); }
-  }, [cloud, cloudCall, cloudKey]);
+  }, [cloud, desk, cloudCall, cloudKey]);
 
   const stopCloud = useCallback(async () => {
-    const s = cloudRef.current;
-    cloudRef.current = null;
-    setCloud(null);
+    const s = desk.stop();
     if (!s) return;
     try { await cloudCall({ action: "release", sessionId: s.id }); bus.emit("notify", { title: "Cloud session stopped", kind: "success" }); }
     catch (e) { setError(e instanceof Error ? `Could not release the session: ${e.message}` : "Could not release the session."); }
-  }, [cloudCall]);
+  }, [desk, cloudCall]);
 
   const loadComputer = useCallback(async (tabId: string, target: string) => {
     if (!useBridge.getState().token) { setError("Computer mode fetches pages with your own computer: connect it in the Bridge app first."); return; }
@@ -590,10 +590,12 @@ export default function Browser({ args, win }: AppProps) {
   // A cloud session costs money every minute: release it when the window
   // closes or the tab goes away, not just on Stop.
   useEffect(() => {
-    const onHide = () => { const s = cloudRef.current; if (s) releaseBeacon(s.id, s.key); };
-    window.addEventListener("pagehide", onHide);
-    return () => { window.removeEventListener("pagehide", onHide); onHide(); cloudRef.current = null; };
-  }, []);
+    desk.open();
+    window.addEventListener("pagehide", desk.close);
+    // A page back from the back/forward cache may start one again.
+    window.addEventListener("pageshow", desk.open);
+    return () => { window.removeEventListener("pagehide", desk.close); window.removeEventListener("pageshow", desk.open); desk.close(); };
+  }, [desk]);
 
   /* ── right-click: a Browser section, contributed through the registry ── */
   const menuState = useRef({ tab, current, bookmarked, tabs: tabsState.tabs });
