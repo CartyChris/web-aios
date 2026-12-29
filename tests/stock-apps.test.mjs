@@ -87,3 +87,14 @@ test("paint: only a picture that fits goes to Files, and only pictures are opene
   assert.ok(Doc.isPicture("data:image/png;base64,AA"));
   for (const no of ["data:image/svg+xml;base64,AA", "https://x.test/a.png", "data:text/html,hi", ""]) assert.equal(Doc.isPicture(no), false, no);
 });
+test("beats: a file comes back as it was, twice is once, and a taken name gets a number", () => {
+  const mine = [B.PRESETS[0], { ...B.PRESETS[1], swing: 0.5 }];
+  assert.deepEqual(B.readBeatFile(B.beatFile(mine)), mine);
+  assert.deepEqual(B.readBeatFile(JSON.stringify(B.PRESETS[2])), [B.PRESETS[2]]);
+  for (const no of ["", "{", "null", "3", "[]", '{"beats":7}', '{"beats":[{"grid":1}]}']) assert.deepEqual(B.readBeatFile(no), [], no);
+  assert.equal(B.addBeats(mine, mine).saved.length, 2);
+  const r = B.addBeats(mine, [{ ...mine[0], bpm: 90 }, { ...mine[0], bpm: 91 }]);
+  assert.deepEqual(r.saved.map((b) => b.name), ["House", "Boom bap", "House 2", "House 3"]);
+  const many = Array.from({ length: B.MAX_BEATS - 1 }, (_, i) => ({ ...mine[0], name: `n${i}` }));
+  assert.deepEqual([B.addBeats(many, mine).saved.length, B.addBeats(many, mine).full], [B.MAX_BEATS, 1]);
+});

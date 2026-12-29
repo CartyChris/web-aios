@@ -214,7 +214,7 @@ export default function Chess({ win }: AppProps) {
             <Taken b={shown.b} c={black ? 1 : -1} />
             <ol className={cn("min-h-0 flex-1 overflow-auto rounded-lg border border-[var(--border)] p-1.5 text-[11.5px] tabular-nums", w <= 560 && "max-h-8 flex gap-2 whitespace-nowrap")} aria-label="Moves">
               {line.length === 0 && <li className="text-[var(--muted)]">Moves appear here.</li>}
-              {Array.from({ length: Math.ceil(line.length / 2) }, (_, i) => <li key={i} className="flex gap-2"><span className="w-5 text-[var(--muted)]">{i + 1}.</span>{[i * 2 + 1, i * 2 + 2].map((n) => plies[n] && <button key={n} className={cn("min-w-12 rounded px-1 text-left hover:bg-[var(--hover)]", n === at && "bg-[var(--accent)]/16")} aria-current={n === at ? "step" : undefined} aria-label={`Move ${i + 1}, ${n % 2 ? "White" : "Black"}, ${plies[n].san}`} onClick={() => look(n)}>{plies[n].san}</button>)}</li>)}
+              {Array.from({ length: Math.ceil(line.length / 2) }, (_, i) => <li key={i} className="flex items-center gap-2"><span className="w-5 text-[var(--muted)]">{i + 1}.</span>{[i * 2 + 1, i * 2 + 2].map((n) => plies[n] && <button key={n} className={cn("min-h-[28px] min-w-12 rounded px-1 text-left hover:bg-[var(--hover)]", n === at && "bg-[var(--accent)]/16")} aria-current={n === at ? "step" : undefined} aria-label={`Move ${i + 1}, ${n % 2 ? "White" : "Black"}, ${plies[n].san}`} onClick={() => look(n)}>{plies[n].san}</button>)}</li>)}
             </ol>
             <Taken b={shown.b} c={black ? -1 : 1} />
             <div className={cn("flex items-center gap-1", w <= 560 && "w-full justify-center")} role="group" aria-label="Step through the game">
