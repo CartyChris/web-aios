@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   initialTabs, newTab, openTab, closeTab, switchTab, moveTab, pushEntry, stepTab, applyShimReport, activeTab,
   normalizeAddress, validTemplate, engineById, rememberHost, startView, hostOf, MAX_HOST_MEMORY,
-  toggleBookmark, recordVisit, titleVisit, searchPlaces, findMatches, splitByMatches, pageFileName,
+  toggleBookmark, recordVisit, titleVisit, searchPlaces, findMatches, splitByMatches, pageFileName, pageStillAt,
 } from "../.test-build/browser-tabs.js";
 
 const DDG = engineById("duckduckgo").template;
@@ -135,4 +135,28 @@ test("find in page: case-insensitive, non-overlapping, and splits into runs", ()
   assert.deepEqual(findMatches("abc", ""), []);
   assert.equal(pageFileName("Hello: World!", "https://x.test"), "Hello-World.md");
   assert.equal(pageFileName("", "https://www.x.test/"), "xtest.md");
+});
+
+test("a page saved to Files keeps its name in any script; one with no letters at all is named after its site", () => {
+  assert.equal(pageFileName("東京の天気", "https://a.jp/1"), "東京の天気.md");
+  assert.notEqual(pageFileName("東京の天気", "https://a.jp/1"), pageFileName("大阪のニュース", "https://b.jp/2"));
+  assert.equal(pageFileName("हिन्दी समाचार", "https://c.in/"), "हिन्दी-समाचार.md");
+  assert.equal(pageFileName("../..", "https://www.example.org/"), "exampleorg.md");
+});
+
+test("find in page marks the words asked for when lower case is longer than the text", () => {
+  const text = "İİİ find me, İstanbul", [m] = findMatches(text, "FIND");
+  assert.equal(text.slice(m.start, m.end), "find");
+  const [i] = findMatches(text, "İstanbul");
+  assert.equal(text.slice(i.start, i.end), "İstanbul");
+});
+
+test("a page that arrives late belongs to a tab only while the tab is still at that address, in that view", () => {
+  const at = (url, view) => pushEntry(newTab("a"), { url, view, confirmed: true });
+  const s = (t) => ({ tabs: [t], activeId: "a" });
+  assert.equal(pageStillAt(s(at("https://b.test/", "reader")), "a", "https://b.test/", "reader"), true);
+  assert.equal(pageStillAt(s(at("https://b.test/", "reader")), "a", "https://a.test/", "reader"), false, "went elsewhere");
+  assert.equal(pageStillAt(s(at("https://b.test/", "web")), "a", "https://b.test/", "reader"), false, "another view");
+  assert.equal(pageStillAt(s(newTab("a")), "a", "https://b.test/", "reader"), false);
+  assert.equal(pageStillAt(s(at("https://b.test/", "reader")), "gone", "https://b.test/", "reader"), false, "tab closed");
 });

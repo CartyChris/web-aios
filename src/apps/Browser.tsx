@@ -28,7 +28,7 @@ import { computerSrcdoc, textSrcdoc, readComputerNav } from "@/lib/computer-page
 import {
   type BrowserMode, type BrowserView, type TabsState, type BrowserTab, type Bookmark, type Visit, type HostMemory,
   initialTabs, newTab, openTab, closeTab, switchTab, moveTab, patchTab, pushEntry, stepTab, applyShimReport,
-  activeTab, currentEntry, normalizeAddress, engineById, validTemplate, SEARCH_ENGINES, rememberHost, startView,
+  activeTab, currentEntry, normalizeAddress, engineById, validTemplate, SEARCH_ENGINES, rememberHost, startView, pageStillAt,
   toggleBookmark, recordVisit, titleVisit, searchPlaces, findMatches, splitByMatches, pageFileName, hostOf, MAX_TABS, openRequest,
 } from "@/lib/browser-tabs";
 
@@ -60,6 +60,8 @@ type View = BrowserView;
 /** `key`: the key it was started with, which is the one that can release it. */
 interface CloudState { id: string; liveUrl: string; timeoutMs: number; key: string }
 interface ReaderPage { title: string; text: string; url: string }
+/** `asked`: the tab's address this was fetched for (`url` is where redirects led). */
+interface FetchedPage extends ReaderPage { asked: string }
 
 const MODES: Mode[] = ["auto", "frame", "web", "reader", "cloud", "computer"];
 
@@ -214,7 +216,7 @@ export default function Browser({ args, win }: AppProps) {
     const all = timers.current;
     return () => { for (const id of all) window.clearTimeout(id); };
   }, []);
-  const [readers, setReaders] = useState<Record<string, ReaderPage>>({});
+  const [readers, setReaders] = useState<Record<string, FetchedPage>>({});
   /** Computer mode: each tab's page as fetched by the person's computer. */
   const [computerPages, setComputerPages] = useState<Record<string, { doc: string; url: string }>>({});
   const bridgeOnline = useBridge((s) => s.status === "online");
@@ -243,7 +245,8 @@ export default function Browser({ args, win }: AppProps) {
   // A video page's audible local form (lib/media-embed.ts): cloud live views carry no sound.
   const media = current ? mediaEmbedFor(current.url) : null;
   const view = current?.view ?? null;
-  const reader = readers[tab.id] ?? null;
+  const fetched = readers[tab.id];
+  const reader = fetched && fetched.asked === current?.url ? fetched : null;
   const template = engineTemplate(data);
   const bookmarked = current ? data.bookmarks.some((b) => b.url === current.url) : false;
 
@@ -255,7 +258,8 @@ export default function Browser({ args, win }: AppProps) {
     setBusy("Fetching through the OS proxy…");
     try {
       const page = await fetchReader(target);
-      setReaders((r) => ({ ...r, [tabId]: page }));
+      if (!pageStillAt(tabsRef.current, tabId, target, "reader")) return;
+      setReaders((r) => ({ ...r, [tabId]: { ...page, asked: target } }));
       if (page.title) useBrowserData.getState().retitle(target, page.title);
       updateTab(tabId, (t) => {
         const e = currentEntry(t);
@@ -265,7 +269,7 @@ export default function Browser({ args, win }: AppProps) {
         return { ...t, entries };
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not fetch that page.");
+      if (pageStillAt(tabsRef.current, tabId, target, "reader")) setError(e instanceof Error ? e.message : "Could not fetch that page.");
     } finally { setBusy(null); }
   }, [updateTab]);
 
@@ -314,6 +318,7 @@ export default function Browser({ args, win }: AppProps) {
       const type = r.headers.get("content-type") || "";
       if (!r.ok && /json/.test(type)) { const j = (await r.json()) as { error?: string }; throw new Error(j.error ?? `${r.status}`); }
       const body = await r.text();
+      if (!pageStillAt(tabsRef.current, tabId, target, "computer")) return;
       const doc = /html|xml/i.test(type) || /^\s*</.test(body) ? computerSrcdoc(body, finalUrl) : textSrcdoc(body, finalUrl);
       setComputerPages((p) => ({ ...p, [tabId]: { doc, url: finalUrl } }));
       const title = /<title[^>]*>([^<]{1,300})<\/title>/i.exec(body)?.[1]?.trim() ?? "";
@@ -326,6 +331,9 @@ export default function Browser({ args, win }: AppProps) {
         return { ...t, entries };
       });
     } catch (e) {
+      if (!pageStillAt(tabsRef.current, tabId, target, "computer")) return;
+      // Otherwise the page before this one stays on screen under the new address.
+      setComputerPages((p) => { const { [tabId]: _gone, ...rest } = p; void _gone; return rest; });
       setError(`Your computer could not fetch it: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setBusy(null); }
   }, [updateTab]);
