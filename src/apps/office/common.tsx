@@ -12,6 +12,7 @@ import { loadCompressor } from "@/lib/deflate";
 import { readZip } from "@/lib/office/zipread";
 import { NATIVE_EXT, FOLDER, newName, extOf, type OfficeApp } from "@/lib/office/files";
 import { createSession } from "@/lib/office/session";
+import type { WindowInstance } from "@/kernel/types";
 import { relTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
@@ -257,7 +258,7 @@ export function FileBar({ icon, name, savedAt, onRename, files, current, onOpen,
     try { await m.run(); } catch (e) { setErr((e as Error).message || String(e)); }
   };
   const pop = (items: MenuItem[]) => (
-    <div className="absolute left-0 top-full z-30 mt-1 min-w-[190px] overflow-hidden rounded-lg border border-[var(--border)] p-1 shadow-xl" style={{ background: "var(--panel-solid)" }} role="menu">
+    <div className="os-office-menu absolute right-0 top-full z-30 mt-1 max-h-72 min-w-[190px] overflow-y-auto rounded-lg border border-[var(--border)] p-1 shadow-xl" style={{ background: "var(--panel-solid)" }} role="menu">
       {items.map((m) => (
         <button key={m.id} role="menuitem" disabled={m.disabled} className="block w-full rounded px-2 py-1.5 text-left text-[12px] hover:bg-[var(--hover)] disabled:opacity-40" onClick={() => void runItem(m)}>{m.label}</button>
       ))}
@@ -282,19 +283,19 @@ export function FileBar({ icon, name, savedAt, onRename, files, current, onOpen,
       <div className="ml-auto flex flex-wrap items-center gap-1">
         {extra}
         <button className="os-btn !py-0.5 text-[11px]" onClick={onNew} aria-label="New document"><Icon name="plus" size={11} /> New</button>
-        <div className="relative">
+        <div className="os-office-menu-at relative">
           <button className="os-btn !py-0.5 text-[11px]" onClick={() => setMenu(menu === "open" ? null : "open")} aria-expanded={menu === "open"} aria-label="Open a document"><Icon name="folder" size={11} /> Open</button>
           {menu === "open" && pop(files.length ? files.slice(0, 30).map((f) => ({ id: f.path, label: `${f.path.slice(f.path.lastIndexOf("/") + 1)}${f.path === current ? "  (open)" : ""}`, run: () => onOpen(f.path) })) : [{ id: "none", label: "No documents yet", run: () => undefined, disabled: true }])}
         </div>
         {imports?.length ? (
-          <div className="relative">
+          <div className="os-office-menu-at relative">
             <button className="os-btn !py-0.5 text-[11px]" onClick={() => setMenu(menu === "import" ? null : "import")} aria-expanded={menu === "import"} aria-label="Import a file">Import</button>
             {menu === "import" && pop(imports)}
           </div>
         ) : null}
-        <div className="relative">
+        <div className="os-office-menu-at relative">
           <button className="os-btn !py-0.5 text-[11px]" data-variant="primary" onClick={() => setMenu(menu === "export" ? null : "export")} aria-expanded={menu === "export"} aria-label="Export or download"><Icon name="download" size={11} /> Export</button>
-          {menu === "export" && <div className="absolute right-0 top-full z-30">{pop(exports)}</div>}
+          {menu === "export" && pop(exports)}
         </div>
       </div>
       {err && <div className="basis-full text-[11px] text-[var(--danger)]" role="alert">{err}</div>}
@@ -302,8 +303,13 @@ export function FileBar({ icon, name, savedAt, onRename, files, current, onOpen,
   );
 }
 
+/** Panels start open where the window has room for them; in a small one the document comes first.
+ *  A maximized window fills the screen, whatever size it goes back to. */
+export const roomForPanel = (win: WindowInstance) =>
+  typeof window === "undefined" || Math.min(window.innerWidth, win.state === "normal" ? win.w : Infinity) >= 700;
+
 /** A small AI side panel: preset actions plus a free-form request. */
-export function AiPanel({ title, actions, placeholder, onFree, busy, error, partial, provider, model, onStop, children }: {
+export function AiPanel({ title, actions, placeholder, onFree, busy, error, partial, provider, model, onStop, onClose, children }: {
   title: string;
   actions: Array<{ id: string; label: string; run: () => void; disabled?: boolean }>;
   placeholder: string;
@@ -314,14 +320,16 @@ export function AiPanel({ title, actions, placeholder, onFree, busy, error, part
   provider: string;
   model: string;
   onStop: () => void;
+  onClose: () => void;
   children?: React.ReactNode;
 }) {
   const [text, setText] = useState("");
   return (
-    <aside className="flex max-h-[42%] w-full shrink-0 flex-col gap-2 overflow-y-auto border-t border-[var(--border)] p-2.5 sm:max-h-none sm:w-[250px] sm:border-l sm:border-t-0" data-office-ai aria-label={`${title} AI`}>
+    <aside className="app-aside app-short flex w-[250px] shrink-0 flex-col gap-2 overflow-y-auto border-l border-[var(--border)] p-2.5" data-office-ai aria-label={`${title} AI`}>
       <div className="flex items-center gap-1.5">
         <Icon name="sparkles" size={13} />
-        <span className="text-[12px] font-medium">{title}</span>
+        <span className="min-w-0 flex-1 text-[12px] font-medium">{title}</span>
+        <button className="os-btn min-h-[28px] min-w-[28px] !px-1.5 !py-0.5" onClick={onClose} aria-label="Close the AI panel" title="Close the AI panel"><Icon name="close" size={11} /></button>
       </div>
       <ModelChip provider={provider} model={model} />
       <div className="flex flex-wrap gap-1">

@@ -9,7 +9,7 @@ import { tableFromGrid, tableFromResult, cellsFromResult, chartFromResult, conve
 import { parseBase, type BaseFile, newName, FOLDER, SHEET_VERSION } from "@/lib/office/files";
 import { parseCsv, toCsv } from "@/lib/office/sheetio";
 import { SQL_SYSTEM, extractSql } from "@/lib/office/ai";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, downloadBytes } from "./common";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, pickFile, downloadBytes } from "./common";
 import { toLocalIso } from "@/lib/quickadd";
 import { cn } from "@/lib/cn";
 import { PanelView } from "@/shell/PanelView";
@@ -35,7 +35,7 @@ export default function Base({ args, win }: AppProps) {
   const [result, setResult] = useState<QueryResult | null>(null);
   const [qerr, setQerr] = useState<string | null>(null);
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const [filter, setFilter] = useState("");
   // What the last import or change to a whole table did, until dismissed.
   const [note, setNote] = useState("");
@@ -136,12 +136,12 @@ export default function Base({ args, win }: AppProps) {
         ]}
         extra={<TB label="AI assistant" icon="sparkles" active={showAi} onClick={() => setShowAi((v) => !v)} />}
       />
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border)] p-2 text-[12px] sm:w-40 sm:flex-col sm:border-b-0 sm:border-r" aria-label="Tables and queries">
-          <div className="os-label hidden sm:block">Tables</div>
+      <div className="app-split flex min-h-0 flex-1">
+        <nav className="app-rail flex w-40 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--border)] p-2 text-[12px]" aria-label="Tables and queries">
+          <div className="os-label">Tables</div>
           {f.data.tables.map((t, i) => <button key={t.name} className={cn("shrink-0 truncate rounded px-2 py-1 text-left", tab.kind === "table" && tIndex === i ? "bg-[var(--accent)]/20" : "hover:bg-[var(--hover)]")} onClick={() => setTab({ kind: "table", i })}>{t.name} <span className="text-[10px] text-[var(--muted)]">{t.rows.length}</span></button>)}
           <TB label="New table" icon="plus" text="Table" onClick={addTable} />
-          <div className="os-label mt-2 hidden sm:block">Queries</div>
+          <div className="os-label mt-2">Queries</div>
           <button className={cn("shrink-0 rounded px-2 py-1 text-left", tab.kind === "query" ? "bg-[var(--accent)]/20" : "hover:bg-[var(--hover)]")} onClick={() => setTab({ kind: "query" })}>SQL query</button>
           {f.data.queries.map((q) => <button key={q.name} className="shrink-0 truncate rounded px-2 py-1 text-left text-[11px] text-[var(--muted)] hover:bg-[var(--hover)]" onClick={() => { setTab({ kind: "query" }); setSql(q.sql); run(q.sql); }}>{q.name}</button>)}
         </nav>
@@ -244,7 +244,7 @@ export default function Base({ args, win }: AppProps) {
           )}
         </div>
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Ask the database" busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder="Ask in plain English: 'who joined this year, most orders first?'"
             onFree={(t) => void ask(t)}
