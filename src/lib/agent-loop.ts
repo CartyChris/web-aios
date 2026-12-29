@@ -95,7 +95,9 @@ export interface LoopResult {
   /** Never empty. `source` says how honest it is. */
   final: { text: string; files: LoopFile[]; source: "verified" | "final-pass" | "best-attempt" | "fallback"; by?: string };
   costUsd: number;
-  stopped: "converged" | "iterations" | "price-cap" | "aborted" | "budget";
+  stopped: "converged" | "iterations" | "price-cap" | "aborted" | "budget" | "error";
+  /** What the provider said, when `stopped` is "error". */
+  error?: string;
 }
 
 const ACT_MAX_TOKENS = 16000;
@@ -146,7 +148,7 @@ Pass only if the result actually meets the definition of done. A plausible-sound
       const a = r.text.indexOf("{");
       const b = r.text.lastIndexOf("}");
       const parsed = JSON.parse(a !== -1 && b > a ? r.text.slice(a, b + 1) : r.text);
-      return { name, pass: Boolean(parsed.pass), detail: String(parsed.reason ?? "") };
+      return { name, pass: parsed.pass === true, detail: String(parsed.reason ?? "") };
     } catch {
       return { name, pass: false, detail: "Did not return parseable JSON, so this is treated as unverified rather than assumed to pass." };
     }
@@ -191,6 +193,7 @@ high = the definition of done is not met or it does not work; medium = works but
   }
   let spent = 0;
   let stopped: LoopResult["stopped"] = "iterations";
+  let failure: string | undefined;
   const charge = (r: AskResult) => { spent += r.costUsd; emit({ type: "cost", costUsd: spent }); };
 
   try {
@@ -215,10 +218,12 @@ high = the definition of done is not met or it does not work; medium = works but
       });
       charge(plan);
 
-      // ACT
+      // ACT — shown the best result so far: what was learned says to improve on
+      // it or fix its defects, which nobody can do to a file they never saw.
+      const prior = pickResult(iterations);
       emit({ type: "phase", phase: `Iteration ${n} · acting (${label(producer)})` });
       const action = await ask({
-        messages: [{ role: "user", content: `Objective: ${objective}${ctx}\n\nThe step to carry out:\n${plan.text || "(the planner returned nothing; make the most progress you can toward the objective)"}` }],
+        messages: [{ role: "user", content: `Objective: ${objective}${ctx}\n\nThe step to carry out:\n${plan.text || "(the planner returned nothing; make the most progress you can toward the objective)"}${prior ? `\n\nThe best result so far (attempt ${prior.n}, ${prior.source}). Start from it and return the complete updated version:\n${prior.text}` : ""}` }],
         system: "Carry out the planned step and produce the actual artifact: the code, the document, the analysis. Not a description of what you would produce. Put every file in its own fenced code block, preceded by its file name on its own line. Keep deliberation short and spend your output on the artifact itself. If the step cannot be completed, say exactly what blocked it.",
         maxTokens: Math.max(ACT_MAX_TOKENS, ai.maxTokens), signal, provider: producer.provider, model: producer.model,
         onDelta: (_d, f) => emit({ type: "live", text: f }),
@@ -294,11 +299,13 @@ high = the definition of done is not met or it does not work; medium = works but
   } catch (e) {
     if (isAbort(e)) stopped = "aborted";
     else if (isBudget(e)) stopped = "budget";
-    else throw e;
+    else if (!iterations.length) throw e;
+    // The rounds already paid for are worth returning, whatever the provider said.
+    else { stopped = "error"; failure = (e as Error)?.message || "The provider failed."; }
   }
 
   const final = await finalize();
-  return { iterations, final: { ...final, files: filesOf(final.text) }, costUsd: spent, stopped };
+  return { iterations, final: { ...final, files: filesOf(final.text) }, costUsd: spent, stopped, ...(failure ? { error: failure } : {}) };
 
   async function finalize(): Promise<{ text: string; source: LoopResult["final"]["source"]; by?: string }> {
     const picked = pickResult(iterations);
@@ -306,9 +313,11 @@ high = the definition of done is not met or it does not work; medium = works but
     // The final pass runs when the user asked for it, or when there is nothing
     // to return. The second case ignores the price cap on purpose: one call to
     // turn a paid-for empty run into a result is the whole point of the
-    // guarantee. It never runs after an abort or a spent global budget.
-    const mustPass = !picked && stopped !== "aborted" && stopped !== "budget";
-    const mayPass = wantsPass && stopped !== "aborted" && stopped !== "budget" && withinCap(spent, priceCapUsd, nextIterationEstimate(iterations.map((i) => i.costUsd)));
+    // guarantee. It never runs after an abort, a spent
+    // global budget or a provider error.
+    const cutShort = stopped === "aborted" || stopped === "budget" || stopped === "error";
+    const mustPass = !picked && !cutShort;
+    const mayPass = wantsPass && !cutShort && withinCap(spent, priceCapUsd, nextIterationEstimate(iterations.map((i) => i.costUsd)));
     if (mustPass || mayPass) {
       const finisher = wantsPass ? judge : producer;
       emit({ type: "phase", phase: `Final pass (${label(finisher)})` });
@@ -333,6 +342,7 @@ high = the definition of done is not met or it does not work; medium = works but
     if (picked) return { text: picked.text, source: picked.source };
     const why = stopped === "aborted" ? "The run was stopped before any attempt produced output."
       : stopped === "budget" ? "The global AI budget in Settings ran out before any attempt produced output."
+      : stopped === "error" ? `The provider failed before any attempt produced output: ${failure}`
       : "Every attempt, and the final pass, came back empty.";
     return { text: fallbackReport(objective, iterations, why), source: "fallback" };
   }

@@ -47,11 +47,13 @@ const safePath = (p: string) => p.replace(/^[./]+/, "").replace(/\.\.+/g, ".").r
 export function extractFiles(text: string): ExtractedFile[] {
   const out: ExtractedFile[] = [];
   const used = new Map<string, number>();
-  const re = /```([^\n`]*)\n([\s\S]*?)```/g;
+  // Closed only by a fence as long as the one that opened it: a README in a
+  // four-tick fence has three-tick blocks of its own.
+  const re = /(`{3,})([^\n`]*)\n([\s\S]*?)\1/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    const info = m[1] ?? "";
-    const body = m[2] ?? "";
+    const info = m[2] ?? "";
+    const body = m[3] ?? "";
     if (!body.trim()) continue;
     const lang = info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
     const hinted = nameHint(info, text.slice(Math.max(0, m.index - 200), m.index));

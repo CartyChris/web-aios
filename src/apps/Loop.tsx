@@ -149,11 +149,12 @@ export default function Loop({ win }: AppProps) {
       });
       setResult(res);
       setIterations(res.iterations);
+      if (res.error) setError(`The loop stopped early: ${res.error}`);
       const good = res.final.source === "verified" || res.final.source === "final-pass";
       useJobs.getState().finish(jobId, good ? "done" : "error", `${SOURCE_TEXT[res.final.source].label} · ${res.final.files.length} file${res.final.files.length === 1 ? "" : "s"}`);
       bus.emit("notify", {
         title: res.stopped === "converged" ? `Loop converged in ${res.iterations.length} iteration${res.iterations.length === 1 ? "" : "s"}` : `Loop finished: ${SOURCE_TEXT[res.final.source].label}`,
-        body: `${res.final.files.length} file${res.final.files.length === 1 ? "" : "s"} · ~$${res.costUsd.toFixed(4)}${res.stopped === "price-cap" ? " · stopped at your price cap" : ""}`,
+        body: `${res.final.files.length} file${res.final.files.length === 1 ? "" : "s"} · ~$${res.costUsd.toFixed(4)}${res.stopped === "price-cap" ? " · stopped at your price cap" : res.stopped === "error" ? " · stopped by an error" : ""}`,
         kind: good ? "success" : "warn",
         target: { appId: "loop", windowId: win.id },
       });
