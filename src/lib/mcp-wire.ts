@@ -186,3 +186,35 @@ export const listCacheKey = (serverId: string, method: string, protocol: string)
 export function revalidateHeaders<T>(e: ListCacheEntry<T> | undefined): Record<string, string> {
   return e?.etag ? { "if-none-match": e.etag } : {};
 }
+
+/* ── lists in pages ──────────────────────────────────────────────────────── */
+
+/** Enough for any real server; a bound because a server may hand out cursors for ever. */
+export const MAX_LIST_PAGES = 50;
+
+/**
+ * Read every page of a list by following `nextCursor`.
+ *
+ * `partial` means the rest could not be read: a later page failed, the server
+ * repeated a cursor, or the bound was reached. What did arrive is kept, because
+ * most of a tool list is more use than an error. A failed first page throws.
+ */
+export async function readPages<T>(page: (cursor: string | undefined) => Promise<{ items: T[]; nextCursor?: unknown }>): Promise<{ items: T[]; partial: boolean }> {
+  const items: T[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (let n = 0; n < MAX_LIST_PAGES; n++) {
+    let got: Awaited<ReturnType<typeof page>>;
+    try { got = await page(cursor); } catch (e) {
+      if (n === 0) throw e;
+      return { items, partial: true };
+    }
+    items.push(...got.items);
+    const next = got.nextCursor;
+    if (typeof next !== "string" || !next) return { items, partial: false };
+    if (seen.has(next)) return { items, partial: true };
+    seen.add(next);
+    cursor = next;
+  }
+  return { items, partial: true };
+}

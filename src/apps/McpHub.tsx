@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { runMrtr, toolResultText } from "@/lib/mcp-mrtr";
 import { MCP_PROTOCOL } from "@/lib/mcp";
+import { toolFields, startArgs, toolArguments, NOT_A_NUMBER, type RawArgs, type ToolField } from "@/lib/mcp-form";
 import { MrtrPanel, MRTR_CAPS, rpcRaw, type PendingInput } from "./McpMrtr";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -44,7 +45,9 @@ export default function McpHub({}: AppProps) {
 
   const [activeServerId, setActiveServerId] = useState<string | null>(null);
   const [activeTool, setActiveTool] = useState<string | null>(null);
-  const [toolArgs, setToolArgs] = useState<Record<string, string>>({});
+  const [toolArgs, setToolArgs] = useState<RawArgs>({});
+  // Errors wait for a first try to call, so an untouched form is not covered in red.
+  const [tried, setTried] = useState(false);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string; ms: number; rounds?: number } | null>(null);
   // MCP Apps: a tool that links a ui:// view shows it after a successful call.
   const [appView, setAppView] = useState<{ html: string; csp?: string; args: Record<string, unknown>; result: unknown; tool: string } | null>(null);
@@ -90,6 +93,8 @@ export default function McpHub({}: AppProps) {
       mcp.setConnection(entry.id, conn);
       setActiveServerId(entry.id);
       setActiveTool(conn.tools[0]?.name ?? null);
+      setToolArgs({});
+      setTried(false);
       setOutcome(null);
       if (conn.error) setError(`${entry.name}: ${conn.error}`);
       else setTab("tools");
@@ -114,8 +119,15 @@ export default function McpHub({}: AppProps) {
   const activeEntry = activeServerId ? MCP_DIRECTORY.find((e) => e.id === activeServerId) : undefined;
   const tool: McpTool | undefined = activeConn?.tools.find((t) => t.name === activeTool);
 
+  const fields = useMemo(() => toolFields(tool?.inputSchema), [tool]);
+  const raw = useMemo(() => ({ ...startArgs(fields), ...toolArgs }), [fields, toolArgs]);
+  const parsed = useMemo(() => toolArguments(fields, raw), [fields, raw]);
+
   const runTool = useCallback(async () => {
     if (!activeEntry || !tool || !activeConn) return;
+    setTried(true);
+    if (!parsed.ok) return;
+    const args = parsed.args;
     setBusy("call");
     setOutcome(null);
     setAppView(null);
@@ -128,14 +140,6 @@ export default function McpHub({}: AppProps) {
       } catch { /* the text result above still stands */ }
     };
     const started = Date.now();
-    const args: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(toolArgs)) {
-      if (v.trim() === "") continue;
-      const prop = (tool.inputSchema?.properties ?? {})[k] as { type?: string } | undefined;
-      // A number field typed as a string reaches the server as "5" and a
-      // strict schema rejects it with a message about the wrong type.
-      args[k] = prop?.type === "number" || prop?.type === "integer" ? Number(v) : v;
-    }
     try {
       if (mrtrOn) {
         // The 2026-07-28 path: the raw result is inspected, and an
@@ -171,7 +175,7 @@ export default function McpHub({}: AppProps) {
     } finally {
       setBusy(null);
     }
-  }, [activeEntry, tool, activeConn, toolArgs, serverFor, mrtrOn]);
+  }, [activeEntry, tool, activeConn, parsed, serverFor, mrtrOn]);
 
   const answerInput = useCallback((r: Record<string, unknown> | null) => {
     const resolve = resolverRef.current;
@@ -306,7 +310,7 @@ export default function McpHub({}: AppProps) {
                   {activeConn.tools.map((t) => (
                     <button
                       key={t.name}
-                      onClick={() => { setActiveTool(t.name); setToolArgs({}); setOutcome(null); }}
+                      onClick={() => { setActiveTool(t.name); setToolArgs({}); setTried(false); setOutcome(null); }}
                       className={cn(
                         "block w-full truncate rounded px-2 py-1 text-left text-[11.5px]",
                         t.name === activeTool ? "bg-[var(--accent)]/16" : "hover:bg-[var(--hover)]",
@@ -316,6 +320,7 @@ export default function McpHub({}: AppProps) {
                     </button>
                   ))}
                 </div>
+                {activeConn.partial && <p className="mt-1 px-2 text-[11px] text-[var(--os-warn)]">The server has more tools, but the rest of its list could not be read. Reconnect to try again.</p>}
               </div>
 
               <div className="min-w-0 flex-1">
@@ -326,26 +331,17 @@ export default function McpHub({}: AppProps) {
                       <p className="mb-2 text-[11px] leading-relaxed text-[var(--muted)]">{tool.description}</p>
                     )}
                     <div className="mb-2 grid gap-2 sm:grid-cols-2">
-                      {Object.entries(tool.inputSchema?.properties ?? {}).map(([name, raw]) => {
-                        const prop = raw as { type?: string; description?: string };
-                        const required = (tool.inputSchema?.required ?? []).includes(name);
-                        return (
-                          <label key={name} className="block">
-                            <span className="os-label mb-0.5 block">
-                              {name}
-                              {required && <span className="ml-1 text-[var(--accent)]">required</span>}
-                            </span>
-                            <input
-                              className="os-input w-full text-[11.5px]"
-                              placeholder={prop.description ?? prop.type ?? "value"}
-                              value={toolArgs[name] ?? ""}
-                              onChange={(e) => setToolArgs((a) => ({ ...a, [name]: e.target.value }))}
-                              onKeyDown={(e) => { if (e.key === "Enter") void runTool(); }}
-                            />
-                          </label>
-                        );
-                      })}
-                      {Object.keys(tool.inputSchema?.properties ?? {}).length === 0 && (
+                      {fields.map((f) => (
+                        <ToolInput
+                          key={`${tool.name}/${f.name}`}
+                          field={f}
+                          value={raw[f.name]}
+                          error={!parsed.ok && (tried || (raw[f.name] ?? "") !== "") ? parsed.errors[f.name] : undefined}
+                          onChange={(v) => setToolArgs((a) => ({ ...a, [f.name]: v }))}
+                          onEnter={() => void runTool()}
+                        />
+                      ))}
+                      {fields.length === 0 && (
                         <p className="text-[11px] text-[var(--muted)]">This tool takes no arguments.</p>
                       )}
                     </div>
@@ -416,6 +412,60 @@ export default function McpHub({}: AppProps) {
           )
         )}
       </div>
+    </div>
+  );
+}
+
+/** One argument, with the control that can only give its type. */
+function ToolInput({ field, value, error, onChange, onEnter }: {
+  field: ToolField; value: string | boolean | undefined; error?: string; onChange: (v: string | boolean) => void; onEnter: () => void;
+}) {
+  const { name, kind, required, description } = field;
+  const text = typeof value === "string" ? value : "";
+  const shared = { className: "os-input w-full text-[11.5px]", "aria-label": name, "aria-invalid": Boolean(error), "aria-required": required };
+  const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter") onEnter(); };
+  const mark = required && <span className="ml-1 text-[var(--accent)]">required</span>;
+  return (
+    <div className={cn("min-w-0", kind === "json" && "sm:col-span-2")}>
+      {kind === "boolean" ? (
+        <label className="flex min-h-[28px] items-center gap-2 [@media(pointer:coarse)]:min-h-[40px]">
+          <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+          <span className="os-label">{name}{mark}</span>
+        </label>
+      ) : (
+        <span className="os-label mb-0.5 block">{name}{mark}</span>
+      )}
+      {kind === "choice" && (
+        <select {...shared} value={text} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{required ? "Choose one" : "Not set"}</option>
+          {field.options?.map((o, i) => <option key={i} value={i}>{o.label}</option>)}
+        </select>
+      )}
+      {kind === "json" && (
+        <textarea
+          {...shared}
+          rows={4}
+          spellCheck={false}
+          className={cn(shared.className, "resize-y font-mono")}
+          placeholder={field.shape === "array" ? "[ ]" : field.shape === "object" ? "{ }" : "JSON"}
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+      {(kind === "number" || kind === "integer") && (
+        <input
+          {...shared}
+          type="number"
+          step={kind === "integer" ? 1 : "any"}
+          value={text === NOT_A_NUMBER ? "" : text}
+          // Text that is not a number reads back as "", the same as an empty box.
+          onChange={(e) => onChange(e.target.validity.badInput ? NOT_A_NUMBER : e.target.value)}
+          onKeyDown={enter}
+        />
+      )}
+      {kind === "text" && <input {...shared} value={text} onChange={(e) => onChange(e.target.value)} onKeyDown={enter} />}
+      {error && <p className="mt-0.5 text-[11px] text-[var(--os-danger)]" role="alert">{error}</p>}
+      {description && <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{description}</p>}
     </div>
   );
 }
