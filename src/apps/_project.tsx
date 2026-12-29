@@ -5,7 +5,7 @@ import {
   changeRepo, downloadPatch, downloadProject, flushRepos, listRepos, loadRepo, openFromGitHub, readFileOf, removeRepo, repoTitle, useRepos,
   type LoadedRepo, type RepoRow,
 } from "@/kernel/repos";
-import { changesOf, describeLeft, fitReply, keepLineEnds, makePatch, searchFiles, treeRows, workingFiles, MAX_PROJECT, MAX_PROJECTS, type RepoChange } from "@/lib/repo";
+import { changesOf, describeLeft, fitReply, keepLineEnds, makePatch, onlyWay, searchFiles, treeRows, workingFiles, MAX_PROJECT, MAX_PROJECTS, type RepoChange } from "@/lib/repo";
 import { ASK_SYSTEM, EDIT_SYSTEM, askPrompt, chooseFiles, editPrompt, readAnswer, type Answer } from "@/lib/repo-ai";
 import { explainVerdict } from "@/lib/ai-edit";
 import { extractCode, explainNoCode, isCutOff } from "@/lib/extract-code";
@@ -219,22 +219,22 @@ function Project({ id, file, onFile, onBack, onOpen, repo }: Props & { repo: Loa
     if (reply.edit && !left.length) { setReply(null); setView("files"); } else setReply({ ...reply, edits: left });
   };
 
-  const m = repo.manifest;
+  const m = repo.manifest, owner = m.gist ? "" : `${m.owner}/`;
   return (
     <div className="app-split flex h-full" data-project={id}>
       <div className="app-sidebar flex w-60 shrink-0 flex-col overflow-y-auto border-r border-[var(--border)]">
         <div className="shrink-0 border-b border-[var(--border)] p-2">
+          <div className="mb-1 line-clamp-4 break-words text-[13px] font-medium leading-snug" title={id}>
+            <span className="text-[11px] font-normal text-[var(--muted)]">{owner}</span><wbr />{repoTitle(m).slice(owner.length)}
+          </div>
           <div className="mb-1.5 flex items-center gap-1">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[12px] font-medium" title={id}>{repoTitle(m)}</div>
-              <div className="truncate text-[10.5px] text-[var(--muted)]">{[m.ref === "HEAD" ? "default branch" : m.ref, m.commit?.slice(0, 7)].filter(Boolean).join(", ")}</div>
-            </div>
+            <div className="line-clamp-2 min-w-0 flex-1 break-words text-[10.5px] leading-tight text-[var(--muted)]" title={m.ref}>{[m.ref === "HEAD" ? "default branch" : m.ref, m.commit?.slice(0, 7)].filter(Boolean).join(", ")}</div>
             <button className={BTN} onClick={() => onOpen("")}>Projects</button>
             <button className={cn(BTN, "min-w-[28px] !px-1.5")} aria-label="Back to single files" title="Back to single files" onClick={onBack}><Icon name="close" size={11} /></button>
           </div>
           <div className="flex flex-wrap gap-1">
             {VIEWS.map(([v, label]) => (
-              <button key={v} className={cn(BTN, "flex-1 !px-1.5", view === v && ON)} aria-pressed={view === v} onClick={() => setView(v)}>
+              <button key={v} className={cn(BTN, "flex-auto !px-1.5 !text-[11.5px]", view === v && ON)} aria-pressed={view === v} onClick={() => setView(v)}>
                 {label}{v === "changes" && changes.length ? ` ${changes.length}` : ""}
               </button>
             ))}
@@ -296,9 +296,9 @@ function Project({ id, file, onFile, onBack, onOpen, repo }: Props & { repo: Loa
 }
 
 function Tree({ paths, repo, changes, active, onOpen, onNew }: { paths: string[]; repo: LoadedRepo; changes: RepoChange[]; active: string | null; onOpen: (p: string) => void; onNew: () => void }) {
-  // What was opened or closed by hand. Otherwise only the way to the open file is open.
+  // What was opened or closed by hand. Otherwise the way to the open file is open, and folders with nothing beside them.
   const [byHand, setByHand] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const shown = useMemo(() => new Set([...parents(active).filter((d) => byHand.get(d) !== false), ...[...byHand].filter(([, on]) => on).map(([d]) => d)]), [byHand, active]);
+  const shown = useMemo(() => new Set([...[...onlyWay(paths), ...parents(active)].filter((d) => byHand.get(d) !== false), ...[...byHand].filter(([, on]) => on).map(([d]) => d)]), [byHand, active, paths]);
   const rows = useMemo(() => treeRows(paths, shown), [paths, shown]);
   const kinds = useMemo(() => new Map(changes.map((c) => [c.path, KIND[c.kind].toLowerCase()])), [changes]);
   const touched = useMemo(() => new Set(changes.flatMap((c) => [...parents(c.path), ...parents(c.from ?? null)])), [changes]);

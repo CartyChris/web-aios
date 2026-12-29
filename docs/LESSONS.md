@@ -30,6 +30,8 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
   (`[data-narrow-hide]`) or don't render.
 - **Remember** the global `* { min-width: 0 }` lets flex items squash into each other. A row of
   controls needs `flex-shrink: 0` on its items (see `[data-topbar] > *`).
+- **Remember** a `text-[..]` class on a button, input or select does nothing: the unlayered `font: inherit` rule
+  in `globals.css` beats it. Use the `!text-[..]` form when a size matters.
 - **Don't** autofocus a text field in a dialog on a touch screen: the keyboard covers half the
   dialog. Gate it on `useViewport().touch`.
 - **Don't** put lists over glass: a dialog with a list gets `--panel-solid`.

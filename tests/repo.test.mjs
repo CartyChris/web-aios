@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   parseRepoAddress, repoId, zipUrl, treeUrl, rawUrl, leftOutWhy, describeLeft, isSafePath, openArchive, readTree, parseManifest, RepoTooBig,
-  changesOf, makePatch, workingFiles, keepLineEnds, fitReply, treeRows, searchFiles, MAX_HITS,
+  changesOf, makePatch, workingFiles, keepLineEnds, fitReply, treeRows, onlyWay, searchFiles, MAX_HITS,
 } from "../.test-build/repo.js";
 import { makeZip } from "../.test-build/zip.js";
 
@@ -235,6 +235,16 @@ test("the tree shows folders first and only what is open", () => {
   const paths = ["z.md", "src/lib/a.ts", "src/b.ts", "__proto__/x"], rows = (open) => treeRows(paths, new Set(open)).map((r) => `${r.depth}${r.dir ? "+" : " "}${r.path}`);
   assert.deepEqual(rows([]), ["0+__proto__", "0+src", "0 z.md"]);
   assert.deepEqual(rows(["src"]), ["0+__proto__", "0+src", "1+src/lib", "1 src/b.ts", "0 z.md"]);
+});
+
+test("the tree starts open down to the first folder with a choice", () => {
+  assert.deepEqual(onlyWay(["src/app/ui/a.ts", "src/app/ui/deep/b.ts", "src/app/ui/c.ts"]), ["src", "src/app", "src/app/ui"]);
+  assert.deepEqual(onlyWay(["src/lib/a.ts", "src/library/b.ts"]), ["src"], "a name that only starts the same is another folder");
+  assert.deepEqual(onlyWay(["src/a.ts", "src/lib/b.ts"]), ["src"], "a file beside a folder is a choice");
+  assert.deepEqual(onlyWay(["src/a.ts", "README.md"]), []);
+  assert.deepEqual(onlyWay(["one/two/only.ts"]), ["one", "one/two"]);
+  assert.deepEqual(onlyWay(["README.md"]), []);
+  assert.deepEqual(onlyWay([]), []);
 });
 
 test("search finds plain text by file and line, and stops at its limit", () => {

@@ -357,6 +357,17 @@ export function treeRows(paths: readonly string[], open: ReadonlySet<string>): T
   return out;
 }
 
+/** The folders down to the first place with a choice: every file is inside them, so closed they only hide the files. */
+export function onlyWay(paths: readonly string[]): string[] {
+  const dirs = (path: string) => path.split("/").slice(0, -1);
+  const way = paths.length ? dirs(paths[0]) : [];
+  for (const path of paths) {
+    const here = dirs(path), fork = way.findIndex((name, i) => name !== here[i]);
+    if (fork >= 0) way.length = fork;
+  }
+  return way.map((_, i) => way.slice(0, i + 1).join("/"));
+}
+
 export interface FileHits { path: string; lines: Array<{ n: number; text: string }>; more: number }
 export const MAX_HITS = 500;
 const MAX_HITS_IN_FILE = 50;
