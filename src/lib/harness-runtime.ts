@@ -7,6 +7,7 @@ import { bus } from "@/kernel/bus";
 import { useHarness } from "@/kernel/harness";
 import { registerAiosModule } from "./aios-api";
 import { uid } from "./format";
+import { pickJudgeModel } from "./providers";
 import { runReAct, type LoopDeps } from "./harness/loop";
 import { createRegistry, builtinTools, toolCatalogueText } from "./harness/tools";
 import { webTools, DEFAULT_WEB_TOOLS } from "./harness/webtools";
@@ -117,9 +118,13 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
   // The model is configuration. Nothing below names a provider, which is the
   // whole point of the runtime layer: once traces exist, a model swap is a
   // settings change rather than an edit.
+  // The judge runs where the worker does, on another of that provider's models.
+  // A provider with only one keeps the default pairing, which names its own.
+  const alt = pickJudgeModel(settings.ai.provider, settings.ai.model);
   const config = mergeConfig(DEFAULT_LOOP_CONFIG, {
     ...opts.config,
     llm: { ...DEFAULT_LOOP_CONFIG.llm, provider: settings.ai.provider, model: settings.ai.model, persona: false },
+    judge: { ...DEFAULT_LOOP_CONFIG.judge, ...(alt.shared ? {} : { provider: settings.ai.provider, model: alt.model }), ...opts.config?.judge },
   });
 
   const runId = uid("run");
@@ -163,11 +168,15 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
     dedupeKey: opts.trigger?.dedupeKey ?? `${opts.objective}:${Date.now()}`,
   };
 
+  // This run's own calls. The settings hold everything ever spent, by every app.
+  let spentUsd = 0;
   const deps: LoopDeps = {
+    runId,
     llm: async (req) => {
       const res = await ask({
         messages: [{ role: "user", content: req.prompt }],
         system: req.system,
+        provider: req.provider,
         model: req.model,
         temperature: req.temperature,
         maxTokens: req.maxTokens,
@@ -175,9 +184,10 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
         signal: opts.signal,
         trace: { parentId: req.parentSpanId, runId, role: req.role, name: req.label },
       });
+      spentUsd += res.costUsd;
       return {
         text: res.text, tokensIn: 0, tokensOut: 0, costUsd: res.costUsd, ms: res.ms,
-        provider: config.llm.provider, model: req.model, spanId: req.parentSpanId,
+        provider: req.provider, model: req.model, spanId: req.parentSpanId,
       };
     },
     tools: registry,
@@ -186,8 +196,7 @@ export async function startRun(opts: StartRunOptions): Promise<RunResult> {
     now: () => Date.now(),
     uid,
     signal: opts.signal ?? new AbortController().signal,
-    // ask() already commits spend; this only reads it, so nothing double-counts.
-    spend: () => useSettings.getState().ai.spentUsd,
+    spend: () => spentUsd,
     approve: opts.approve ?? (async () => null),
     fingerprint: `${toolCatalogueText(registry.list()).length}:${FIXTURES.version}`,
   };

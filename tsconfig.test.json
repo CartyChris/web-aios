@@ -89,6 +89,7 @@
     "src/lib/chat-thread.ts",
     "src/lib/mcp-mrtr.ts",
     "src/lib/swarm-context.ts",
+    "src/lib/stage-result.ts",
     "src/lib/span-query.ts",
     "src/lib/run-resume.ts",
     "src/lib/quickadd.ts",

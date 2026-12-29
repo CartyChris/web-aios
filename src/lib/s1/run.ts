@@ -73,7 +73,7 @@ export async function runSystemOne(o: RunOptions): Promise<RunReport> {
       refusals++;
       if (refusals >= MAX_REFUSALS) {
         const handoff: Handoff = { state, questions, answers: parsed.answers, decision, gate: g, refusals };
-        const human = o.escalate && decision.action ? await o.escalate(handoff) : "deny";
+        const human = o.escalate && decision.action ? await orStopped(o.escalate(handoff), o.signal) : "deny";
         if (o.signal?.aborted) { steps.push(step); o.onStep?.(step); return end("cancelled", "cancelled by the user"); }
         if (human === "approve") { step.verdict = "approved"; execute = true; refusals = 0; }
         else {
@@ -96,6 +96,17 @@ export async function runSystemOne(o: RunOptions): Promise<RunReport> {
     if (step.env?.terminal) return step.env.success ? end("completed", step.env.text) : end("failed", step.env.text);
   }
   return end("incomplete", "max_steps");
+}
+
+/** The person may never answer, so Stop has to end the wait. */
+function orStopped(answer: Promise<"approve" | "deny">, signal?: AbortSignal): Promise<"approve" | "deny"> {
+  if (!signal) return answer;
+  return new Promise((resolve, reject) => {
+    const stop = () => resolve("deny");
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));

@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { Tabs, Empty, Spinner } from "./_ui";
 import { dsh, useDsh } from "@/lib/dsh/runtime";
+import { canResumeTurn } from "@/lib/dsh/loop";
 import { PERMISSION_PRESETS, type PermissionPreset } from "@/lib/dsh/policy";
 import type { DshEvent } from "@/lib/dsh/session";
 
@@ -243,7 +244,7 @@ function Transcript({ events, running, onResume }: { events: readonly DshEvent[]
               // result, so continuing from it does not redo work. Only the
               // LAST interrupted turn offers it.
               const isLast = events.filter((x) => x.type === "turn/end").at(-1)?.seq === e.seq;
-              const canResume = isLast && !running && !!onResume && (e.data.reason === "cancelled" || e.data.reason === "error");
+              const canResume = isLast && !running && !!onResume && canResumeTurn(e.data.reason);
               return (
                 <div key={e.seq} className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted)]" data-dsh-turn-end={e.data.reason}>
                   Turn ended: {e.data.reason}{e.data.error ? ` - ${e.data.error}` : ""}

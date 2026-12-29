@@ -656,6 +656,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
               <span className="shrink-0 text-[var(--muted)]">{relTime(a.at)}</span>
               <span className="shrink-0 font-medium">{a.reason}</span>
               <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{a.detail}</span>
+              {a.times !== undefined && a.times > 1 && <span className="shrink-0 text-[var(--muted)]">{a.times} times in a row</span>}
             </div>
           ))}
         </div>

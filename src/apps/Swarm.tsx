@@ -11,11 +11,11 @@ import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { Markdown, CopyButton, ErrorNote, Tabs, Slider, Toggle } from "./_ui";
 import {
-  swarmDod, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents,
+  floorFor, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents,
   type SwarmSnapshot,
 } from "@/lib/harness/swarm";
 import {
-  planWaves, resolveModel, modelSpread, upstreamBlock, routerPrompt, parseRouterPlan,
+  planWaves, keepAgents, resolveModel, modelSpread, upstreamBlock, routerPrompt, parseRouterPlan,
   applyRouterPlan, clampTokens, MAX_TOKENS_CEILING, MIN_TOKENS, DEFAULT_MAX_TOKENS,
   type AgentSpec, type UpstreamOutput,
 } from "@/lib/swarm-plan";
@@ -289,7 +289,7 @@ export default function Swarm({}: AppProps) {
     // The floor every swarm is held to. Built before anything runs, and
     // refused if it could not fail — a definition of done that passes
     // everything is worse than none, because it manufactures confidence.
-    const dod = swarmDod({ owner: "the operator", minAgents: Math.min(2, active.length) });
+    let dod = floorFor("the operator", active.length, doSynthesis);
     const dodCheck = validateSwarmDod(dod);
     if (!dodCheck.ok) {
       setError(`This swarm has no usable definition of done: ${dodCheck.reasons.join(" ")}`);
@@ -331,7 +331,9 @@ export default function Swarm({}: AppProps) {
       const ranked = rankAgents(profiles, req);
       setAward(ranked.award);
       const allowed = new Set(ranked.withinBudget);
-      roster = active.filter((a) => allowed.has(a.id));
+      roster = keepAgents(active, ranked.withinBudget);
+      // Held to what the agents that were picked can deliver, not the whole list.
+      dod = floorFor("the operator", roster.length, doSynthesis);
       for (const a of active) {
         if (!allowed.has(a.id)) {
           setRuns((r) => ({ ...r, [a.id]: { agentId: a.id, status: "skipped", output: "", error: "Not awarded by the bidding pass" } }));
