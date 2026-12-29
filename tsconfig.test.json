@@ -59,6 +59,7 @@
     "src/lib/interests.ts",
     "src/lib/suggest.ts",
     "src/lib/palette.ts",
+    "src/lib/palette-search.ts",
     "src/lib/extract-code.ts",
     "src/lib/petgen.ts",
     "src/lib/petmind.ts",

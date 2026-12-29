@@ -7,6 +7,7 @@ import { useVFS } from "@/kernel/vfs";
 import { getApp } from "@/kernel/registry";
 import { useUserApps } from "@/kernel/userapps";
 import { bus } from "@/kernel/bus";
+import { openFile } from "@/kernel/openfile";
 import { registerContextTarget, useCtxMenu, type TargetContext } from "@/kernel/ctxmenu";
 import { Icon } from "./icons";
 import { cn } from "@/lib/cn";
@@ -110,12 +111,11 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       }
       const node = vfs.read(item.ref);
       if (!node) return null;
-      const editor = node.name.endsWith(".md") || node.name.endsWith(".txt") ? "notes" : "ide";
       return {
         label: item.label ?? node.name,
         icon: "file",
         accent: "var(--muted)",
-        open: () => bus.emit("app:open", { appId: editor, args: { path: node.path } }),
+        open: () => openFile(node.path),
       };
     },
     [wm, vfs, userApps],
