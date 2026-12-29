@@ -143,7 +143,12 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
   return {
     page, desktop, dir,
     close: () => new Promise((done) => {
-      proc.once("exit", () => { if (!profile) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); done(); });
+      // Chrome's helpers write for a moment after the main process is gone, so a leftover temp
+      // folder is retried and then left to the system: it must never fail a check that passed.
+      proc.once("exit", () => {
+        if (profile) return done();
+        fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }, () => done());
+      });
       proc.kill("SIGKILL");
     }),
   };

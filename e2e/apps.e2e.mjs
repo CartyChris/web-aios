@@ -57,3 +57,9 @@ test("a file written on the desktop is still there after a reload", { timeout: 6
   await p.until("the desktop to boot again", () => !!window.__aios);
   assert.equal(await p.run(() => window.__aios.stores.vfs.getState().read("/notes/e2e.md")?.content), "kept across a reload");
 });
+
+test("the image optimizer endpoint is off", async () => {
+  const { BASE } = await import("./browser.mjs");
+  const r = await fetch(new URL("/_next/image?url=%2Ficon-192.png&w=64&q=75", BASE));
+  assert.ok(r.status >= 400 && r.status < 500, `answered ${r.status}`);
+});

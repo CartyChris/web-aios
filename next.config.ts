@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
   // directory looking for a lockfile and infers the wrong project.
   turbopack: { root: path.resolve(import.meta.dirname) },
   experimental: { optimizePackageImports: ["lucide-react"] },
+  // No page here uses next/image, so the image optimizer is a public endpoint that fetches and
+  // decodes files for nobody. Its advisories (request forgery, code execution through SVG) are why
+  // it is off rather than only patched.
+  images: { unoptimized: true },
   // Full-speed Linux (/vm) runs the kernel in a worker on several CPUs, which needs
   // shared memory, which needs this page cross-origin isolated. Only this page: the
   // desktop embeds third-party frames that isolation would block.
