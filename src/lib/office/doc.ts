@@ -115,7 +115,8 @@ export function imgSize(b: { w?: number; h?: number }): [number, number] {
   return [w, Math.max(1, h)];
 }
 
-const MIME_OF: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+/** The picture formats a browser shows, by file extension. */
+export const MIME_OF: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
 /** A picture from a package as a block, or a line of text in its place when no browser can show
  *  the format (Word's .emf and .wmf), so the reader knows something was there. */
