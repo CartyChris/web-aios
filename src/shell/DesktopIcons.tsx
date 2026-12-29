@@ -12,7 +12,7 @@ import { registerContextTarget, useCtxMenu, type TargetContext } from "@/kernel/
 import { Icon } from "./icons";
 import { cn } from "@/lib/cn";
 import { textStyleAt } from "@/lib/contrast";
-import { desktopOwnsKey } from "@/lib/desktop-keys";
+import { desktopOwnsKey, iconToward } from "@/lib/desktop-keys";
 import { kindAt } from "@/lib/vfsops";
 import { useBackdropLuminance } from "./useBackdropLuminance";
 import { useViewport } from "@/lib/useViewport";
@@ -40,6 +40,9 @@ import { useViewport } from "@/lib/useViewport";
    - Nothing commits until pointerup. During the drag we translate visually, so
      moving twelve icons is one state write instead of one per frame.
    - Shift or Cmd/Ctrl adds to the selection instead of replacing it.
+   - The keyboard has two ways in. Tab reaches one icon, and from there arrows walk
+     from icon to icon and Shift with an arrow moves the icon itself. After a press
+     with a mouse or finger, arrows nudge what is selected, as they always have.
    ──────────────────────────────────────────────────────────────────────────── */
 
 const GRID = 92;
@@ -79,6 +82,10 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
   const lastTap = useRef<{ id: string; at: number }>({ id: "", at: 0 });
   // Live pixel offset during a drag, so we can translate without writing state.
   const [dragDelta, setDragDelta] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+
+  /** The icon Tab stops at, and whether it was the keyboard that brought focus there. */
+  const [stop, setStop] = useState<string | null>(null);
+  const walking = useRef(false);
 
   const items = settings.desktopItems;
   // An icon label sits directly on the wallpaper, so its colour cannot come
@@ -136,7 +143,10 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
     (ids: string[]) => {
       const found = resolved.filter((r) => r.view && ids.includes(r.item.id));
       for (const r of found) r.view?.open();
-      if (found.length) setSelected([]);
+      if (!found.length) return;
+      setSelected([]);
+      const on = document.activeElement;
+      if (on instanceof HTMLElement && surfaceRef.current?.contains(on)) on.blur();
     },
     [resolved],
   );
@@ -343,6 +353,8 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       useCtxMenu.getState().hide();
 
       const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+      walking.current = false;
+      setStop(id);
       // A modifier click is a selection gesture, never an activation.
       press.current = additive ? null : { id, x: e.clientX, y: e.clientY, moved: false };
       let ids: string[];
@@ -376,6 +388,23 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         e.preventDefault();
         setSelected(items.map((i) => i.id));
         return;
+      }
+      const here = walking.current && e.target instanceof Element ? e.target.closest<HTMLElement>("[data-desktop-icon]")?.dataset.desktopIcon : undefined;
+      if (here && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === " ") {
+          e.preventDefault();
+          setSelected((s) => (s.includes(here) ? s.filter((x) => x !== here) : [...s, here]));
+          return;
+        }
+        if (e.key === "Enter" && !selected.length) { e.preventDefault(); activate([here]); return; }
+        if (e.key.startsWith("Arrow") && !e.shiftKey) {
+          e.preventDefault();
+          const to = iconToward(items, here, e.key);
+          if (!to) return;
+          surfaceRef.current?.querySelector<HTMLElement>(`[data-desktop-icon="${CSS.escape(to)}"]`)?.focus({ preventScroll: true });
+          setSelected([to]);
+          return;
+        }
       }
       if (!selected.length) return;
 
@@ -447,6 +476,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
 
   if (!settings.showDesktopIcons) return null;
 
+  const tabStop = items.some((i) => i.id === stop) ? stop : items[0]?.id;
   return (
     <div
       ref={surfaceRef}
@@ -455,6 +485,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       onPointerUp={onSurfacePointerUp}
       onPointerCancel={onSurfacePointerUp}
       data-desktop-surface
+      {...(items.length ? { role: "listbox", "aria-label": "Desktop icons", "aria-multiselectable": true } : {})}
       className="absolute inset-x-0 bottom-0 z-[1]"
       style={{ top: topInset }}
     >
@@ -466,6 +497,16 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
             key={item.id}
             data-app-id={item.kind === "app" ? item.ref : undefined}
             data-desktop-icon={item.id}
+            role="option"
+            aria-selected={isSel}
+            tabIndex={item.id === tabStop ? 0 : -1}
+            onFocus={(e) => {
+              if (e.target !== e.currentTarget) return;
+              setStop(item.id);
+              // A press focuses the icon too, and has already said what it selects.
+              walking.current = e.currentTarget.matches(":focus-visible");
+              if (walking.current) setSelected((s) => (s.includes(item.id) ? s : [item.id]));
+            }}
             onPointerDown={(e) => onIconPointerDown(e, item.id)}
             className={cn(
               "no-select absolute flex cursor-default flex-col items-center gap-1 rounded-lg p-1.5 text-center",
@@ -490,6 +531,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
             {renaming === item.id ? (
               <input
                 autoFocus
+                aria-label="Icon name"
                 defaultValue={view?.label ?? item.ref}
                 onPointerDown={(e) => e.stopPropagation()}
                 onBlur={(e) => { settings.renameDesktopItem(item.id, e.target.value.trim()); setRenaming(null); }}
@@ -514,6 +556,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
       {/* Rubber band. Rendered above icons so the outline stays visible over them. */}
       {marquee && (marquee.w > 2 || marquee.h > 2) && (
         <div
+          aria-hidden
           className="pointer-events-none absolute z-[4] rounded-[3px]"
           style={{
             left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h,
@@ -525,6 +568,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
 
       {selected.length > 1 && !marquee && (
         <div
+          aria-hidden
           className="glass pointer-events-none absolute left-1/2 z-[6] -translate-x-1/2 px-2.5 py-1 text-[11px]"
           style={{ bottom: 92, borderRadius: 99 }}
         >

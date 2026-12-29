@@ -29,7 +29,7 @@ A real desktop metaphor in the browser, not a dashboard that looks like one:
   maximize, minimize to a tray, cascade, tile, pin across workspaces, nine workspaces,
   full session restore.
 - **A real desktop** — drag a rubber band to select icons, move one or a whole selection
-  anywhere, rename, nudge with arrow keys, tidy to a grid. Pin any app, any app *you*
+  anywhere, rename, nudge with arrow keys, reach with Tab and walk with arrows, tidy to a grid. Pin any app, any app *you*
   built in Studio, or any file, dropped exactly where you right-clicked.
 - **Widgets you describe in a sentence** — the model writes one, it runs sandboxed on
   your desktop, and it exports as a standalone HTML file you can open or embed anywhere.
