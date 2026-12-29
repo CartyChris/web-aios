@@ -6,7 +6,7 @@ import { openFile } from "@/kernel/openfile";
 import { useSettings } from "@/kernel/settings";
 import { bus } from "@/kernel/bus";
 import { getApp } from "@/kernel/registry";
-import { appForPath } from "@/lib/office/files";
+import { appForPath } from "@/lib/office/kinds";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
 import type { Entry, MenuSection } from "@/lib/ctxmenu";
 import type { AppProps } from "@/kernel/types";
@@ -48,13 +48,17 @@ type View = "list" | "grid" | "groups";
  *  onto a folder to move, preview in place, and delete to a trash that can be
  *  restored from. Nothing here deletes permanently: "Move to trash" is a
  *  rename into /.trash, and Restore is the inverse rename (src/lib/vfsops.ts). */
-export default function Files({}: AppProps) {
+export default function Files({ args }: AppProps) {
   const vfs = useVFS();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
-  const [cwd, setCwd] = useState("/");
+  // The folder another app pointed this window at. Followed again when it points somewhere else.
+  const argPath = typeof args?.path === "string" && args.path.startsWith("/") ? args.path : "/";
+  const [cwd, setCwd] = useState(argPath);
+  const [seen, setSeen] = useState(argPath);
+  if (seen !== argPath) { setSeen(argPath); setCwd(argPath); setPicked([]); setSel(null); }
   const [view, setView] = useState<View>("list");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");

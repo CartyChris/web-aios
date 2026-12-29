@@ -12,6 +12,7 @@ import { runLine, newShell, parseBudget, searchHistory, COMMANDS, type Result, t
 import { TUNABLE, coerceTuning } from "@/lib/sysupdate";
 import { planTrash, isTrashed } from "@/lib/vfsops";
 import { useWM } from "@/kernel/wm";
+import { unpricedNow } from "@/kernel/ai-spend";
 import { useSettings } from "@/kernel/settings";
 import { APPS, getApp } from "@/kernel/registry";
 import { PROFILES } from "@/kernel/profiles";
@@ -156,7 +157,7 @@ async function appCommand(name: string, args: string[], stdin: string | null, si
       const { spentUsd, budgetUsd } = settings.ai;
       // An older version could save a limit that is not a number.
       const limit = budgetUsd > 0 ? `of $${budgetUsd.toFixed(2)}` : "(no limit)";
-      if (!args.length) return out(`spent $${(spentUsd || 0).toFixed(4)} ${limit}`);
+      if (!args.length) return out([`spent $${(spentUsd || 0).toFixed(4)} ${limit}`, unpricedNow()].filter(Boolean).join("\n"));
       const usd = parseBudget(rest);
       if (usd === null) return fail(`"${rest}" is not an amount. Use dollars, like 5 or $5.`);
       settings.setAI("budgetUsd", usd);

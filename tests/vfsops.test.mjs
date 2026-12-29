@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   planMove, planRename, planTrash, planRestore, parseTrashPath, trashPathFor, listTrash, uniquePath,
-  breadcrumbs, childrenOf, sortEntries, previewKind, imageSrc, isTrashed,
+  breadcrumbs, childrenOf, kindAt, sortEntries, previewKind, imageSrc, isTrashed,
 } from "../.test-build/vfsops.js";
 
 const ALL = ["/notes/a.md", "/notes/sub/b.md", "/notes/sub/c.md", "/code/x.ts", "/notesX/y.md"];
@@ -129,4 +129,9 @@ test("a file cannot take the name of a folder that exists only through its files
 
 test("moving a file up out of a folder of the same name still works", () => {
   assert.deepEqual(planMove(["/x/x"], "/x/x", "/"), { ok: true, pairs: [["/x/x", "/x"]] });
+});
+
+test("a folder is there when files lie under it, made by hand or not", () => {
+  const nodes = { "/notes/a.md": { path: "/notes/a.md", kind: "file" }, "/empty": { path: "/empty", kind: "dir" } };
+  assert.deepEqual(["/notes", "/notes/", "/empty", "/notes/a.md", "/", "/note", "/gone", "/constructor"].map((p) => kindAt(nodes, p)), ["dir", "dir", "dir", "file", "dir", null, null, null]);
 });

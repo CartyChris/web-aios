@@ -246,9 +246,10 @@ test("agoLabel", () => {
 test("explaining a profile of 600 signals stays interactive", () => {
   const words = ["astronomy", "gardening", "ramen", "volcano", "chess", "knitting", "tokyo", "python"];
   const signals = Array.from({ length: 600 }, (_, i) => sig(i % 3 ? "chat" : "file", `${words[i % 8]} ${words[(i * 3) % 8]} notes about ${words[(i * 5) % 8]} item${i}`, i % 40));
-  const t0 = process.hrtime.bigint();
+  // The work it takes, not the time on the clock: other programs on a busy machine are not its fault.
+  const from = process.cpuUsage();
   const ex = explainTerm(signals, "astronomy", NOW);
-  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  const { user, system } = process.cpuUsage(from), ms = (user + system) / 1000;
   assert.ok(ex.base > 0 && ex.evidence.length > 0);
   assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
   console.error(`explainTerm over 600 signals: ${ms.toFixed(0)} ms`);

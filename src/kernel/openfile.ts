@@ -5,11 +5,20 @@ import { useWM } from "./wm";
 import { bus } from "./bus";
 import { getApp } from "./registry";
 import { appForFile, windowForFile, FOLLOWS_PATH } from "@/lib/open-with";
+import { kindAt } from "@/lib/vfsops";
 
-/** Open a file: bring forward the window that already shows it, or open one. `appId` overrides
+/** Open a folder in Files, or a file: bring forward the window that already shows it, or open one. `appId` overrides
  *  the choice of app. Returns the window's id, or null (and says why) when nothing was opened. */
 export function openFile(path: string, { appId }: { appId?: string } = {}): string | null {
-  const node = useVFS.getState().read(path);
+  const { nodes, read } = useVFS.getState();
+  if (kindAt(nodes, path) === "dir") {
+    const files = getApp("files");
+    if (!files) return null;
+    const winId = useWM.getState().open("files", { title: files.name, icon: files.icon, size: files.defaultSize, args: { path }, forceNew: true });
+    bus.emit("shell:show-app", { appId: "files" });
+    return winId;
+  }
+  const node = read(path);
   if (!node || node.kind !== "file") {
     bus.emit("notify", { title: "File not found", body: `${path} has been moved or deleted.`, kind: "warn" });
     return null;

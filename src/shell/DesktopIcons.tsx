@@ -13,6 +13,7 @@ import { Icon } from "./icons";
 import { cn } from "@/lib/cn";
 import { textStyleAt } from "@/lib/contrast";
 import { desktopOwnsKey } from "@/lib/desktop-keys";
+import { kindAt } from "@/lib/vfsops";
 import { useBackdropLuminance } from "./useBackdropLuminance";
 import { useViewport } from "@/lib/useViewport";
 
@@ -109,13 +110,13 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
           open: () => bus.emit("app:open", { appId: "studio", args: { runUserApp: ua.id } }),
         };
       }
-      const node = vfs.read(item.ref);
-      if (!node) return null;
+      const kind = kindAt(vfs.nodes, item.ref);
+      if (!kind) return null;
       return {
-        label: item.label ?? node.name,
-        icon: "file",
+        label: item.label ?? (item.ref.split("/").filter(Boolean).pop() || "Files"),
+        icon: kind === "dir" ? "folder" : "file",
         accent: "var(--muted)",
-        open: () => openFile(node.path),
+        open: () => openFile(item.ref),
       };
     },
     [wm, vfs, userApps],

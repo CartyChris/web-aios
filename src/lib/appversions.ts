@@ -1,4 +1,4 @@
-import type { ProjectFile } from "./scaffold";
+import { FILE_FORMAT, type ProjectFile } from "./scaffold";
 
 /* ────────────────────────────────────────────────────────────────────────────
    Version history for apps the user built.
@@ -369,6 +369,12 @@ export function mergeFiles(existing: ProjectFile[], returned: ProjectFile[]): Pr
   return [...byPath.values()];
 }
 
+/** An app's files as they are now. One made as a single page keeps the files it was built with, and
+ *  a change replaces only the page: a download handed over the page from before it. */
+export function currentFiles(app: { kind?: string; html: string; files?: ProjectFile[] }): ProjectFile[] | undefined {
+  return app.kind === "project" ? app.files : app.files?.map((f) => (f.path === "index.html" ? { ...f, content: app.html } : f));
+}
+
 /* ── the upgrade prompt ──────────────────────────────────────────────────── */
 
 /** Named intents, so "make it better" is not the only thing on offer. A vague
@@ -448,5 +454,21 @@ export function upgradePrompt(intentId: string, detail: string, current: string)
     "",
     "Current document:",
     current,
+  ].filter(Boolean).join("\n");
+}
+
+/** The same for an app of several files. They are shown in the format the reply is read in
+ *  (parseProjectFiles): asking for another one lost every reply that did as it was told. */
+export function projectUpgradePrompt(intentId: string, detail: string, files: ProjectFile[]): string {
+  return [
+    intentById(intentId).instruction,
+    detail.trim() ? `\nSpecifically: ${detail.trim()}` : "",
+    "",
+    FILE_FORMAT,
+    "",
+    "Return ONLY the files you changed or added. Preserve every feature that already works unless you were explicitly asked to change it. If you cannot do what was asked, return no files.",
+    "",
+    "Current files:",
+    ...files.map((f) => `=== ${f.path} ===\n${f.content}`),
   ].filter(Boolean).join("\n");
 }

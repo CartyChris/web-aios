@@ -8,11 +8,13 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   makeVersion, appendVersion, prune, revertTo, diffVersions, currentVersion,
-  labelFor, byteSize, upgradePrompt, intentById, UPGRADE_INTENTS,
-  MAX_VERSIONS, MAX_VERSION_BYTES, looksLikeDocument, unfence, mergeFiles, takeOut, putBack,
+  labelFor, byteSize, upgradePrompt, projectUpgradePrompt, intentById, UPGRADE_INTENTS,
+  MAX_VERSIONS, MAX_VERSION_BYTES, looksLikeDocument, unfence, mergeFiles, currentFiles, takeOut, putBack,
 } from "../.test-build/appversions.js";
+import { FILE_FORMAT, parseProjectFiles } from "../.test-build/scaffold.js";
 
 const T0 = 1_776_254_400_000;
 let n = 0;
@@ -394,4 +396,27 @@ test("an app that was deleted comes back in its place with its history", () => {
   assert.deepEqual(putBack(out.apps, out.versions, out.removed), { apps, versions });
   assert.equal(putBack(apps, versions, out.removed).apps, apps, "never twice");
   assert.equal(takeOut(apps, versions, "gone"), null);
+});
+
+/* ── asking for a change to an app of several files ──────────────────────── */
+
+test("a project is shown to the model, and asked for, in the format its reply is read in", () => {
+  const files = [{ path: "index.html", content: "<div id=root></div>\n" }, { path: "src/App.tsx", content: "export default () => null;\n" }];
+  const prompt = projectUpgradePrompt("fix", "the button", files);
+  assert.match(prompt, /Specifically: the button/);
+  assert.deepEqual(parseProjectFiles(prompt.slice(prompt.indexOf("Current files:"))), files, "a model that answers the way the files are shown is understood");
+  assert.ok(prompt.includes(FILE_FORMAT));
+  assert.doesNotMatch(prompt, /^--- |ONE complete HTML document|no build step/m);
+});
+
+test("the preview of an upgraded project comes from its files, not from its bare index.html", () => {
+  const src = readFileSync(new URL("../src/lib/app-upgrade.ts", import.meta.url), "utf8");
+  assert.match(src, /buildPreview\(merged, app\.target \?\? ""\)\.html \?\? app\.html/);
+});
+
+test("downloading a one-page app gives the page as it is now, with the files it came with", () => {
+  const files = [{ path: "index.html", content: "old" }, { path: "README.md", content: "how" }];
+  assert.deepEqual(currentFiles({ kind: "html", html: "new", files }), [{ path: "index.html", content: "new" }, files[1]]);
+  assert.equal(currentFiles({ kind: "project", html: "built", files }), files, "a project's index.html is its source, not what was built");
+  assert.equal(currentFiles({ html: "x" }), undefined);
 });
