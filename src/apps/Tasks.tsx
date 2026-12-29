@@ -248,7 +248,7 @@ export default function Tasks({ args, win }: AppProps) {
                 <span className={cn("os-chip !text-[10px]", overWip && "!border-[var(--danger)] !bg-[var(--danger)]/15")} title={col.wip ? `WIP limit ${col.wip}` : "No WIP limit"}>
                   {colAll.length}{col.wip ? `/${col.wip}` : ""}
                 </span>
-                <button className="text-[10px] opacity-50 hover:opacity-100" onClick={() => store.removeColumn(col.id)} title="Delete column"><Icon name="close" size={11} /></button>
+                <button className="text-[10px] opacity-50 hover:opacity-100" onClick={() => store.removeColumn(col.id)} title="Delete column" aria-label={`Delete column ${col.name}`}><Icon name="close" size={11} /></button>
               </div>
 
               <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5">

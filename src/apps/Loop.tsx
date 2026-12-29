@@ -149,6 +149,7 @@ export default function Loop({ win }: AppProps) {
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
           rows={2}
+          aria-label="Objective"
           placeholder="The objective. Be specific about what 'done' looks like — the verifier is only as good as this line."
           className="os-input mb-2 resize-none text-[12px]"
         />

@@ -193,6 +193,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
 
   const mac = titlebarStyle === "mac";
   const minimal = titlebarStyle === "minimal";
+  const full = win.state === "maximized";
 
   return (
     <>
@@ -253,7 +254,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
             <div className="flex items-center gap-0 pr-1" data-no-drag>
               <TrafficLight color="#ff5f57" title="Close" onClick={() => wm.close(win.id)} glyph="close" />
               <TrafficLight color="#febc2e" title="Minimize" onClick={() => wm.minimize(win.id)} glyph="minimize" />
-              <TrafficLight color="#28c840" title="Maximize" onClick={() => wm.toggleMaximize(win.id)} glyph="maximize" />
+              <TrafficLight color="#28c840" title={full ? "Restore" : "Maximize"} onClick={() => wm.toggleMaximize(win.id)} glyph="maximize" />
             </div>
           )}
           <Icon name={win.icon} size={14} className="opacity-90" />
@@ -263,7 +264,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           {!mac && (
             <div className="flex items-center" data-no-drag>
               <ChromeBtn title="Minimize" onClick={() => wm.minimize(win.id)}><Icon name="minimize" size={11} /></ChromeBtn>
-              <ChromeBtn title="Maximize" onClick={() => wm.toggleMaximize(win.id)}><Icon name="maximize" size={11} /></ChromeBtn>
+              <ChromeBtn title={full ? "Restore" : "Maximize"} onClick={() => wm.toggleMaximize(win.id)}><Icon name="maximize" size={11} /></ChromeBtn>
               <ChromeBtn title="Close" onClick={() => wm.close(win.id)} danger><Icon name="close" size={11} /></ChromeBtn>
             </div>
           )}

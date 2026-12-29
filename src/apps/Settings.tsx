@@ -222,6 +222,7 @@ export default function Settings({ args }: AppProps) {
                       value={s.ai.baseUrls[p.id] ?? ""}
                       onChange={(e) => s.setAI("baseUrls", { ...s.ai.baseUrls, [p.id]: e.target.value })}
                       placeholder={p.baseUrl || "Base URL (OpenAI-compatible)"}
+                      aria-label={`Base URL for ${p.name}`}
                       className="os-input !py-1 font-[family-name:var(--font-mono)] text-[11px]"
                     />
 

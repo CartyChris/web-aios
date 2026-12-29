@@ -372,7 +372,7 @@ export default function Forge3D({ win, args }: AppProps) {
         </span>
         <span className="os-chip tabular-nums hidden sm:inline-flex" title="Viewport frame rate">{fps} fps</span>
         <div className="relative">
-          <button className="os-btn !py-1 text-[11px]" onClick={() => setMenu((m) => !m)} title="Scene menu">
+          <button className="os-btn !py-1 text-[11px]" onClick={() => setMenu((m) => !m)} title="Scene menu" aria-label="Scene menu" aria-expanded={menu}>
             <Icon name="menu" size={12} />
           </button>
           {menu && (
@@ -779,6 +779,7 @@ function ScenePanel({ scene, sel, setSel, entity, patch, assets, spawn, ops }: {
         <div className="mb-3 rounded-lg border border-[var(--accent)] p-2">
           <input
             value={entity.name}
+            aria-label="Object name"
             onChange={(e) => patch(entity.id, { name: e.target.value })}
             className="os-input mb-2 !py-1 text-[12px] font-medium"
           />

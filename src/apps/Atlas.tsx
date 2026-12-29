@@ -378,6 +378,7 @@ Requirements:
                 onChange={(e) => setUrlInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !busy && void addSource(urlInput, openId)}
                 placeholder="https://…"
+                aria-label="Source URL"
                 className="os-input flex-1"
               />
               <button className="os-btn" onClick={() => void addSource(urlInput, openId)} disabled={!urlInput.trim() || !!busy}>Fetch</button>
