@@ -1,13 +1,14 @@
 # Web-AIOS
 
-A fully customizable AI/agent desktop operating system for the web. Nineteen single-file
-harnesses and bundles, consolidated onto one kernel and deployable to Vercel as a single
-Next.js app — installable as a PWA on desktop and iPhone.
+A fully customizable AI/agent desktop operating system for the web. It began as nineteen
+single-file harnesses and bundles, consolidated onto one kernel and deployable to Vercel as
+a single Next.js app — installable as a PWA on desktop and iPhone.
 
 ```bash
 npm install
 npm run dev          # http://localhost:3000
-npm test             # 77 tests: transport, vision, SSRF, deflate, zip, preview, 3D
+npm test             # the integrity gate and the unit tests
+npm run build && npm run e2e   # every app in a real Chrome
 ```
 
 Rebuilding the WebAssembly compressor is optional — `public/deflate.wasm` is
@@ -51,30 +52,52 @@ A real desktop metaphor in the browser, not a dashboard that looks like one:
 - **A real agent harness** — a ReAct loop built from scratch over three modules: an LLM
   module, a tool module, and the loop that encapsulates both. Ten tools, nine of them
   deterministic. Every run has a definition of done that can fail, every destructive tool
-  asks a named person first, and every step leaves a span.
-- **29 apps**, every one code-split and loaded on first open.
-- **An arcade** — Snake, Breakout, 2048 and Minesweeper, keyboard and touch, plus eight
-  secrets hidden around the OS.
+  asks a named person first, and every step leaves a span. AIOS Chat, Agent Loop and
+  DeepSeek Harness runs can be resumed after a reload or a failure.
+- **65 apps**, every one code-split and loaded on first open.
+- **Find** — one box over the text of everything saved here: files, notes, chats, tasks,
+  calendar, memories, research and bookmarks. A result opens the message or event itself.
+  Cmd/Ctrl+Shift+F, or from the command palette.
+- **An assistant that knows your day** — it can read and change the calendar, tasks and
+  memories. Each change is asked about first, and can be undone. After it has read something
+  private, an address or search it made up is shown to you before it goes out.
+- **Automations** — "every weekday at 8, look at my calendar and tasks and write me a plan".
+  Six starters, a spending limit per run and per day, and one switch for all of them. They
+  run only while Web-AIOS is open; what was missed is offered, not run.
+- **Real projects in Code Studio** — open a public GitHub project or gist, search it, edit
+  it, ask a model for changes you accept one at a time, and take the result out as a patch.
+- **An office suite** — Writer (page setup, comments), Sheets (freeze panes, colour rules,
+  styles kept in .xlsx and .ods), Impress (speaker notes), Base (joins, subqueries, results
+  as tables or charts), Draw and Math, reading and writing Office and LibreOffice files.
+- **Games** — Solitaire, Chess with PGN, Sudoku and more, and an arcade with Snake, Breakout,
+  2048 and Minesweeper, plus eight secrets hidden around the OS.
+- **A Terminal that is a shell** — pipes, redirects, variables, `if` and `for` over the OS's
+  own files. A failed command never empties the file it was pointed at.
+- **Whole backup and restore** — everything saved here in one file, with keys taken out.
+  Restore all of it or only parts, and undo the restore. GitHub projects opened in Code
+  Studio are left out; Settings offers their changes instead.
 - **17 selectable OS profiles** — Web-AIOS, WebOS All-Out, GenAI-OS, NovaOS, Aurora
   Mycelium, Mac OS Platinum, Aqua, Sequoia, Windows 95, Vista Aero, Windows 11 Fluent,
   Ubuntu Yaru, Tokyo Night, CRT Phosphor, Swiss Paper, Amiga Workbench, Night City.
-- **Customization down to the token** — 16 palettes, 11 procedural wallpapers, fonts,
+- **Customization down to the token** — 58 themes, 20 kinds of wallpaper, fonts,
   radius, glass blur, UI scale, density, window opacity, dock position and contents,
   widgets, keybindings. Every CSS custom property is editable by hand.
-- **37 desktop pets** that talk back — three fidelities from flat outline to blinking,
-  breathing and tail-swaying, eight personalities, and a one-sentence reply from
+- **96 desktop pets** that talk back — three fidelities from flat outline to blinking,
+  breathing and tail-swaying, 24 personalities, and a one-sentence reply from
   whichever model you have loaded when you click one (capped at 60 tokens, with written
   fallbacks so it still has something to say offline).
-- **A voice for the assistant** — eight tone presets and an "about you" note, layered
+- **A voice for the assistant** — 16 tone presets and an "about you" note, layered
   over the task prompt in every app that talks to a model.
-- **A bespoke icon set** — 100+ glyphs drawn for this OS on a 24×24 grid, stroked at
+- **A bespoke icon set** — 132 glyphs drawn for this OS on a 24×24 grid, stroked at
   1.6 in `currentColor`. No emoji anywhere: emoji are a different picture on every
   platform, carry their own colour that fights the active theme, and sit on a baseline
   instead of a grid. Every icon inherits its app's accent and re-colours with the theme.
-- **Provider-agnostic AI** — 12 providers including local Ollama and LM Studio, with BYO
-  keys that never leave your browser. Click the model in the top bar for a searchable
-  list of **every** model the provider offers — 445 on OpenRouter, listed without a key,
-  each showing context window, price and whether it can see or draw.
+- **Provider-agnostic AI** — 15 providers including local Ollama and LM Studio, with BYO
+  keys that are saved only in your browser. In Chat, ask two to four models the same question
+  and compare answers, time and cost; editing a question keeps both versions. Click the
+  model in the top bar for a searchable list of **every** model the provider offers
+  (OpenRouter lists without a key), each showing context window, price and whether it can
+  see or draw.
 - **Live web access** — on by default. OpenRouter can hand *any* model a web search
   tool, so an answer about something that changed last week is not a guess from a
   training cutoff.
@@ -87,13 +110,13 @@ A real desktop metaphor in the browser, not a dashboard that looks like one:
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Framework | Next.js 16.3 (App Router, Turbopack) | Vercel-native; route handlers give the AI relay and fetch proxy a home |
+| Framework | Next.js 16.4 (App Router, Turbopack) | Vercel-native; route handlers give the AI relay and fetch proxy a home |
 | UI | React 19.3 | `useSyncExternalStore` for viewport/hydration; the new hooks lint caught real bugs |
 | Styling | Tailwind v4 over CSS custom properties | Theming is token substitution, so a theme change is instant and total |
 | State | zustand 5 + `persist` | Small, no provider tree, and survives reload |
 | Types | TypeScript 5.9 strict | — |
 | Transport | Hand-rolled multi-dialect streaming client | See below — text *and* vision |
-| Compression | Rust → WebAssembly (`wasm/deflate`) | ~12 KB of wasm instead of 40-90 KB of JS, fetched only on export |
+| Compression | Rust → WebAssembly (`wasm/deflate`) | ~20 KB of wasm instead of 40-90 KB of JS, fetched only on export |
 | 3D | three.js (WebGL) | A depth buffer, real primitives, PBR materials and soft shadows — see below |
 
 **Why not the Vercel AI SDK.** Ollama and LM Studio run on the user's own localhost,
@@ -115,6 +138,10 @@ src/
 │   ├── profiles.ts      the 17 OS personalities
 │   ├── themes.ts        palettes, wallpapers, pets, font stacks
 │   ├── registry.tsx     app manifests; each entry is a lazy import
+│   ├── search.ts        the index behind Find, the palette and search_os
+│   ├── automation-run.ts  runs automations, one at a time
+│   ├── repos.ts         GitHub projects, in a database of their own
+│   ├── backup.ts        whole backup and restore
 │   ├── vfs.ts           one filesystem every app shares
 │   ├── bus.ts           typed pub/sub so apps talk without importing each other
 │   └── types.ts
@@ -123,18 +150,18 @@ src/
 │   ├── MobileShell.tsx  the phone paradigm
 │   ├── Window.tsx       chrome, drag, 8-way resize, snap zones
 │   ├── Dock.tsx  TopBar.tsx  Launcher.tsx  CommandPalette.tsx
-│   ├── Widgets.tsx      7 draggable desktop widgets
-│   ├── Wallpaper.tsx    11 procedural wallpapers on one canvas
+│   ├── Widgets.tsx      9 kinds of draggable desktop widget
+│   ├── Wallpaper.tsx    procedural wallpapers on one canvas
 │   ├── DesktopIcons.tsx marquee selection, multi-drag, free placement
 │   ├── PinPicker.tsx    pin any app, built app or file to the desktop
 │   └── icons.tsx        the drawn icon set + desktop pets
-│   ├── pets.ts          37 species as descriptions, not drawings
+│   ├── pets.ts          96 species as descriptions, not drawings
 │   └── userapps.ts      apps you built — html documents and real projects
-├── apps/            28 modules, one file each
+├── apps/            one file per app; the office suite is in apps/office/
 ├── lib/             transport, providers, hooks, zip + deflate, project targets,
 │                    the browser bundler, the MCP client, the 3D renderer
 ├── wasm/deflate/    a DEFLATE encoder in Rust, compiled to WebAssembly
-└── app/api/         ai/chat · ai/models · ai/media · mcp · proxy
+└── app/api/         ai · cloudbrowser · harness/mcp · mcp · proxy · read · web · yt
 ```
 
 Three ideas carry the whole thing:
@@ -156,26 +183,31 @@ full-screen on a phone — without a single viewport media query in any app file
 
 ## The apps
 
-**AI & agents** — Chat (threads, personas, 12 providers) · Agent Swarm (five formations,
+The main ones; the launcher lists all 65.
+
+**AI & agents** — Chat (threads, personas, versions, model comparison) · Agent Swarm (five formations,
 bounded concurrency, budget stop, reconciliation pass) · Deep Work (staged plans with
 gates that can fail) · Agent Loop (plan → act → verify → learn, with an independent
 verifier) · Memory Vault (capture, reflect, recall) · Observatory (span trees, local
 heuristics, cost)
 
 **Research** — Atlas (crawl, extract claims, derive confidence from corroboration, cite
-everything) · Profiler (staged analysis that labels every line observed or inferred) ·
+everything, kept as a list of missions) · Profiler (staged analysis that labels every line observed or inferred) ·
 Signals (feeds, severity, 7-day histogram, brief)
 
 **Build** — **AI Studio** (15 targets, live preview, image and video, MCP) · Code Studio
-(editor, live preview, AI edits with automatic snapshots) · **Forge 3D** (AI world
+(editor, live preview, AI edits with automatic snapshots, GitHub projects) · **Forge 3D** (AI world
 building, real lighting, particles, vision review) · **Asset Studio** (describe a prop,
 AssetForge-compatible schema) · Builder Labs (blueprint, test matrix, release pilot,
 dependency sentinel, design system, game feel)
 
-**Games** — Arcade (Snake, Breakout, 2048, Minesweeper, and the secrets)
+**Office** — Writer · Sheets · Impress · Draw · Math · Base
 
-**Productivity & system** — Notes · Task Board · Focus · Calculator · Files · Terminal ·
-Browser · Media · Media Deck · Personalize · Settings · System Monitor · Bridge
+**Games** — Arcade (Snake, Breakout, 2048, Minesweeper, and the secrets) · Solitaire · Chess ·
+Sudoku · Blocks · Five · Starfall
+
+**Productivity & system** — Notes · Calendar · Task Board · Automations · Find · Focus ·
+Calculator · Files · Terminal · Browser · Media · Media Deck · Personalize · Settings · System Monitor · Bridge
 
 ---
 
@@ -236,7 +268,7 @@ most swappable part of it. `src/lib/harness/` is the rest, in six layers:
 
 Everything under `src/lib/harness/` imports nothing from `@/`, touches no `window`, and
 never calls `Date.now()` or `Math.random()` directly — dependencies arrive as parameters.
-That is what makes 204 tests possible against a scripted fake model, with no browser.
+That is what makes it testable against a scripted fake model, with no browser.
 
 **Traces are the receipts.** `ask()` now emits a span for every model call in the whole
 OS — open before the request, closed after, same id, so a call that hangs or throws is
@@ -293,8 +325,8 @@ Point it at a running editor's MCP server and a prompt can open a scene, add a n
 build the project.
 
 Tool calls are requested from the model as a JSON block rather than through each vendor's
-own function-calling schema. That is deliberate: it works identically on all twelve
-providers including a local Ollama, and a desktop OS whose headline feature only works on
+own function-calling schema. That is deliberate: it works identically on every
+provider including a local Ollama, and a desktop OS whose headline feature only works on
 two vendors is not much of an OS.
 
 A localhost MCP server is called straight from the browser — a serverless function has no
@@ -312,7 +344,8 @@ npx vercel --prod   # production
 ```
 
 Or push to GitHub and import the repo — Vercel detects Next.js and needs no
-configuration. `vercel.json` only adds security headers and service-worker caching rules.
+configuration. `vercel.json` only names the build command and adds security headers and service-worker
+caching rules.
 
 **Environment variables are entirely optional.** Set any of these to give visitors a
 working desktop without their own key:
@@ -335,14 +368,15 @@ A key the user enters in Settings always takes precedence over the deployment's.
 ## Installing as a PWA
 
 **iPhone** — open in Safari → Share → *Add to Home Screen*. It launches full-screen with
-`viewport-fit=cover`, a translucent status bar, and `env(safe-area-inset-*)` respected on
-every fixed edge, so the Dynamic Island and home indicator never cover content. Verified
-at 402 × 874 (iPhone Air).
+`viewport-fit=cover`, a standard status bar, and `env(safe-area-inset-*)` respected on
+every fixed edge, so the Dynamic Island and home indicator never cover content.
+The browser checks open every app at 402 × 874.
 
 **Desktop Chrome/Edge** — the install icon in the address bar.
 
 The service worker is network-first for navigations (a deploy is picked up immediately)
-and stale-while-revalidate for assets. `/api/*` is never cached: a cached model response
+and stale-while-revalidate for assets. After one visit the desktop also opens offline, and a
+deploy clears the last one's files. `/api/*` is never cached: a cached model response
 or a cached proxied page would be actively wrong.
 
 ---
@@ -351,104 +385,43 @@ or a cached proxied page would be actively wrong.
 
 - API keys live in this browser's `localStorage` and nowhere else. They go only to the
   provider you pick, on a request you make, and are **stripped from every profile
-  export** so a shared profile cannot leak credentials.
+  export and every backup**.
 - `/api/proxy` resolves each hostname and refuses private, loopback, link-local,
   carrier-grade-NAT and cloud-metadata addresses — checking the resolved IP, not just the
   name, because DNS can lie. Redirects are followed manually so every hop is re-checked.
   It sends none of your cookies.
-- No analytics, no telemetry, no accounts. Files, chats and settings are local.
+- No analytics, no telemetry, no accounts. Files, chats and settings are saved in
+  this browser. What a model or a web page needs to answer you is sent when you ask.
 
 ---
 
 ## Verification
 
-Everything below was run against this code, not assumed.
-
-| Check | Result |
+| Command | What it proves |
 | --- | --- |
-| `npm test` | **204/204 pass** — transport, vision translation, SSRF guard, DEFLATE, ZIP, the browser bundler, 3D geometry and scene building, model-output coercion, project scaffolds |
-| `tsc --noEmit` | clean |
-| `next build` (from a deleted `.next`) | clean, zero warnings |
-| `eslint .` | **0 errors, 0 warnings** |
-| WASM DEFLATE round-trip | every case re-inflates byte-identically through Node's `zlib.inflateRawSync` — the same libz every `unzip` links against |
-| Compression ratio | 389 KB of this project's own source → 117 KB (30%); a 5 KB JS file → 1.7% |
-| WASM in a real browser | fetched as `application/wasm`, instantiated, compressed — 20 KB module |
-| **Live preview: React + TypeScript** | a typed multi-file project renders, `useState` increments 0 → 3, a relative import of a second module resolves, imported CSS applies |
-| **Live preview: three.js** | a lit torus knot renders in WebGL with `OrbitControls` resolved from the addons path to the same pinned version |
-| **The disappearing river** | a river plane lying 2cm above a 70m ground plane, sampled across a full orbit and two pitch changes: **9/9 camera angles keep it visible** (31k → 4.4k → 40k pixels as it foreshortens, never 0). Under the old painter's algorithm it vanished from most angles |
-| **Forge 3D geometry contract** | all nine primitives measured: each fits a 1×1×1 box centred on its origin, so `scale` is size in metres for every shape. A 4m cylinder measures 4.00m tall |
-| Forge 3D rotations | 90 in the document produces exactly π/2 on the object |
-| Forge 3D camera framing | with a 200m ground plane present, the framing distance is **>4× closer** than framing the full bounds — it frames the village, not the grass |
-| Forge 3D particles | emitters spawn, age, fall under gravity per second not per frame, and honour a pool budget |
-| Forge 3D persistence | the open scene survives a reload and a viewport resize (7 objects · 22 parts · 3 lights · 1 fx, intact) |
-| Asset thumbnails | six seed assets render as lit three.js geometry with contact shadows, through one shared WebGL context |
-| **Model picker** | **445 of 445** OpenRouter models listed live, with no key; typing "image" narrows to 274; each row shows context window, price, and vision/tools/image badges |
-| OpenRouter video | verified there are **zero** video-output models across all 445 — so video stays on the direct providers and the UI says so rather than offering a dead option |
-| Arcade | Snake 0 → 10 with death detection · 2048 0 → 304 across 24 moves · Minesweeper 144 cells, flood-fill reveal · Breakout 3 lives |
-| Easter eggs | Konami summons a dragon · "matrix" swaps the theme and reverts · "drop" drops every icon to the floor · "party" toggles cleanly on and off |
-| Desktop pet | click produces a speech bubble; with no key it falls back to a written line instead of an error |
-| All 28 apps mount and render | opened every one from the OS terminal: 29 surfaces (Terminal twice), **0 blank panes**, 0 stuck loaders |
-| Phone at 402 × 874 | Forge 3D stacks viewport over panel, touch-sized controls, scene survives the resize |
-| Console on boot and through a full session | **0 errors** |
-| Calculator expression parser | 6/6 including right-associative `2^3^2 = 512` |
-| SSRF guard | 10/10 attack vectors refused (incl. `169.254.169.254`, `::1`, `file://`) |
-| Phone shell at 402 × 874 | renders; AI Studio's 15 targets stack with no horizontal overflow (`scrollWidth === innerWidth`) |
-| Icon coverage | 0 emoji in `src/`; five places that printed an icon *name* as text now render the glyph |
-| Marquee + multi-drag | 5/5 selected by rubber band; group moves with identical deltas |
-| Widget sandbox | frame is `allow-scripts` only; reaching the parent throws `SecurityError` |
-| ZIP output | `unzip -t` verifies CRCs; method 8 and method 0 entries both parse |
+| `npm run check` | the integrity gate described above, in under a second |
+| `npm test` | the gate, then about 2,500 unit tests over the pure modules, the server routes and the bridge |
+| `npm run typecheck` | TypeScript strict. On a fresh clone, run `npx next typegen` first |
+| `npm run lint` | ESLint with the React Compiler rules |
+| `npm run build && npm run e2e` | a production build, then every app opened in Chrome at desktop and iPhone size, plus checks of what a person does in the AI apps, the desktop, the office suite, Code Studio and Automations |
 
-### The 3D pass, and what the tests caught in it
+`npm run e2e -- e2e/office.e2e.mjs` runs one file. It needs Chrome on the machine and no key:
+anything that calls a model talks to a scripted stand-in (`scripts/stub-model.mjs`). GitHub
+Actions runs all five on every push, and keeps the screenshots for a week.
 
-Two defects surfaced while writing the tests for the new renderer, both silent:
+**Not verified.** No automated check uses a real provider key, so what a real model answers,
+image and video generation, and a real bill are not covered. There was no real iPhone and no
+Safari in the latest round. Exported documents were not opened in the real Excel, Word or
+PowerPoint; LibreOffice and Python readers were used
+to read some of them back during the work. No Godot, Unity or Unreal
+editor was there to answer the MCP client. Bridge folder sync was tested on Linux with a test
+folder, not on a Mac. 44 of the 78 cloud models in the built-in list have no built-in price: the
+provider's live list is used when it has one, otherwise the cost is shown as unknown and the
+budget counts a cautious rate.
 
-- **The torus broke the geometry contract.** Its tube is 0.3 deep, so `scale.z` meant
-  0.3 × what you asked for. Nothing errors; rings are just quietly the wrong thickness
-  forever. Normalised like everything else.
-- **`stackedCount` undercounted by one.** It only scanned forward, so with every object
-  at the origin the last one had nothing after it and was reported as fine — in the exact
-  case the function exists to catch.
-
-### Three bugs an earlier pass found by measuring rather than guessing
-
-1. **Desktop icons did nothing when clicked.** `setPointerCapture` on the surface — which
-   the drag needs — makes the browser retarget the compatibility mouse events to the
-   capture element, so an icon's own `onClick` and `onDoubleClick` could never fire. A
-   real double-click logged `click@SURFACE, click@SURFACE, dblclick@SURFACE` and opened
-   nothing. Activation is now decided in `pointerup`, which also gets touch right.
-2. **Two arcade games updated state from inside a state updater.** `setScore` within
-   `setGrid`'s updater updates one component while another renders; React logged it, and
-   it would double-count in StrictMode. Both now compute the whole move first and commit
-   after.
-3. **Every easter egg but one was unreachable.** The key-sequence listener depended on the
-   whole settings object, so any settings write re-subscribed it and wiped the partial
-   sequence — and party mode writes an accent every 120ms. It now reads settings through
-   `getState()` and depends only on `funMode`.
-
-**Not verified: anything that needs a provider key.** No API key was used, so every model
-call in this OS is covered by tests against the request bodies and recorded frames rather
-than a real socket. Concretely, these are built to each provider's documented shape and
-have **never been run against the live service**: image generation, video generation and
-its polling loop, AI project and widget generation, Forge 3D's build and vision-review
-passes, Asset Studio's composer, and the pet's one-sentence reply. What *is* proven is
-everything downstream of the model: the exact JSON that goes on the wire in all three
-dialects including images, that a project parses and links and runs, that a scene applies
-and renders, and that each of them degrades to something sensible when the call fails.
-
-**Also not verified:** a live MCP handshake against a real Godot, Unity or Unreal server
-— the client is written to the 2025-06-18 spec and handles both the JSON and SSE response
-forms, but no editor was running to answer it. The Bridge companion daemon was never
-executed; it ships as source for you to run.
-
-One thing the test harness could not reach: **clicking inside a widget's iframe.** Its
-synthetic clicks do not cross an iframe boundary at all — a same-origin control frame
-ignored them too — so this is a limitation of the automation, not of the sandbox. What
-*is* proven is that scripts run inside the frame, that DOM APIs work there, and that the
-frame cannot reach the host page. Ordinary mouse input into an iframe is standard browser
-behaviour that does not depend on this code.
-Service-worker registration was blocked by the preview browser's sandbox; the worker and
-manifest are served correctly with the right MIME types, so install it in a real browser
-to confirm.
+What each round built, measured and left open is in
+[`docs/HANDOFF-2026-09-20.md`](docs/HANDOFF-2026-09-20.md), and the rules learned on the way in
+[`docs/LESSONS.md`](docs/LESSONS.md).
 
 ---
 
