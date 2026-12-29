@@ -1,6 +1,6 @@
 // Opens every app the registry lists, in a real browser, on a desktop and on a phone, and fails
-// on a crash, a page error, an empty window or something wider than the screen. A type check
-// cannot see any of those.
+// on a crash, a page error, an empty window, something wider than the screen or a label that
+// spills out of its button. A type check cannot see any of those.
 import assert from "node:assert/strict";
 import { BASE } from "./browser.mjs";
 import { launch, test } from "./report.mjs";
@@ -20,6 +20,41 @@ const surface = (id, phone) => {
   const framed = [...root.querySelectorAll("iframe")].some((f) => window.__loadedFrames.has(f) && f.getBoundingClientRect().height > 100);
   if (!crashed && !framed && drawn < 3 && text < 40) return null;
   return { crashed, drawn, text, wide: Math.round(document.documentElement.scrollWidth - innerWidth) };
+};
+
+/** Every button, tab and chip of the open app whose own words reach past its border: [label, px]. */
+const spills = (id, phone) => {
+  const w = window.__aios.stores.wm.getState().windows.find((x) => x.appId === id);
+  const root = phone ? document.querySelector(".app-surface")
+    : w && document.querySelector(`[data-window-id="${w.id}"]`);
+  const out = [], seen = { checkOpacity: true, checkVisibilityCSS: true };
+  for (const el of root?.querySelectorAll("button, [role=tab], .os-chip") ?? []) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || !box.height || !el.checkVisibility(seen)) continue;
+    // Cut short on purpose, or there only for a screen reader. An inline box clips nothing.
+    const clipped = (node) => {
+      for (let e = node.parentElement; ; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (e.closest("svg") || (s.display !== "inline" && s.overflowX !== "visible")) return true;
+        if (e === el) return false;
+      }
+    };
+    let over = 0;
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (words.nextNode()) {
+      const node = words.currentNode;
+      if (!node.data.trim() || !node.parentElement.checkVisibility(seen) || clipped(node)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      // Upwards and downwards a range is as tall as the font, which is more than a tight line and shows as nothing.
+      const slack = parseFloat(getComputedStyle(node.parentElement).fontSize) * 0.3;
+      const across = Math.max(box.left - r.left, r.right - box.right), down = Math.max(box.top - r.top, r.bottom - box.bottom);
+      if (r.width && (across > 1.5 || down > Math.max(1.5, slack))) over = Math.max(over, across, down);
+    }
+    if (over) out.push([el.textContent.trim().replace(/\s+/g, " ").slice(0, 60), Math.round(over * 10) / 10]);
+  }
+  return out;
 };
 
 for (const [name, view] of [["desktop", {}], ["phone", PHONE]]) {
@@ -44,11 +79,12 @@ for (const [name, view] of [["desktop", {}], ["phone", PHONE]]) {
       await p.pause(250);
       if (s?.crashed) bad.push(`${id}: crashed: ${s.crashed}`);
       if (s && s.wide > 1) bad.push(`${id}: the page is ${s.wide}px wider than the screen`);
+      for (const [label, px] of await p.run(spills, id, name === "phone")) bad.push(`${id} / ${name} / "${label}" / spills out of its box by ${px}px`);
       for (const e of p.errors.slice(before)) bad.push(`${id}: ${e}`);
       await p.shot(`${name}-${id}`);
       await p.run((app) => { const wm = window.__aios.stores.wm.getState(); for (const w of wm.windows.filter((x) => x.appId === app)) wm.close(w.id); }, id);
     }
-    assert.deepEqual(bad, [], `${bad.length} problem(s)`);
+    assert.deepEqual(bad, [], `${bad.length} problem(s):\n${bad.join("\n")}`); // all of them: a printed array is cut short
   });
 }
 
