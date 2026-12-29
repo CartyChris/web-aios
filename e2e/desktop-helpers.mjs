@@ -1,5 +1,4 @@
 // What the desktop checks share: a test wrapper, and presses a person could really make.
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -7,21 +6,16 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { launch } from "./browser.mjs";
+import { launch, settled, test } from "./report.mjs";
 
-/** One check in a browser of its own. A failure leaves a picture; a page error is a failure. */
+/** One check in a browser of its own. A page error is a failure. */
 export function check(name, view, body) {
   test(name, { timeout: 90_000 }, async (t) => {
     const b = await launch(view);
     t.after(() => b.close());
     const p = await b.desktop();
-    try {
-      await body(p, t);
-      assert.deepEqual(p.errors, [], "no page errors");
-    } catch (e) {
-      await p.shot(`failed-${name.replace(/\W+/g, "-").slice(0, 60)}`).catch(() => {});
-      throw e;
-    }
+    await body(p, t);
+    assert.deepEqual(p.errors, [], "no page errors");
   });
 }
 
@@ -43,8 +37,12 @@ const middle = (css, text) => {
 };
 
 /** Wait until something is on screen where a person could press it. Returns the place. */
-export const seen = (p, css, text = null, timeout = 15_000) =>
-  p.until(`${css}${text === null ? "" : ` "${text}"`} to be on screen and uncovered`, middle, [css, text], timeout);
+export async function seen(p, css, text = null, timeout = 15_000) {
+  const place = () => p.until(`${css}${text === null ? "" : ` "${text}"`} to be on screen and uncovered`, middle, [css, text], timeout);
+  await place();
+  await settled(p);
+  return place();
+}
 
 export async function tap(p, css, text = null) {
   const at = await seen(p, css, text);

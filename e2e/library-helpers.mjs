@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { launch, BASE } from "./browser.mjs";
+import { BASE } from "./browser.mjs";
+import { launch, settled } from "./report.mjs";
 
 export const ORIGIN = new URL(BASE).origin;
 /** A page of this origin with no app in it: storage can be read and written with nobody saving over it. */
@@ -142,6 +143,7 @@ export async function tap(p, scope, selector, name = null) {
     if (at?.x !== undefined && was?.x === at.x && was.y === at.y) { await p.click(at.x, at.y); return; }
     if (Date.now() > end) throw new Error(`Could not press ${name ?? selector} in ${scope}: ${JSON.stringify(at) ?? "it is not there"}`);
     was = at;
+    if (at?.x !== undefined) await settled(p);
     await p.pause(60);
   }
 }

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { launch } from "./browser.mjs";
+import { launch } from "./report.mjs";
 
 /** A booted desktop in its own browser. Motion is off so that nothing is measured half way through an animation. */
 export async function start(t, view = {}) {

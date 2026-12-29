@@ -1,10 +1,10 @@
 // The office suite, used the way a person uses it: real keys and a real mouse, then the things
 // that lose work or look broken when they go wrong. Helpers are in office-helpers.mjs.
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { start, reload, windowOf, open, saved, clickText, field, keys, rect, selectAll, lastChoice, tempDir, chooseFile, downloaded, unzip } from "./office-helpers.mjs";
+import { test } from "./report.mjs";
 
 const near = (got, want, what, slack = 2) => assert.ok(Math.abs(got - want) <= slack, `${what}: ${got}, expected ${want}`);
 
@@ -233,7 +233,8 @@ test("Sheets works out, edits, freezes and colours", { timeout: 150_000 }, async
     await lastChoice(p, `${w} select[aria-label="Number format"]`);
     await enter(p, w, "A1", "007");
     assert.deepEqual(await shows(p, w, "A1"), ["007"]);
-    const file = await saved(p, "wsheet", "007");
+    // Kept as text, with the mark in front. A plain 007 is also in the name of a cell of the long chain above.
+    const file = await saved(p, "wsheet", "\"A1\":\"'007\"");
     await reload(p);
     await p.run((x) => { window.__aios.stores.wm.getState().closeAll(); window.__aios.open("sheets", { path: x }); }, file);
     w = await windowOf(p, "sheets");

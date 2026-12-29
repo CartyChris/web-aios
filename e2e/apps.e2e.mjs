@@ -1,9 +1,8 @@
 // Opens every app the registry lists, in a real browser, on a desktop and on a phone, and fails
 // on a crash, a page error, an empty window or something wider than the screen. A type check
 // cannot see any of those.
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { launch } from "./browser.mjs";
+import { launch, test } from "./report.mjs";
 
 const PHONE = { width: 402, height: 874, mobile: true };
 
@@ -16,7 +15,9 @@ const surface = (id, phone) => {
   const crashed = root.querySelector("[data-app-crashed]")?.textContent ?? null;
   const drawn = root.querySelectorAll("button, input, textarea, select, canvas, iframe, svg, table, li").length;
   const text = root.innerText.trim().length;
-  if (!crashed && drawn < 3 && text < 40) return null;
+  // One of the framed apps is a single frame, and has drawn once what is in it has loaded.
+  const framed = [...root.querySelectorAll("iframe")].some((f) => window.__loadedFrames.has(f) && f.getBoundingClientRect().height > 100);
+  if (!crashed && !framed && drawn < 3 && text < 40) return null;
   return { crashed, drawn, text, wide: Math.round(document.documentElement.scrollWidth - innerWidth) };
 };
 
@@ -27,6 +28,10 @@ for (const [name, view] of [["desktop", {}], ["phone", PHONE]]) {
     const p = await b.desktop();
     assert.deepEqual(p.errors, [], "the desktop boots with no page errors");
     await p.shot(`${name}-home`);
+    await p.run(() => {
+      window.__loadedFrames = new WeakSet();
+      document.addEventListener("load", (e) => { if (e.target instanceof HTMLIFrameElement) window.__loadedFrames.add(e.target); }, true);
+    });
     const ids = await p.run(() => window.__aios.apps.map((a) => a.id));
     assert.ok(ids.length >= 63, `the registry still lists every app (${ids.length})`);
     const bad = [];
