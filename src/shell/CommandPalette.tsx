@@ -148,15 +148,11 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: "set.reset", label: "Reset all personalization", hint: "Restores factory defaults", group: "System", run: () => settings.reset() },
       {
         id: "sys.export",
-        label: "Export everything (settings + files)",
+        label: "Download full backup",
+        hint: "Files, chats, tasks, apps and settings, without keys",
         group: "System",
-        run: () => {
-          const blob = JSON.stringify({ __webaios_backup: 1, at: Date.now(), settings: JSON.parse(settings.exportProfile()), vfs: JSON.parse(vfs.exportAll()) }, null, 2);
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(new Blob([blob], { type: "application/json" }));
-          a.download = `web-aios-backup-${new Date().toISOString().slice(0, 10)}.json`;
-          a.click();
-        },
+        icon: "download",
+        run: () => { void import("@/kernel/backup").then((m) => m.downloadBackup()).catch(() => bus.emit("notify", { title: "No backup was made", body: "Check the connection and try again.", kind: "error" })); },
       },
     );
 
