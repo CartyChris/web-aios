@@ -70,6 +70,8 @@ export interface OpenOptions {
   workspace?: number;
 }
 
+export const MAX_WORKSPACES = 9;
+
 const uid = () => `w_${Math.random().toString(36).slice(2, 10)}`;
 
 /** Usable desktop area, excluding the top bar and the dock. */
@@ -262,14 +264,17 @@ export const useWM = create<WMState>()(
 
       setWorkspace: (n) => set({ activeWorkspace: n }),
 
-      setWorkspaceCount: (n) =>
-        set((s) => ({
-          workspaces: Math.max(1, Math.min(9, n)),
-          activeWorkspace: Math.min(s.activeWorkspace, Math.max(1, Math.min(9, n))),
-          // Windows stranded past the new count come back to the last workspace
-          // rather than becoming unreachable.
-          windows: s.windows.map((w) => (w.workspace > n ? { ...w, workspace: n } : w)),
-        })),
+      setWorkspaceCount: (count) =>
+        set((s) => {
+          const n = Math.max(1, Math.min(MAX_WORKSPACES, count));
+          return {
+            workspaces: n,
+            activeWorkspace: Math.min(s.activeWorkspace, n),
+            // Windows stranded past the new count come back to the last workspace
+            // rather than becoming unreachable.
+            windows: s.windows.map((w) => (w.workspace > n ? { ...w, workspace: n } : w)),
+          };
+        }),
 
       cycle: (dir) => {
         const s = get();
