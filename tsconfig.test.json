@@ -175,6 +175,7 @@
     "src/lib/bridge-daemon-source.ts",
     "src/lib/bridge-link.ts",
     "src/lib/sync-plan.ts",
+    "src/lib/folder-sync.ts",
     "src/lib/computer-page.ts",
     "src/lib/resources.ts",
     "src/lib/batched-storage.ts",

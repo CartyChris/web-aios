@@ -35,7 +35,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const env = process.env;
 const PORTS = (env.WEB_AIOS_BRIDGE_PORTS || "8787,8788,8789,8790,8791").split(",").map(Number);
 const TOKEN = env.WEB_AIOS_BRIDGE_TOKEN || crypto.randomBytes(16).toString("hex");
@@ -75,6 +75,8 @@ const readBody = (req, limit) => new Promise((resolve, reject) => {
   req.on("end", () => resolve(Buffer.concat(chunks)));
   req.on("error", reject);
 });
+/** The text in some bytes, or null when they are not UTF-8. A leading BOM stays, so nothing is lost. */
+const utf8 = (bytes) => { try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return null; } };
 const readJson = async (req, limit) => JSON.parse((await readBody(req, limit)).toString("utf8") || "{}");
 
 /** Refuse any path that escapes the workspace, including via "..". */
@@ -445,20 +447,26 @@ async function proxy(req, res, spec) {
   if (r.body) Readable.fromWeb(r.body).on("error", () => res.end()).pipe(res); else res.end();
 }
 
+const TREE_ENTRIES = 5000, TREE_DEPTH = 12;
+/** Fills `out`. Returns "entries" or "depth" when a limit cut the listing short, else null. */
 function tree(dir, out, base, depth) {
-  if (out.length >= 5000 || depth > 12) return;
+  if (depth > TREE_DEPTH) return "depth";
+  let cut = null;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === ".ai") continue;
+    if (out.length >= TREE_ENTRIES) return "entries";
     const full = path.join(dir, e.name), rel = path.relative(base, full).split(path.sep).join("/");
-    if (e.isDirectory()) { out.push({ path: rel, dir: true }); tree(full, out, base, depth + 1); }
+    if (e.isDirectory()) { out.push({ path: rel, dir: true }); cut = tree(full, out, base, depth + 1) || cut; }
     else if (e.isFile()) {
       const st = fs.statSync(full);
       const item = { path: rel, dir: false, size: st.size, mtimeMs: Math.round(st.mtimeMs) };
       if (st.size <= 5e6) item.sha = crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex").slice(0, 32);
       out.push(item);
     }
-    if (out.length >= 5000) return;
+    // A link or a device: named without a hash, so sync neither copies it nor writes through it.
+    else out.push({ path: rel, dir: false });
   }
+  return cut;
 }
 
 const health = () => ({
@@ -558,15 +566,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/read") {
-      try { return json(req, res, 200, { content: fs.readFileSync(safePath(url.searchParams.get("path")), "utf8") }); }
-      catch (e) { return json(req, res, 400, { error: e.message }); }
+      try {
+        const bytes = fs.readFileSync(safePath(url.searchParams.get("path"))), content = utf8(bytes);
+        if (content !== null) return json(req, res, 200, { content });
+        // Only a page that asked for bytes knows them from text; an older one would save the base64.
+        if (url.searchParams.get("binary") !== "1") return json(req, res, 400, { error: "not a text file (reload Web-AIOS to sync pictures and other binary files)" });
+        return json(req, res, 200, { content: bytes.toString("base64"), encoding: "base64" });
+      } catch (e) { return json(req, res, 400, { error: e.message }); }
     }
     if (p === "/write" && req.method === "POST") {
       try {
-        const { path: rel, content } = await readJson(req, 20e6);
+        const { path: rel, content, encoding } = await readJson(req, 20e6);
         const f = safePath(rel);
+        if (encoding !== undefined && encoding !== "base64") throw new Error("unknown encoding");
         fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, String(content ?? ""));
+        fs.writeFileSync(f, encoding ? Buffer.from(String(content ?? ""), "base64") : String(content ?? ""));
         return json(req, res, 200, { ok: true, path: f });
       } catch (e) { return json(req, res, 400, { error: e.message }); }
     }
@@ -580,8 +594,9 @@ const server = http.createServer(async (req, res) => {
       try {
         const dir = safePath(url.searchParams.get("path"));
         fs.mkdirSync(dir, { recursive: true });
-        const out = []; tree(dir, out, dir, 0);
-        return json(req, res, 200, { root: dir, entries: out, truncated: out.length >= 5000 });
+        const out = [], cut = tree(dir, out, dir, 0);
+        // `binary`: /read and /write here can carry bytes as base64.
+        return json(req, res, 200, { root: dir, entries: out, truncated: cut !== null, ...(cut && { cut }), binary: true });
       } catch (e) { return json(req, res, 400, { error: e.message }); }
     }
 

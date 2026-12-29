@@ -35,3 +35,18 @@ export function dataUrlToBytes(s: string): { mime: string; bytes: Uint8Array } |
   }
   return { mime, bytes: out.slice(0, n) };
 }
+
+const MIME: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp", ico: "image/x-icon", heic: "image/heic", svg: "image/svg+xml",
+  pdf: "application/pdf", zip: "application/zip", mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", mp4: "video/mp4", webm: "video/webm",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+
+export function bytesToDataUrl(name: string, bytes: Uint8Array): string {
+  let bin = "";
+  // In slices: one call with a million arguments overflows the stack.
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${MIME[(name.split(".").pop() ?? "").toLowerCase()] ?? "application/octet-stream"};base64,${btoa(bin)}`;
+}

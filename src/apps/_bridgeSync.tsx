@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { useVFS } from "@/kernel/vfs";
+import { useVFS, vfsSaved, NOT_SAVED } from "@/kernel/vfs";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
 import { bus } from "@/kernel/bus";
-import { planSync, safeRelPath, type BaseEntry, type SideFile, type SyncAction } from "@/lib/sync-plan";
+import { safeRelPath, type BaseEntry } from "@/lib/sync-plan";
+import { syncFolder, SyncStop } from "@/lib/folder-sync";
 import { Toggle, Spinner } from "./_ui";
 
 /* Desktop sync (Bridge app, Sync tab): a folder in this OS and a folder in the bridge's
-   workspace on the person's computer kept the same, two ways (lib/sync-plan.ts decides).
+   workspace on the person's computer kept the same, two ways (lib/sync-plan.ts decides, lib/folder-sync.ts copies).
    It never deletes on either side. */
 
 interface SyncPrefs {
@@ -43,11 +44,6 @@ const useSyncPrefs = create<SyncPrefs>()(
   ),
 );
 
-async function sha32(text: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
-}
-
 export function BridgeSync() {
   const nodes = useVFS((s) => s.nodes);
   const prefs = useSyncPrefs();
@@ -65,42 +61,22 @@ export function BridgeSync() {
     try {
       const prefix = local === "/" ? "/" : `${local.replace(/\/+$/, "")}/`;
       const vfs = useVFS.getState();
-      const localFiles: SideFile[] = await Promise.all(
-        Object.values(vfs.nodes)
-          .filter((n) => n.kind === "file" && n.path.startsWith(prefix))
-          .map(async (n) => ({ path: n.path.slice(prefix.length), sha: await sha32(n.content) })),
-      );
-      const remoteDir = `sync/${remote}`;
-      const tr = await bridgeFetch(`/tree?path=${encodeURIComponent(remoteDir)}`);
-      const tree = (await tr.json()) as { entries?: Array<{ path: string; dir: boolean; sha?: string }>; error?: string };
-      if (!tr.ok) throw new Error(tree.error ?? `tree ${tr.status}`);
-      const remoteFiles: SideFile[] = (tree.entries ?? []).filter((e) => !e.dir).map((e) => ({ path: e.path, sha: e.sha }));
-      const plan = planSync(localFiles, remoteFiles, bases[key] ?? {});
-
-      const pull = async (rel: string, to: string) => {
-        const r = await bridgeFetch(`/read?path=${encodeURIComponent(`${remoteDir}/${rel}`)}`);
-        const j = (await r.json()) as { content?: string; error?: string };
-        if (!r.ok) throw new Error(j.error ?? `read ${rel}`);
-        vfs.write(prefix + to, j.content ?? "");
-      };
-      const push = async (rel: string) => {
-        const content = vfs.read(prefix + rel)?.content ?? "";
-        const r = await bridgeFetch("/write", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: `${remoteDir}/${rel}`, content }) });
-        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `write ${rel}`);
-      };
-      const done: SyncAction[] = [];
-      for (const a of plan.actions) {
-        if (a.kind === "push") { await push(a.path); lines.push(`sent      ${a.path}`); }
-        else if (a.kind === "pull") { await pull(a.path, a.path); lines.push(`received  ${a.path}`); }
-        else if (a.kind === "conflict" && a.copyPath) { await pull(a.path, a.copyPath); await push(a.path); lines.push(`both kept ${a.path}  (computer's copy: ${a.copyPath})`); }
-        else if (a.kind === "too-large") lines.push(`skipped   ${a.path}  (over 5 MB)`);
-        done.push(a);
-      }
-      useSyncPrefs.getState().set({ bases: { ...useSyncPrefs.getState().bases, [key]: plan.nextBase }, last: { ...useSyncPrefs.getState().last, [key]: Date.now() } });
-      lines.unshift(`${done.filter((a) => a.kind !== "too-large").length} changed, ${plan.inSync} already the same.`);
-      if (done.length) bus.emit("notify", { title: "Synced with your computer", body: lines[0], kind: "success" });
+      const files = Object.values(vfs.nodes).filter((n) => n.kind === "file" && n.path.startsWith(prefix));
+      const run = await syncFolder({
+        fetch: bridgeFetch,
+        local: Object.fromEntries(files.map((n) => [n.path.slice(prefix.length), n.content])),
+        read: (rel) => vfs.read(prefix + rel)?.content,
+        write: (rel, content, mime) => { vfs.write(prefix + rel, content, mime ? { mime } : {}); },
+        log: (line) => { lines.push(line); },
+      }, remote, bases[key] ?? {});
+      lines.unshift(`${run.changed} changed, ${run.inSync} already the same.`);
+      // Files that did not reach storage are gone after a reload. Remembering them as synced would
+      // then make the old copies look like new edits, and send them over the computer's.
+      if (!vfsSaved()) { lines.unshift(NOT_SAVED); return; }
+      useSyncPrefs.getState().set({ bases: { ...useSyncPrefs.getState().bases, [key]: run.base }, last: { ...useSyncPrefs.getState().last, [key]: Date.now() } });
+      if (run.changed) bus.emit("notify", { title: "Synced with your computer", body: lines[0], kind: "success" });
     } catch (e) {
-      lines.unshift(`Stopped: ${e instanceof Error ? e.message : String(e)}. Nothing after this point was changed; run it again.`);
+      lines.unshift(e instanceof SyncStop ? e.message : `Stopped: ${e instanceof Error ? e.message : String(e)}. Nothing after this point was changed; run it again.`);
     } finally {
       setLog(lines);
       setBusy(false);

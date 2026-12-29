@@ -105,7 +105,7 @@ async function readTerm(port, id, until, ms = 8000) {
 
 test("health reports version, features, agents and how terminals are made", async () => {
   const h = await (await fetch(u(PORT_A, "/whoami"))).json();
-  assert.equal(h.version, "2.1.0");
+  assert.equal(h.version, "2.2.0");
   for (const f of ["pty", "proxy", "wisp", "ollama", "tree"]) assert.ok(h.features.includes(f), f);
   assert.deepEqual(h.agents.map((a) => a.id), ["kimi"], "only agents actually on PATH");
   assert.ok(["python3", "script"].includes(h.pty), `pty mode ${h.pty}`);
