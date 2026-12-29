@@ -98,3 +98,12 @@ test("beats: a file comes back as it was, twice is once, and a taken name gets a
   const many = Array.from({ length: B.MAX_BEATS - 1 }, (_, i) => ({ ...mine[0], name: `n${i}` }));
   assert.deepEqual([B.addBeats(many, mine).saved.length, B.addBeats(many, mine).full], [B.MAX_BEATS, 1]);
 });
+
+test("weather: day and night follow the place's own sunrise and sunset", async () => {
+  const { sunUp } = await import("../.test-build/weather.js");
+  const days = [{ date: "2026-12-29", sunrise: "2026-12-29T08:06", sunset: "2026-12-29T15:58" }, { date: "2026-12-30", sunrise: "", sunset: "" }];
+  assert.equal(sunUp("2026-12-29T12:00", days), true);
+  assert.equal(sunUp("2026-12-29T17:00", days), false, "dark at five in a London winter");
+  assert.equal(sunUp("2026-12-29T07:00", days), false);
+  assert.equal(sunUp("2026-12-30T12:00", days), true, "no sunrise given: by the hour");
+});

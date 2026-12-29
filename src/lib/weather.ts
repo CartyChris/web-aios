@@ -38,4 +38,10 @@ export function readForecast(body: unknown): Forecast {
     days: list(d.time).map((t, i) => ({ date: String(t), hi: num(list(d.temperature_2m_max)[i]), lo: num(list(d.temperature_2m_min)[i]), rain: num(list(d.precipitation_probability_max)[i]), sky: skyFor(num(list(d.weather_code)[i])), sunrise: String(list(d.sunrise)[i] ?? ""), sunset: String(list(d.sunset)[i] ?? "") })),
   };
 }
+/** Whether the sun is up at a place's local time, by that day's sunrise and sunset. */
+export function sunUp(t: string, days: Day[]): boolean {
+  const d = days.find((x) => x.date === t.slice(0, 10)), hour = Number(t.slice(11, 13));
+  // Near the poles a day can have no sunrise: then go by the hour.
+  return d && d.sunrise < d.sunset ? t >= d.sunrise && t < d.sunset : hour > 5 && hour < 19;
+}
 export const compass = (deg: number) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(deg / 45) % 8];

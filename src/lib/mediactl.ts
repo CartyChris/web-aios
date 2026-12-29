@@ -28,6 +28,31 @@ export function resumeAt(saved: number | undefined, duration: number): number {
   return saved;
 }
 
+/** Where each file was left. What is saved can be anything, so only real positions are taken. */
+export function readPositions(raw: string | null): Record<string, number> {
+  try {
+    const v: unknown = JSON.parse(raw ?? "null");
+    return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, t]) => typeof t === "number" && Number.isFinite(t) && t >= 0)) : {};
+  } catch { return {}; }
+}
+
+/** Note a position. The file goes to the end of the list, so that the ones dropped past `max` are
+ *  those not played for longest, not those first played longest ago. */
+export function notePosition(all: Record<string, number>, key: string, t: number, max = 200): Record<string, number> {
+  const rest = Object.entries(all).filter(([k]) => k !== key);
+  return Object.fromEntries([...rest, [key, Math.round(t)] as const].slice(-max));
+}
+
+const BY_NAME: Record<string, "audio" | "video"> = {
+  mp3: "audio", m4a: "audio", m4b: "audio", aac: "audio", ogg: "audio", oga: "audio", opus: "audio", wav: "audio", flac: "audio",
+  mp4: "video", m4v: "video", mov: "video", webm: "video", ogv: "video", mkv: "video",
+};
+/** What a file is. Browsers leave the type empty for kinds the system has no entry for, so then its name decides. */
+export function mediaKind(name: string, type: string): "audio" | "video" | null {
+  if (type) return type.startsWith("audio/") ? "audio" : type.startsWith("video/") ? "video" : null;
+  return BY_NAME[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] ?? null;
+}
+
 export type MediaAction =
   | { kind: "toggle" } | { kind: "seek"; by: number } | { kind: "mute" }
   | { kind: "rate"; by: number } | { kind: "next" } | { kind: "prev" } | { kind: "ab" };
