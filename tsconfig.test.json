@@ -214,6 +214,10 @@
     "src/lib/data-url.ts",
     "src/lib/import-file.ts",
     "src/lib/ai-edit.ts",
-    "src/lib/open-with.ts"
+    "src/lib/open-with.ts",
+    "src/lib/cloud-desk.ts",
+    "src/lib/service-fetch.ts",
+    "src/lib/browser-saved.ts",
+    "src/lib/atlas-missions.ts"
   ]
 }

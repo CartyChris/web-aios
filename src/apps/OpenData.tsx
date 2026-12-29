@@ -1,7 +1,7 @@
 "use client";
 
 import { fetchServiceText } from "@/lib/service-fetch";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
@@ -70,11 +70,18 @@ export default function OpenData({}: AppProps) {
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>(SERVICES[0]?.id ?? "");
   const [args, setArgs] = useState<Record<string, Record<string, string>>>({});
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Outcome | null>(null);
+  /** The service being asked, if any. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const running = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const selected = useMemo(() => SERVICES.find((s) => s.id === selectedId) ?? SERVICES[0], [selectedId]);
+
+  // A reply that lands after the person moved to another service is not that service's: it was shown, and
+  // saved, under the wrong name and licence.
+  const outcome = result?.serviceId === selected?.id ? result : null;
+  const busy = asking !== null && asking === selected?.id;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -102,9 +109,12 @@ export default function OpenData({}: AppProps) {
     }
 
     setError(null);
-    setBusy(true);
-    const started = Date.now();
+    running.current?.abort();
     const ctrl = new AbortController();
+    running.current = ctrl;
+    setAsking(selected.id);
+    const started = Date.now();
+    const setOutcome = (o: Outcome) => { if (running.current === ctrl) setResult(o); };
 
     try {
       const { body, url } = await fetchServiceText(selected, filled, ctrl.signal);
@@ -126,7 +136,7 @@ export default function OpenData({}: AppProps) {
         failure: { kind: "transport", message: e instanceof Error ? e.message : "The request failed." },
       });
     } finally {
-      setBusy(false);
+      if (running.current === ctrl) setAsking(null);
     }
   }, [selected, busy, args]);
 
@@ -187,7 +197,7 @@ export default function OpenData({}: AppProps) {
           {visible.map((s) => (
             <button
               key={s.id}
-              onClick={() => { setSelectedId(s.id); setOutcome(null); setError(null); }}
+              onClick={() => { setSelectedId(s.id); setResult(null); setError(null); }}
               className={cn(
                 "mb-0.5 flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
                 s.id === selected.id ? "bg-[var(--accent)]/16 text-[var(--fg)]" : "hover:bg-[var(--hover)]",

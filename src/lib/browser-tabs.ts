@@ -52,6 +52,13 @@ export const activeTab = (s: TabsState): BrowserTab =>
 export const currentEntry = (t: BrowserTab): TabEntry | null =>
   t.index >= 0 ? t.entries[t.index] ?? null : null;
 
+/** Whether tab `id` still shows `url` in `view`. Asked when a fetched page arrives: by then the person may
+ *  have gone elsewhere, and what arrived must not stand under the new address (Ask AI and Save read it). */
+export function pageStillAt(s: TabsState, id: string, url: string, view: BrowserView): boolean {
+  const t = s.tabs.find((x) => x.id === id), e = t ? currentEntry(t) : null;
+  return e?.url === url && e.view === view;
+}
+
 /** Open a tab right after the active one (what every browser does for "open in new tab"). */
 export function openTab(s: TabsState, tab: BrowserTab, focus = true): TabsState {
   if (s.tabs.length >= MAX_TABS) return s;
@@ -245,11 +252,18 @@ export function searchPlaces<T extends { url: string; title: string }>(list: T[]
 
 export interface Match { start: number; end: number }
 
+/** Lower case that keeps every position: "İ" is two units long in lower case, which moved each later match. */
+function foldCase(s: string): string {
+  const low = s.toLowerCase();
+  if (low.length === s.length) return low;
+  return Array.from(s, (c) => { const l = c.toLowerCase(); return l.length === c.length ? l : c; }).join("");
+}
+
 /** Case-insensitive, non-overlapping matches of `q` in `text`, capped. */
 export function findMatches(text: string, q: string, cap = 1000): Match[] {
-  const needle = q.toLowerCase();
+  const needle = foldCase(q);
   if (!needle) return [];
-  const hay = text.toLowerCase();
+  const hay = foldCase(text);
   const out: Match[] = [];
   let at = hay.indexOf(needle);
   while (at !== -1 && out.length < cap) {
@@ -274,8 +288,8 @@ export function splitByMatches(text: string, matches: Match[]): Array<{ text: st
 
 /** A filesystem-safe name for "save page to Files". */
 export function pageFileName(title: string, url: string): string {
-  const base = (title || hostOf(url) || "page").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").slice(0, 60);
-  return `${base || "page"}.md`;
+  const safe = (s: string) => Array.from(s.replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "").trim().replace(/\s+/g, "-")).slice(0, 60).join("");
+  return `${safe(title) || safe(hostOf(url)) || "page"}.md`;
 }
 
 /** How long after a window is made its start page is still a live request. A window's args are saved with the

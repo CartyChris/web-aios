@@ -263,12 +263,23 @@ export interface Watch {
   lastError?: string;
 }
 
-/** A snapshot remembers at most this many rows; a watch over "everything"
- *  should not copy the whole store into itself. */
-export const SEEN_CAP = 400;
+/** Signals the app stores, newest first. */
+export const SIGNAL_CAP = 500;
+
+/** A snapshot remembers at most this many rows. Fewer than the store holds left the rest "new" for good,
+ *  however often a watch over everything was marked seen. */
+export const SEEN_CAP = SIGNAL_CAP;
 
 export function queryTerms(query: string): string[] {
   return normalizeText(query).split(" ").filter(Boolean);
+}
+
+/** `hay` is normalised text with a space at each end. A term of up to three letters must stand as its own
+ *  word (a plural s is fine): "ai" is in "said" and "rain". Longer ones may be part of a word, and so may
+ *  any term in a script written without spaces. */
+function hasTerm(hay: string, t: string): boolean {
+  if (t.length > 3 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}]/u.test(t)) return hay.includes(t);
+  return hay.includes(` ${t} `) || hay.includes(` ${t}s `);
 }
 
 export function matchesWatch(s: WatchSignal, w: Pick<Watch, "query" | "minSeverity" | "feedIds">, feedNames: Record<string, string>): boolean {
@@ -282,7 +293,7 @@ export function matchesWatch(s: WatchSignal, w: Pick<Watch, "query" | "minSeveri
   const terms = queryTerms(w.query);
   if (!terms.length) return true;
   const hay = ` ${normalizeText([s.title, s.body, s.source, ...s.tags].join(" "))} `;
-  return terms.every((t) => hay.includes(t));
+  return terms.every((t) => hasTerm(hay, t));
 }
 
 export function snapshotOf(matches: WatchSignal[]): Record<string, SeenEntry> {
@@ -392,6 +403,18 @@ export function diffWatch<T extends WatchSignal>(signals: T[], w: Watch, feedNam
     .map(([fp, e]) => ({ fp, title: e.t, severity: e.s }));
 
   return { matches, fresh, escalated, deescalated, gone, changed: fresh.length + escalated.length + deescalated.length + gone.length };
+}
+
+/** A watch after feed `id` was removed. Its last feed stays named in it: an empty list means every feed, so a
+ *  watch on one feed would go on to pay for a model call on each of the others. */
+export function withoutFeed(w: Watch, id: string): Watch {
+  const left = w.feedIds.filter((x) => x !== id);
+  return left.length && left.length < w.feedIds.length ? { ...w, feedIds: left } : w;
+}
+
+/** The watch was scoped to feeds, and none of them is left. */
+export function lostItsFeeds(w: Pick<Watch, "feedIds">, feeds: Array<{ id: string }>): boolean {
+  return w.feedIds.length > 0 && !feeds.some((f) => w.feedIds.includes(f.id));
 }
 
 /** Feeds a refresh of this watch should pull. */
@@ -621,7 +644,7 @@ export function watchReportMarkdown(w: Watch, diff: WatchDiff, now: number, feed
   const scope = [
     w.query.trim() ? `terms: ${oneLine(w.query)}` : "all terms",
     `severity: ${w.minSeverity}+`,
-    feedNames.length ? `feeds: ${feedNames.map(oneLine).join(", ")}` : "all feeds",
+    feedNames.length ? `feeds: ${feedNames.map(oneLine).join(", ")}` : w.feedIds.length ? "its feed was removed" : "all feeds",
   ].join(" | ");
   const lines = [
     `# Intel watch: ${oneLine(w.name)}`,

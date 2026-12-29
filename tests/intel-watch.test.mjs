@@ -7,7 +7,7 @@ import {
   fingerprint, mergeSignals, parseExtraction, createWatch, markSeen, diffWatch, matchesWatch,
   feedsForWatch, buildWatchTrigger, watchTriggerId, scheduleState, firesToHandle, watchReportMarkdown,
   signalsMarkdown, signalContext, slugify, watchReportPath, fileStamp, untilText, agoText, watchNameFor,
-  SEEN_CAP, snapshotOf, findWatchByScope, INTEL_REFRESH_DOD,
+  SEEN_CAP, snapshotOf, findWatchByScope, INTEL_REFRESH_DOD, withoutFeed, lostItsFeeds, SIGNAL_CAP,
 } from "../.test-build/intel-watch.js";
 import { decideFire, createDedupeLedger } from "../.test-build/harness/triggers.js";
 import { dodValidate, evaluateDod } from "../.test-build/harness/dod.js";
@@ -296,4 +296,28 @@ test("paths, stamps and relative times", () => {
   assert.equal(untilText(T0 + 26 * H, T0), "in 1d 2h");
   assert.equal(agoText(T0 - 3 * H, T0), "3h ago");
   assert.equal(agoText(T0 + 10, T0), "just now");
+});
+
+test("marking a watch over everything seen leaves nothing new, up to the most the app stores", () => {
+  const signals = Array.from({ length: SIGNAL_CAP }, (_, i) => sig({ id: `s${i}`, title: `item ${i}` }));
+  const w = createWatch({ id: "w", name: "All", query: "", minSeverity: "low", now: T0, signals, feedNames: {} });
+  assert.equal(diffWatch(signals, markSeen(w, signals, {}, T0), {}).fresh.length, 0);
+});
+
+test("a short term is a word of its own; a longer one, or one in a script without spaces, may be part of one", () => {
+  const hit = (query, title) => matchesWatch(sig({ title, body: "" }), { query, minSeverity: "low", feedIds: [] }, {});
+  assert.deepEqual([hit("ai", "Mayor said rain is likely"), hit("us", "Business as usual")], [false, false]);
+  assert.deepEqual([hit("ai", "AI: the rules"), hit("AI", "New rules for AIs"), hit("ai rain", "AI predicts rain")], [true, true, true]);
+  assert.deepEqual([hit("attack", "Cyberattacks up"), hit("東京", "今日の東京の天気")], [true, true]);
+});
+
+test("a watch whose only feed is removed watches nothing, never every other feed", () => {
+  const w = createWatch({ id: "w", name: "x", query: "", minSeverity: "low", feedIds: ["f1", "f2"], now: T0, signals: [], feedNames: FEEDS });
+  const one = withoutFeed(w, "f1"), none = withoutFeed(one, "f2");
+  assert.deepEqual([one.feedIds, lostItsFeeds(one, [{ id: "f2" }])], [["f2"], false]);
+  assert.deepEqual(feedsForWatch(none, [{ id: "f3" }, { id: "f4" }]), []);
+  assert.equal(lostItsFeeds(none, [{ id: "f3" }]), true);
+  const all = { ...w, feedIds: [] };
+  assert.equal(withoutFeed(all, "f1"), all);
+  assert.equal(lostItsFeeds(all, []), false, "a watch on every feed has lost none");
 });
