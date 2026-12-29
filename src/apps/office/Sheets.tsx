@@ -13,7 +13,7 @@ import { shiftStructure, shiftKeyed, shiftWidths, hasHeaderRow, sortRange, fill,
 import { FORMULA_SYSTEM, TABLE_SYSTEM, formulaPrompt, extractFormula, extractCsv, cleanReply } from "@/lib/office/ai";
 import { parsePanel } from "@/lib/aios-agent";
 import { PanelView } from "@/shell/PanelView";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, MIME } from "./common";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, MIME } from "./common";
 import { RulesPanel, Swatches, type RuleDraft } from "./SheetPanels";
 import { cn } from "@/lib/cn";
 
@@ -62,7 +62,7 @@ export default function Sheets({ args, win }: AppProps) {
   const [order] = useState(localeOrder);
   const [chart, setChart] = useState<null | ReturnType<typeof chartFromSelection>>(null);
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const [aiMode, setAiMode] = useState<"formula" | "table" | "answer">("formula");
   const [answer, setAnswer] = useState("");
   const [renaming, setRenaming] = useState<number | null>(null);
@@ -519,7 +519,7 @@ export default function Sheets({ args, win }: AppProps) {
           )}
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <div className="app-split flex min-h-0 flex-1">
         <div className="relative min-h-0 min-w-0 flex-1">
           <div
             ref={grid}
@@ -561,7 +561,7 @@ export default function Sheets({ args, win }: AppProps) {
           )}
         </div>
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Sheet assistant" busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder={aiMode === "formula" ? `Describe the formula for ${cur}...` : aiMode === "table" ? "Describe a table to create..." : "Ask a question about the data..."}
             onFree={(t) => void (aiMode === "formula" ? aiFormula(t) : aiMode === "table" ? aiTable(t) : aiAnswer(t))}

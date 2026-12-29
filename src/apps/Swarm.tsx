@@ -620,6 +620,7 @@ export default function Swarm({}: AppProps) {
             <textarea
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              aria-label="Question for every agent"
               placeholder="The question every agent will answer…"
               rows={3}
               className="os-input mb-2 resize-none"
@@ -876,6 +877,7 @@ export default function Swarm({}: AppProps) {
                 onChange={(e) => setAgents((a) => a.map((x) => (x.id === agent.id ? { ...x, role: e.target.value } : x)))}
                 rows={2}
                 className="os-input resize-none text-[12px]"
+                aria-label={`Brief for ${agent.name}`}
                 placeholder="What this agent is briefed to do…"
               />
             </div>

@@ -231,11 +231,12 @@ test("every kind of saved thing is found, with the call that opens it", kernel, 
   put("webaios.browser.v1", { bookmarks: [{ url: "https://heron.test/", title: "Heron cam", at: NOW }] });
   put("webaios.settings.v1", { ai: { keys: { openai: "heron-key-1" } } });
 
+  const task = useTasks.getState().tasks.find((t) => t.title === "Feed the heron");
   const out = await searchOs("heron", { limit: 50 });
   const found = calls(out).map((c) => JSON.stringify(c)).sort();
   for (const want of [
     { appId: "notes", args: { path: "/notes/trip.md" } }, { appId: "ide", args: { path: "/code/a.ts" } }, { appId: "writer", args: { path: "/documents/b.wdoc" } },
-    { appId: "tasks" }, { appId: "calendar" }, { appId: "vault" }, { appId: "chat", args: { thread: "t1", turn: "u2" } },
+    { appId: "tasks", args: { id: task.id } }, { appId: "calendar", args: { id: "e1" } }, { appId: "vault", args: { id: "m1" } }, { appId: "chat", args: { thread: "t1", turn: "u2" } },
     { appId: "atlas", args: { mission: "x1" } }, { appId: "browser", args: { url: "https://heron.test/" } },
   ]) assert.ok(found.includes(JSON.stringify(want)), JSON.stringify(want));
   assert.equal(calls(out).filter((c) => c.appId === "studio" && c.args.runUserApp).length, 1);
@@ -244,6 +245,14 @@ test("every kind of saved thing is found, with the call that opens it", kernel, 
   assert.match(await searchOs("heron kind:trace"), /\/harness\/runs\/r1\.md/);
   assert.doesNotMatch(await searchOs("heron", { limit: 50 }), /harness/, "asked for once is not asked for always");
   assert.match(await searchOs("p.png"), /\[file\] p\.png/, "a picture is found by its name");
+});
+
+test("opening a result tells the window that is already open what to show", kernel, async () => {
+  const { openFound } = await loadKernel("search");
+  const { useWM } = await loadKernel("wm");
+  const id = useWM.getState().open("tasks", { title: "Tasks" });
+  await openFound({ id: "task:t9", kind: "task", title: "x", text: "", open: { appId: "tasks", args: { id: "t9" } } });
+  assert.deepEqual(useWM.getState().windows.filter((w) => w.appId === "tasks").map((w) => [w.id, w.args]), [[id, { id: "t9" }]]);
 });
 
 test("a change, a move to the trash and a deletion show in the next search", kernel, async () => {

@@ -128,3 +128,20 @@ test("the picker's live price is what is charged, and an unknown price is said t
   assert.equal(r.priceKnown, false);
   assert.equal(globalThis.__ask.unpriced.getState().usd, 0.45); // 0.1M x $3 + 0.01M x $15
 });
+
+test("a message that costs more to send than what is left is refused before it is sent", { skip }, async () => {
+  let sent = 0;
+  globalThis.fetch = async (...a) => { sent++; return relay(1, ...done)(...a); };
+  st.ai.spentUsd = 9.99;
+  const long = { messages: [{ role: "user", content: "word ".repeat(40_000) }] }; // 50,000 tokens in
+  await assert.rejects(ask(long), /budget of \$10\.00.*\$0\.0100 is left/);
+  assert.equal(sent, 0);
+  assert.equal(st.ai.spentUsd, 9.99);
+  await ask(q);
+  assert.equal(sent, 1, "a short one still fits");
+});
+
+test("a long message to a model on this computer is never refused", { skip }, async () => {
+  st.ai.spentUsd = 9.9999;
+  assert.equal((await ask({ provider: "gguf", model: "mine", messages: [{ role: "user", content: "word ".repeat(40_000) }] })).text, "ok");
+});

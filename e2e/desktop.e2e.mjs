@@ -57,7 +57,7 @@ check("a maximized window comes back maximized, and un-maximizing gives the old 
   await tap(p, 'button[title="Restore Notes"]');
   await placeWhere(p, win, "the window to come back full size", (r) => same(r, full));
   await p.shot("desktop-restored-maximized");
-  await tap(p, button(win, "Maximize"));
+  await tap(p, button(win, "Restore"));
   await placeWhere(p, win, `the window to return to ${before}`, (r) => same(r, before));
 });
 

@@ -21,6 +21,14 @@ const KEYS = {
 };
 const MODS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 
+/** What a key press reports. A single letter or digit has a code of its own; any other character is
+ *  sent as its text alone, because its character code is some other key's number: "." is 46, Delete. */
+export function keyEvent(name) {
+  const [vk, text] = KEYS[name] ?? [/^[a-z0-9]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0, name.length === 1 ? name : undefined];
+  const code = KEYS[name] ? name : /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : /^\d$/.test(name) ? `Digit${name}` : name.length > 1 ? name : "";
+  return { key: name === "Space" ? " " : name, code, vk, text };
+}
+
 /** Noise that says nothing about the page: a favicon or a third-party host the runner cannot reach. */
 const NOISE = [/Failed to load resource/i, /net::ERR_/i];
 
@@ -62,7 +70,7 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
         const text = m.params.args.map((x) => x.value ?? x.description ?? "").join(" ").slice(0, 600);
         if (!NOISE.some((r) => r.test(text))) errors.push("console: " + text);
       } else if (m.method === "Page.loadEventFired") onLoad?.();
-      else if (m.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: true });
+      else if (m.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: true, ...(m.params.type === "prompt" && api.answer !== undefined ? { promptText: api.answer } : {}) });
     };
     const send = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, [ok, no]); sock.send(JSON.stringify({ id, method, params })); });
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -96,6 +104,8 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
     const click = async (x, y) => { await mouse("mouseMoved", x, y, { button: "none", clickCount: 0 }); await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y); };
     const api = {
       send, run, until, go, pause, errors, click,
+      /** What a prompt() is answered with. Every dialog is accepted. */
+      answer: undefined,
       /** Click the centre of the first match, with a real mouse event. */
       async clickOn(selector) {
         const at = await until(`${selector} to be on screen`, (s) => {
@@ -114,9 +124,8 @@ export async function launch({ width = 1280, height = 800, mobile = false, profi
       type: (text) => send("Input.insertText", { text }),
       /** key("s", "ctrl") or key("Enter"). */
       async key(name, ...mods) {
-        const [vk, text] = KEYS[name] ?? [name.toUpperCase().charCodeAt(0), name];
+        const { key, code, vk, text } = keyEvent(name);
         const modifiers = mods.reduce((n, m) => n | MODS[m], 0);
-        const key = name === "Space" ? " " : name, code = KEYS[name] ? name : /[a-z]/i.test(name) ? `Key${name.toUpperCase()}` : `Digit${name}`;
         const plain = !(modifiers & (MODS.ctrl | MODS.meta | MODS.alt));
         for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: vk, ...(type === "keyDown" && text && plain ? { text } : {}) });
       },

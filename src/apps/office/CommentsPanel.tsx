@@ -23,7 +23,7 @@ export function CommentsPanel({ comments, draft, active, error, onAdd, onCancel,
   const [text, setText] = useState("");
   const submit = () => { if (text.trim()) { onAdd(text.trim()); setText(""); } };
   return (
-    <aside className="flex max-h-[42%] w-full shrink-0 flex-col gap-2 overflow-y-auto border-t border-[var(--border)] p-2.5 text-[12px] sm:max-h-none sm:w-[250px] sm:border-l sm:border-t-0" data-writer-comments aria-label="Comments">
+    <aside className="app-aside app-short flex w-[250px] shrink-0 flex-col gap-2 overflow-y-auto border-l border-[var(--border)] p-2.5 text-[12px]" data-writer-comments aria-label="Comments">
       <div className="flex items-center gap-1.5">
         <Icon name="chat" size={13} />
         <span className="flex-1 font-medium">Comments</span>

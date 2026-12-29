@@ -5,7 +5,7 @@ import type { AppProps } from "@/kernel/types";
 import { toHtml, toDocx, toOdt, toMarkdown, fromMarkdown, fromDocx, fromOdt, wordCount, docText, type Doc } from "@/lib/office/doc";
 import { parseDoc } from "@/lib/office/files";
 import { WRITER_ACTIONS, TRANSLATE_TO, EDIT_SYSTEM, writerPrompt, cleanReply } from "@/lib/office/ai";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
 import { PageDialog } from "./PageDialog";
 import { DEFAULT_PAGE, headerParts, pageSize } from "@/lib/office/page";
 import { CommentsPanel } from "./CommentsPanel";
@@ -35,7 +35,7 @@ export default function Writer({ args, win }: AppProps) {
   const ai = useAiCall();
   const page = useRef<HTMLDivElement>(null);
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const [showNav, setShowNav] = useState(false);
   const [showPage, setShowPage] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
@@ -258,12 +258,13 @@ export default function Writer({ args, win }: AppProps) {
   };
 
   // The sheet is the paper at 96 px to the inch. Its margins are a share of its width, so they
-  // keep their proportion when the window is narrower than the paper.
+  // keep their proportion when the window is narrower than the paper. Its height belongs to the whole
+  // sheet, and the text takes what a header and a footer leave.
   const setup = f.data.page ?? DEFAULT_PAGE;
   const [sheetW, sheetH] = pageSize(setup).map((n) => n * 96 * zoom);
   const share = (inches: number) => `${(inches / pageSize(setup)[0]) * 100}%`;
   const pageLine = (kind: "header" | "footer", margin: number) => setup[kind] && (
-    <div className="h-0" style={kind === "header" ? { paddingTop: share(margin / 2) } : { paddingBottom: share(margin / 2) }} data-writer-line={kind}>
+    <div className="h-0 shrink-0" style={kind === "header" ? { paddingTop: share(margin / 2) } : { paddingBottom: share(margin / 2) }} data-writer-line={kind}>
       <button className="relative block min-h-[28px] w-full -translate-y-1/2 truncate px-6 text-center opacity-70 hover:opacity-100" style={{ fontFamily: font, fontSize: `${12 * zoom}px` }} onClick={() => setShowPage(true)} aria-label={`Edit the ${kind}: ${setup[kind]}`} title={`Edit the ${kind}`}>
         {headerParts(setup[kind]).map((x) => ("field" in x ? "#" : x.text)).join("")}
       </button>
@@ -331,24 +332,24 @@ export default function Writer({ args, win }: AppProps) {
           {find.n !== null && <span className="text-[var(--muted)]" aria-live="polite">{find.n} match{find.n === 1 ? "" : "es"}</span>}
         </form>
       )}
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <div className="app-split flex min-h-0 flex-1">
         {showNav && (
-          <nav className="max-h-40 shrink-0 overflow-y-auto border-b border-[var(--border)] p-2 text-[11.5px] sm:max-h-none sm:w-44 sm:border-b-0 sm:border-r" aria-label="Headings">
+          <nav className="app-sidebar app-short w-44 shrink-0 overflow-y-auto border-r border-[var(--border)] p-2 text-[11.5px]" aria-label="Headings">
             <div className="os-label mb-1">Navigator</div>
             {headings.length ? headings.map(({ b, i }) => (
               <button key={i} className="block w-full truncate rounded px-1 py-0.5 text-left hover:bg-[var(--hover)]" style={{ paddingLeft: `${(b.level - 1) * 10 + 4}px` }} onClick={() => jumpTo(i)}>{b.runs.map((r) => r.text).join("") || "(empty heading)"}</button>
             )) : <div className="text-[var(--muted)]">No headings yet.</div>}
           </nav>
         )}
-        <div className="min-h-0 flex-1 overflow-auto bg-black/20 p-3 sm:p-6" onClick={(e) => { if (e.target === e.currentTarget) page.current?.focus(); }}>
-          <div className={cn("mx-auto rounded-sm shadow-2xl", paper === "white" ? "bg-white text-[#1a1a1a]" : "bg-[var(--panel-solid)] text-[var(--text)]")} style={{ maxWidth: sheetW }} data-writer-sheet={win.id}>
+        <div className="min-h-0 flex-1 overflow-auto bg-black/20 p-3 @min-[621px]:p-6" onClick={(e) => { if (e.target === e.currentTarget) page.current?.focus(); }}>
+          <div className={cn("mx-auto flex flex-col rounded-sm shadow-2xl", paper === "white" ? "bg-white text-[#1a1a1a]" : "bg-[var(--panel-solid)] text-[var(--text)]")} style={{ maxWidth: sheetW, minHeight: sheetH }} data-writer-sheet={win.id}>
             <style>{noteCss}</style>
             {pageLine("header", setup.margins.top)}
             <div
               ref={page}
-              className="os-writer-page outline-none"
+              className="os-writer-page grow outline-none"
               style={{
-                fontFamily: font, fontSize: `${16 * zoom}px`, lineHeight: 1.6, minHeight: sheetH,
+                fontFamily: font, fontSize: `${16 * zoom}px`, lineHeight: 1.6,
                 paddingTop: share(setup.margins.top / (setup.header ? 2 : 1)), paddingBottom: share(setup.margins.bottom / (setup.footer ? 2 : 1)),
                 paddingLeft: share(setup.margins.left), paddingRight: share(setup.margins.right),
               }}
@@ -381,7 +382,7 @@ export default function Writer({ args, win }: AppProps) {
           />
         )}
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Writing assistant"
             busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder="Ask for anything: draft a section, rewrite the selection..."

@@ -55,21 +55,45 @@ export function findFiles(files: SearchFile[], q: string, each = 8, contents = t
   return [...names, ...inside];
 }
 
-export interface Rankable { label: string; hint?: string; /** The match is in this line, not in the label. */ line?: string }
+export interface Rankable { label: string; hint?: string; /** The match is in this, not in the label. */ line?: unknown }
 
-/** Best label matches first, then every match found inside a file. Those have nothing in
- *  their label to score, so scoring them threw them away. */
+/** The part of a label that names the thing: "Open Chat" is found as "Chat". */
+const nameOf = (label: string) => label.replace(/^(?:open|go to|start|theme:|wallpaper:|scene:|layout:) (?=\S)/, "");
+const wordsOf = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** How a command matches, best first: 6 the name itself, 5 its beginning, 4 words in it, 3 the first
+ *  letters of its words, 2 letters in a row anywhere in it, 1 words in the hint. 0 is only scattered
+ *  letters, or nothing at all. */
+function tier(c: Rankable, needle: string): number {
+  const label = c.label.toLowerCase(), name = nameOf(label), asked = wordsOf(needle);
+  const starts = (text: string) => { const words = wordsOf(text); return asked.length > 0 && asked.every((a) => words.some((w) => w.startsWith(a))); };
+  if (name === needle || label === needle) return 6;
+  if (name.startsWith(needle) || label.startsWith(needle)) return 5;
+  if (starts(label)) return 4;
+  let k = 0;
+  for (const w of wordsOf(name)) if (w[0] === needle[k]) k++;
+  if (k >= needle.length) return 3;
+  if (label.includes(needle)) return 2;
+  return c.hint && starts(c.hint.toLowerCase()) ? 1 : 0;
+}
+
+/** Only has the letters somewhere, in order ("dkl" for "Dock position: left"), which a longer word
+ *  can do by chance. */
+export const isLoose = (c: Rankable, q: string): boolean => c.line === undefined && tier(c, q.trim().toLowerCase()) === 0;
+
+/** Labels that really hold what was typed, best first, then every match found inside something saved
+ *  (those have nothing in their label to score), then the loose ones. */
 export function rankCommands<T extends Rankable>(commands: T[], q: string, limit = 60): T[] {
   const needle = q.trim().toLowerCase();
   if (!needle) return commands.slice(0, limit);
   const inside = commands.filter((c) => c.line !== undefined);
   const named = commands
     .filter((c) => c.line === undefined)
-    .map((c) => ({ c, s: score(c.label.toLowerCase(), needle) + (c.hint ? score(c.hint.toLowerCase(), needle) * 0.3 : 0) }))
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s)
-    .map((x) => x.c);
-  return [...named.slice(0, Math.max(0, limit - inside.length)), ...inside].slice(0, limit);
+    .map((c) => ({ c, t: tier(c, needle), s: score(c.label.toLowerCase(), needle) + (c.hint ? score(c.hint.toLowerCase(), needle) * 0.3 : 0) }))
+    .filter((x) => x.t > 0 || x.s > 0)
+    .sort((a, b) => b.t - a.t || b.s - a.s);
+  const close = named.filter((x) => x.t > 0).map((x) => x.c), loose = named.filter((x) => x.t === 0).map((x) => x.c);
+  return [...close.slice(0, Math.max(0, limit - inside.length)), ...inside, ...loose].slice(0, limit);
 }
 
 /** Subsequence score: every needle char must appear in order. Consecutive and

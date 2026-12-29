@@ -129,13 +129,14 @@ export default function Harness({}: AppProps) {
               value={objective}
               onChange={(e) => setObjective(e.target.value)}
               rows={3}
+              aria-label="Objective"
               placeholder="What should the agent achieve? e.g. What was Q1 2026 ARR for enterprise, and which policy governs exporting it?"
               className="os-input mb-2 resize-y !py-1.5 text-[12.5px]"
             />
 
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
               <span className="os-label">Done when</span>
-              <select value={dodId} onChange={(e) => setDodId(e.target.value)} className="os-input !w-auto !py-1 text-[11px]">
+              <select aria-label="Definition of done" value={dodId} onChange={(e) => setDodId(e.target.value)} className="os-input !w-auto !py-1 text-[11px]">
                 {store.dods.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
               </select>
               <span className="os-chip">{dod.criteria.length} criteria · owner {dod.owner}</span>
@@ -580,6 +581,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
         </div>
         <input
           className="os-input mb-1.5 w-full text-[12px]"
+          aria-label="When to run"
           placeholder={meta?.placeholder}
           value={match}
           onChange={(e) => setMatch(e.target.value)}
@@ -588,6 +590,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
         <textarea
           className="os-input mb-1.5 w-full resize-none text-[12px]"
           rows={2}
+          aria-label="Objective for the triggered run"
           placeholder={kind === "schedule" ? "Summarise what changed since {{now}}" : "Read {{payload.path}} and list what it commits us to"}
           value={objective}
           onChange={(e) => setObjective(e.target.value)}

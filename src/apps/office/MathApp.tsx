@@ -5,7 +5,7 @@ import type { AppProps } from "@/kernel/types";
 import { latexToMathML, MATH_PALETTE } from "@/lib/office/mathml";
 import { parseMath, type MathFile } from "@/lib/office/files";
 import { LATEX_SYSTEM, extractLatex, cleanReply } from "@/lib/office/ai";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, downloadBytes, printHtml } from "./common";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, downloadBytes, printHtml } from "./common";
 import { CopyButton } from "../_ui";
 import { cn } from "@/lib/cn";
 
@@ -22,7 +22,7 @@ export default function MathApp({ args, win }: AppProps) {
   const [sel, setSel] = useState(0);
   const [answer, setAnswer] = useState("");
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const input = useRef<HTMLTextAreaElement>(null);
   const k = Math.min(sel, f.data.formulas.length - 1);
   const cur = f.data.formulas[k];
@@ -69,8 +69,8 @@ export default function MathApp({ args, win }: AppProps) {
         ]}
         extra={<TB label="AI assistant" icon="sparkles" active={showAi} onClick={() => setShowAi((v) => !v)} />}
       />
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border)] p-2 sm:w-44 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r" aria-label="Formulas">
+      <div className="app-split flex min-h-0 flex-1">
+        <div className="app-rail flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--border)] p-2" aria-label="Formulas">
           {f.data.formulas.map((x, i) => (
             <button key={x.id} className={cn("min-w-[120px] shrink-0 rounded border px-1.5 py-1 text-left text-[11px]", i === k ? "border-[var(--accent)] bg-[var(--accent)]/10" : "border-transparent hover:bg-[var(--hover)]")} onClick={() => setSel(i)}>
               <div className="truncate">{x.label || `Formula ${i + 1}`}</div>
@@ -101,7 +101,7 @@ export default function MathApp({ args, win }: AppProps) {
           </div>
         </div>
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Math assistant" busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder="Describe a formula: 'the area of a circle', 'Bayes theorem'"
             onFree={(t) => void fromWords(t)}

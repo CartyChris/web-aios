@@ -5,7 +5,7 @@ import type { AppProps } from "@/kernel/types";
 import { fromOutline, toOutline, toPptx, fromPptx, toOdp, fromOdp, toHtmlDeck, THEMES, normaliseTheme, type Deck, type Slide, type Bullet, type Layout } from "@/lib/office/slides";
 import { parseDeck } from "@/lib/office/files";
 import { DECK_SYSTEM, extractOutline, cleanReply } from "@/lib/office/ai";
-import { useOfficeFile, FileBar, AiPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
+import { useOfficeFile, FileBar, AiPanel, roomForPanel, TB, useAiCall, pickFile, unzipPackage, downloadPackage, downloadBytes, printHtml, MIME } from "./common";
 import { cn } from "@/lib/cn";
 
 /* Impress: presentations. Slides are structured (title, bullets with levels,
@@ -57,7 +57,7 @@ export default function Impress({ args, win }: AppProps) {
   const [idx, setIdx] = useState(0);
   const [presenting, setPresenting] = useState<null | { i: number; notes: boolean }>(null);
   // Open by default where there is room; on a phone the document comes first.
-  const [showAi, setShowAi] = useState(() => typeof window === "undefined" || window.innerWidth >= 700);
+  const [showAi, setShowAi] = useState(() => roomForPanel(win));
   const deck = f.data;
   const i = Math.min(idx, deck.slides.length - 1);
   const slide = deck.slides[i];
@@ -196,10 +196,10 @@ export default function Impress({ args, win }: AppProps) {
         ))}
         <label className="flex items-center gap-1 text-[11px] text-[var(--muted)]">Accent<input type="color" value={normaliseTheme(deck.theme).accent} onChange={(e) => f.update((d) => ({ ...d, theme: normaliseTheme({ ...d.theme, accent: e.target.value }) }))} aria-label="Accent colour" className="h-5 w-6" /></label>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-        <div className="flex shrink-0 gap-2 overflow-x-auto border-b border-[var(--border)] p-2 sm:w-40 sm:flex-col sm:overflow-y-auto sm:overflow-x-hidden sm:border-b-0 sm:border-r" aria-label="Slides" data-impress-sorter>
+      <div className="app-split flex min-h-0 flex-1">
+        <div className="app-rail flex w-40 shrink-0 flex-col gap-2 overflow-y-auto overflow-x-hidden border-r border-[var(--border)] p-2" aria-label="Slides" data-impress-sorter>
           {deck.slides.map((s, k) => (
-            <button key={k} className={cn("w-28 shrink-0 rounded border-2 text-left sm:w-full", k === i ? "border-[var(--accent)]" : "border-transparent hover:border-white/20")} onClick={() => setIdx(k)} onDoubleClick={() => present(k)} aria-label={`Slide ${k + 1}: ${s.title}`} aria-current={k === i}>
+            <button key={k} className={cn("w-full min-w-28 shrink-0 rounded border-2 text-left", k === i ? "border-[var(--accent)]" : "border-transparent hover:border-white/20")} onClick={() => setIdx(k)} onDoubleClick={() => present(k)} aria-label={`Slide ${k + 1}: ${s.title}`} aria-current={k === i}>
               <div className="pointer-events-none"><SlideView slide={s} deck={deck} scale={0.22} /></div>
               <div className="truncate px-1 text-[10px] text-[var(--muted)]">{k + 1}. {s.title}</div>
             </button>
@@ -214,7 +214,7 @@ export default function Impress({ args, win }: AppProps) {
                 <label className="grid gap-0.5"><span className="text-[var(--muted)]">{slide.layout === "quote" ? "Quote" : "Subtitle"}</span><input className="os-input" value={slide.subtitle ?? ""} onChange={(e) => setSlide({ subtitle: e.target.value })} /></label>
               )}
               {slide.layout !== "title" && slide.layout !== "section" && slide.layout !== "quote" && (
-                <div className={cn("grid gap-2", slide.layout === "two" && "sm:grid-cols-2")}>
+                <div className={cn("grid gap-2", slide.layout === "two" && "@min-[621px]:grid-cols-2")}>
                   <label className="grid gap-0.5"><span className="text-[var(--muted)]">Bullets (one per line; indent with two spaces)</span><textarea className="os-input min-h-[110px] font-mono text-[12px]" value={bulletsToText(slide.bullets)} onChange={(e) => setSlide({ bullets: textToBullets(e.target.value) })} onKeyDown={(e) => { if (e.key === "Tab") { e.preventDefault(); const t = e.currentTarget; const s0 = t.selectionStart; t.setRangeText("  ", s0, s0, "end"); setSlide({ bullets: textToBullets(t.value) }); } }} /></label>
                   {slide.layout === "two" && <label className="grid gap-0.5"><span className="text-[var(--muted)]">Right column</span><textarea className="os-input min-h-[110px] font-mono text-[12px]" value={bulletsToText(slide.right)} onChange={(e) => setSlide({ right: textToBullets(e.target.value) })} /></label>}
                 </div>
@@ -224,7 +224,7 @@ export default function Impress({ args, win }: AppProps) {
           </div>
         </div>
         {showAi && (
-          <AiPanel
+          <AiPanel onClose={() => setShowAi(false)}
             title="Deck assistant" busy={ai.busy} error={ai.error} partial={ai.partial} provider={ai.provider} model={ai.model} onStop={ai.stop}
             placeholder="Topic for a whole new deck, e.g. 'a 7-slide pitch for a bakery app'"
             onFree={(t) => void makeDeck(t)}

@@ -1,7 +1,7 @@
 /* The command palette over files: what is found, in what order, and that none of it is lost. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findFiles, rankCommands } from "../.test-build/palette-search.js";
+import { findFiles, isLoose, rankCommands } from "../.test-build/palette-search.js";
 
 let clock = 0;
 const file = (path, content = "") => ({ path, name: path.split("/").pop(), kind: "file", content, updatedAt: ++clock });
@@ -56,4 +56,36 @@ test("a content match survives ranking, below every name match, and past the lim
 test("labels still rank by how well they match", () => {
   const out = rankCommands([{ label: "Dark blue wallpaper" }, { label: "Dock position: left" }], "dkl").map((c) => c.label);
   assert.equal(out[0], "Dock position: left");
+});
+
+/* ── a word that is somewhere must beat letters that are everywhere ── */
+
+const app = (name, hint = "") => ({ label: `Open ${name}`, hint });
+const APPS = [app("Agent Console", "Claude Code, Codex, Kimi Code, Gemini CLI and your shell, running on your computer, in real terminals."), app("AIOS Chat"), app("Calculator"), app("Calendar"), app("Clock"), app("Files"), app("Focus"), app("Chat"), app("Chat Compare")];
+const labels = (q, extra = []) => rankCommands([...APPS, ...extra], q).map((c) => c.label);
+
+test("a word inside a saved note comes before an app that only has its letters scattered about", () => {
+  const note = { label: "garden", line: "Plant the crocus bulbs" };
+  assert.ok(labels("crocus").includes("Open Agent Console") && APPS.every((a) => isLoose(a, "crocus")));
+  assert.equal(labels("crocus", [note])[0], "garden");
+});
+
+test("the order: the name, its beginning, a word in it, letters in a row, a match inside, scattered letters", () => {
+  const note = { label: "n", line: "chat" };
+  assert.deepEqual(labels("chat", [note]).slice(0, 4), ["Open Chat", "Open Chat Compare", "Open AIOS Chat", "n"]);
+  assert.deepEqual(labels("ocus", [note]).slice(0, 2), ["Open Focus", "n"]);
+  assert.equal(labels("codex", [note])[0], "Open Agent Console", "a whole word in the description counts too");
+});
+
+test("two letters of an app still find it, whether they begin it or begin its words", () => {
+  const note = { label: "n", line: "ac ca cl fi" };
+  assert.equal(labels("ac", [note])[0], "Open Agent Console");
+  assert.deepEqual(labels("ca", [note]).slice(0, 2).sort(), ["Open Calculator", "Open Calendar"]);
+  assert.equal(labels("cl", [note])[0], "Open Clock");
+  assert.equal(labels("fi", [note])[0], "Open Files");
+});
+
+test("several words find a command in any order", () => {
+  const out = rankCommands([{ label: "Dock position: right" }, { label: "Dock position: left" }], "left dock");
+  assert.deepEqual(out.map((c) => c.label), ["Dock position: left"]);
 });

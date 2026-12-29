@@ -26,6 +26,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 // fileURLToPath, not .pathname: this project lives under a directory with a
 // space in its name, and .pathname hands back "%20" which every fs call then
@@ -382,6 +383,17 @@ const lineAt = (src, index) => src.slice(0, index).split("\n").length;
   const cur = existsSync(join(SRC, "lib/bridge-daemon-source.ts")) ? read(join(SRC, "lib/bridge-daemon-source.ts")) : "";
   if (cur !== generated) problems.push("src/lib/bridge-daemon-source.ts is stale: run node scripts/gen-bridge.mjs");
   else notes.push("bridge daemon and its generated copy agree");
+}
+
+/* ── The browser checks parse ────────────────────────────────────────────────
+   They run only where there is a browser and a build, so a slip in one is otherwise found late. */
+{
+  const checks = readdirSync(join(ROOT, "e2e")).filter((f) => f.endsWith(".mjs"));
+  for (const f of checks) {
+    const r = spawnSync(process.execPath, ["--check", join(ROOT, "e2e", f)], { encoding: "utf8" });
+    if (r.status !== 0) problems.push(`e2e/${f} does not parse: ${r.stderr.split("\n").find((l) => /Error/.test(l)) ?? "unknown error"}`);
+  }
+  notes.push(`${checks.length} browser check files parse`);
 }
 
 /* ── Report ──────────────────────────────────────────────────────────────── */

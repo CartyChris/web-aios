@@ -10,6 +10,7 @@ import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
 import { relevant } from "@/lib/recall";
 import { KINDS, type Memory } from "@/lib/vault";
 import { takeTags } from "@/lib/tasks";
+import { useAsked, useReveal } from "./_asked";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
@@ -24,7 +25,7 @@ import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
    automatic, because silently forgetting is worse than remembering too much.
    ──────────────────────────────────────────────────────────────────────────── */
 
-export default function Vault({}: AppProps) {
+export default function Vault({ args, win }: AppProps) {
   const vault = useVault();
   const [tab, setTab] = useState("stream");
   const [input, setInput] = useState("");
@@ -105,6 +106,13 @@ Rules:
   }, [q, vault.memories]);
 
   const streamRef = useRef<HTMLDivElement>(null);
+  // Show one memory, whatever the list was filtered to: { id }.
+  const [found, reveal] = useReveal(streamRef, "data-memory-id");
+  useAsked({ win, args }, useCallback((id: string) => {
+    if (!useVault.getState().memories.some((m) => m.id === id)) return;
+    setTab("stream"); setFilter("all"); setQ("");
+    reveal(id);
+  }, [reveal]), "id");
   // Removing a memory is permanent in the store, so the last one removed can be put back.
   const [undo, setUndo] = useState<{ m: Memory; index: number } | null>(null);
   const forget = useCallback((m: Memory) => {
@@ -211,7 +219,7 @@ Rules:
                 </div>
               )}
               {filtered.map((m) => (
-                <div key={m.id} data-memory-id={m.id} className={cn("os-card !py-2", m.kind === "reflection" && "!border-[var(--accent2)]")}>
+                <div key={m.id} data-memory-id={m.id} className={cn("os-card !py-2", m.kind === "reflection" && "!border-[var(--accent2)]", found === m.id && "ring-2 ring-[var(--accent)]")}>
                   <div className="flex items-start gap-2">
                     <span className="os-chip mt-0.5 shrink-0 !px-1.5 !py-0 !text-[9.5px]">{m.kind}</span>
                     <div className="min-w-0 flex-1">

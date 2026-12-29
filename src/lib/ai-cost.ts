@@ -101,3 +101,11 @@ export function fitsBudget(o: { prices: Price[]; sent: string; maxTokens: number
   const leftUsd = o.budgetUsd > 0 ? Math.max(0, o.budgetUsd - o.spentUsd) : Infinity;
   return { ok: worstUsd <= leftUsd, worstUsd, leftUsd };
 }
+
+/** What sending this text costs by itself, when that is already more than what is left, or null when
+ *  it may go out. The answer is not counted: its length is not known. A local model is never refused. */
+export function overBudget(o: { price: Price; sent: string; spentUsd: number; budgetUsd: number }): { costUsd: number; leftUsd: number } | null {
+  if (o.price.source === "local" || !(o.budgetUsd > 0)) return null;
+  const costUsd = costOf(o.price, estimateTokens(o.sent), 0), leftUsd = Math.max(0, o.budgetUsd - o.spentUsd);
+  return costUsd > leftUsd ? { costUsd, leftUsd } : null;
+}

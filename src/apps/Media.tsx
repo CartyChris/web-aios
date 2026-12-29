@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppProps } from "@/kernel/types";
-import { abCycle, abNext, clampRate, keyAction, resumeAt, type AbLoop } from "@/lib/mediactl";
-import { Empty } from "./_ui";
+import { abCycle, abNext, clampRate, keyAction, mediaKind, notePosition, readPositions, resumeAt, type AbLoop } from "@/lib/mediactl";
+import { Empty, ErrorNote } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 
@@ -22,17 +22,10 @@ const RESUME_KEY = "webaios.media.resume.v1";
 const fileKey = (f: File) => `${f.name}|${f.size}`;
 
 function readResume(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(RESUME_KEY) || "{}") as Record<string, number>; } catch { return {}; }
+  try { return readPositions(localStorage.getItem(RESUME_KEY)); } catch { return {}; }
 }
 function writeResume(key: string, t: number) {
-  try {
-    const all = readResume();
-    all[key] = Math.round(t);
-    // Most recent 200 only: a list that never shrinks is a quota problem later.
-    const keys = Object.keys(all);
-    if (keys.length > 200) for (const k of keys.slice(0, keys.length - 200)) delete all[k];
-    localStorage.setItem(RESUME_KEY, JSON.stringify(all));
-  } catch { /* storage full or blocked: resume is a convenience */ }
+  try { localStorage.setItem(RESUME_KEY, JSON.stringify(notePosition(readResume(), key, t))); } catch { /* storage full or blocked: resume is a convenience */ }
 }
 
 const fmt = (t: number) => {
@@ -47,6 +40,9 @@ export default function Media({}: AppProps) {
   const [rate, setRate] = useState(1);
   const [loop, setLoop] = useState<AbLoop>({ a: null, b: null });
   const [resumedFrom, setResumedFrom] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  /** The track being loaded should start by itself: the one before it was playing. */
+  const playOn = useRef(false);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -56,7 +52,7 @@ export default function Media({}: AppProps) {
   const current = queue[index] ?? null;
   const src = current?.url ?? null;
   const name = current?.file.name ?? "";
-  const isVideo = current?.file.type.startsWith("video") ?? false;
+  const isVideo = current ? mediaKind(current.file.name, current.file.type) === "video" : false;
 
   /** Each track gets a fresh <audio>/<video> (keyed by URL), and an analyser
    *  is bound to one element for life. Without this reset the visualizer
@@ -68,8 +64,10 @@ export default function Media({}: AppProps) {
   }, []);
 
   const load = useCallback((files: File[]) => {
-    const media = files.filter((f) => f.type.startsWith("audio") || f.type.startsWith("video"));
+    const media = files.filter((f) => mediaKind(f.name, f.type));
+    setError(files.length > media.length ? (media.length ? `${files.length - media.length} of ${files.length} files are not audio or video, so they were left out.` : "That is not an audio or video file.") : null);
     if (!media.length) return;
+    playOn.current = false;
     resetAnalyser();
     setQueue((q) => {
       for (const it of q) URL.revokeObjectURL(it.url);
@@ -126,12 +124,18 @@ export default function Media({}: AppProps) {
 
   useEffect(() => () => { cancelAnimationFrame(rafRef.current); audioCtxRef.current?.close(); }, []);
 
-  const go = useCallback((delta: number) => {
-    if (!queue.length) return;
+  const show = useCallback((to: number, play: boolean) => {
+    playOn.current = play;
     resetAnalyser();
-    setIndex((i) => (i + delta + queue.length) % queue.length);
+    setIndex(to);
     setLoop({ a: null, b: null });
-  }, [queue.length, resetAnalyser]);
+    setError(null);
+  }, [resetAnalyser]);
+  const playing = () => Boolean(mediaRef.current && !mediaRef.current.paused);
+  const go = (delta: number) => { if (queue.length > 1) show((index + delta + queue.length) % queue.length, playing()); };
+  // A queue plays through and stops after its last track.
+  const onEnded = () => { if (index < queue.length - 1) show(index + 1, true); };
+  const onError = () => setError(`${name} could not be played. This browser may not support its format.`);
 
   const onLoaded = () => {
     const el = mediaRef.current;
@@ -140,6 +144,8 @@ export default function Media({}: AppProps) {
     const at = resumeAt(readResume()[fileKey(current.file)], el.duration);
     if (at > 0) el.currentTime = at;
     setResumedFrom(at);
+    if (playOn.current) void el.play().catch(() => { /* the browser wants a press first; the controls are there */ });
+    playOn.current = false;
   };
 
   const onTime = () => {
@@ -161,7 +167,9 @@ export default function Media({}: AppProps) {
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest("input,textarea,select")) return;
+    const on = e.target as HTMLElement;
+    // A shortcut of the browser or the desktop is not ours, and Space on a button presses that button.
+    if (e.metaKey || e.ctrlKey || e.altKey || on.closest("input,textarea,select") || (e.key === " " && on.closest("button"))) return;
     const a = keyAction(e.key, e.shiftKey);
     const el = mediaRef.current;
     if (!a || !el) return;
@@ -196,7 +204,7 @@ export default function Media({}: AppProps) {
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
         <label className="os-btn !py-1 text-[11px]">
           Open files
-          <input type="file" accept="audio/*,video/*" multiple hidden onChange={(e) => load(Array.from(e.target.files ?? []))} />
+          <input type="file" accept="audio/*,video/*" multiple hidden onChange={(e) => { const files: File[] = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) load(files); }} />
         </label>
         {queue.length > 1 && (
           <>
@@ -211,7 +219,7 @@ export default function Media({}: AppProps) {
         {src && (
           <>
             <select className="os-input !w-auto !py-0.5 text-[11px]" value={rate} onChange={(e) => setSpeed(Number(e.target.value))} aria-label="Playback speed">
-              {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3].map((r) => <option key={r} value={r}>{r}x</option>)}
+              {[...new Set([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, rate])].sort((a, b) => a - b).map((r) => <option key={r} value={r}>{r}x</option>)}
             </select>
             <button
               className={cn("os-btn !py-1 text-[11px]", loop.a !== null && "!border-[var(--accent)]")}
@@ -226,16 +234,17 @@ export default function Media({}: AppProps) {
         )}
       </div>
 
+      <ErrorNote error={error} onDismiss={() => setError(null)} />
       {!src ? (
         <Empty icon="media" title="No media loaded" body="Open audio or video files, or drag several into this window to play them as a queue. Files stay on your device — nothing is uploaded. Each file resumes where you left it." />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 p-2.5">
           {isVideo ? (
-            <video key={src} ref={mediaRef as React.RefObject<HTMLVideoElement>} src={src} controls onPlay={attachAnalyser} onLoadedMetadata={onLoaded} onTimeUpdate={onTime} onEnded={() => queue.length > 1 && go(1)} className="min-h-0 flex-1 rounded-[var(--radius)] bg-black" />
+            <video key={src} ref={mediaRef as React.RefObject<HTMLVideoElement>} src={src} controls onPlay={attachAnalyser} onLoadedMetadata={onLoaded} onTimeUpdate={onTime} onEnded={onEnded} onError={onError} className="min-h-0 flex-1 rounded-[var(--radius)] bg-black" />
           ) : (
             <>
               <canvas ref={canvasRef} className="min-h-0 flex-1 rounded-[var(--radius)]" style={{ background: "color-mix(in srgb, var(--bg) 60%, transparent)" }} />
-              <audio key={src} ref={mediaRef as React.RefObject<HTMLAudioElement>} src={src} controls onPlay={attachAnalyser} onLoadedMetadata={onLoaded} onTimeUpdate={onTime} onEnded={() => queue.length > 1 && go(1)} className="w-full" />
+              <audio key={src} ref={mediaRef as React.RefObject<HTMLAudioElement>} src={src} controls onPlay={attachAnalyser} onLoadedMetadata={onLoaded} onTimeUpdate={onTime} onEnded={onEnded} onError={onError} className="w-full" />
             </>
           )}
           {resumedFrom > 0 && <div className="text-[11px] text-[var(--muted)]">Resumed at {fmt(resumedFrom)}.</div>}
@@ -243,7 +252,7 @@ export default function Media({}: AppProps) {
             <ol className="max-h-32 overflow-y-auto text-[11.5px]" aria-label="Queue">
               {queue.map((q, i) => (
                 <li key={q.url}>
-                  <button className={cn("w-full truncate rounded px-1.5 py-0.5 text-left", i === index ? "bg-[var(--accent)]/16" : "hover:bg-[var(--hover)]")} onClick={() => { if (i !== index) resetAnalyser(); setIndex(i); setLoop({ a: null, b: null }); }}>
+                  <button className={cn("w-full truncate rounded px-1.5 py-0.5 text-left", i === index ? "bg-[var(--accent)]/16" : "hover:bg-[var(--hover)]")} onClick={() => { if (i !== index) show(i, playing()); }}>
                     {i + 1}. {q.file.name}
                   </button>
                 </li>

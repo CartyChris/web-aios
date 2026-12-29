@@ -59,3 +59,26 @@ test("shuffle with one track and repeat plays it again; moveItem clamps", () => 
   assert.deepEqual(moveItem(["a", "b", "c"], 2, 5), ["a", "b", "c"].slice(0, 2).concat("c"));
   assert.deepEqual(moveItem(["a", "b", "c"], 2, -2), ["c", "a", "b"]);
 });
+
+import { mediaKind, notePosition, readPositions } from "../.test-build/mediactl.js";
+
+test("the file played last is the last to be forgotten", () => {
+  let all = {};
+  for (const k of ["a", "b", "c"]) all = notePosition(all, k, 10, 3);
+  all = notePosition(all, "a", 20.4, 3); // played again
+  all = notePosition(all, "d", 5, 3);
+  assert.deepEqual(all, { c: 10, a: 20, d: 5 });
+});
+
+test("saved positions that are not positions are ignored", () => {
+  for (const bad of [null, "null", "7", "{oops", '{"a":"x","b":-1,"c":null}']) assert.deepEqual(readPositions(bad), {}, String(bad));
+  assert.deepEqual(readPositions('{"a|1":12}'), { "a|1": 12 });
+});
+
+test("a file without a type is known by its name", () => {
+  assert.equal(mediaKind("Talk.MKV", ""), "video");
+  assert.equal(mediaKind("song.flac", ""), "audio");
+  assert.equal(mediaKind("x.bin", "video/mp4"), "video");
+  assert.equal(mediaKind("notes.txt", "text/plain"), null);
+  assert.equal(mediaKind("mp3", "application/zip"), null);
+});

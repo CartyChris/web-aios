@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
-import { compass, forecastUrl, readForecast, readPlaces, searchUrl, type Forecast, type Place, type Sky } from "@/lib/weather";
+import { compass, forecastUrl, readForecast, readPlaces, searchUrl, sunUp, type Forecast, type Place, type Sky } from "@/lib/weather";
 import { Icon } from "@/shell/icons";
 import { ErrorNote, Empty, Spinner } from "./_ui";
 import { cn } from "@/lib/cn";
@@ -35,20 +35,26 @@ const GLOW: Record<Sky, string> = { clear: "#2b7fd4", partly: "#3d78b5", cloud: 
 
 export default function Weather(_: AppProps) {
   void _;
-  const { places, at, metric: chosen, set } = useWeather();
+  const { places, at: chosenAt, metric: chosen, set } = useWeather();
+  // Another tab may have removed places since this one was picked.
+  const at = Math.min(chosenAt, Math.max(0, places.length - 1));
   const [guess] = useState(() => !/-(US|LR|MM)\b/.test(navigator.language));
   const metric = chosen ?? guess, here = places[at];
   const [got, setGot] = useState<{ key: string; f?: Forecast; err?: string } | null>(null);
   const [find, setFind] = useState(""), [hits, setHits] = useState<Place[] | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [turn, setTurn] = useState(0);
-  const key = here ? `${here.lat},${here.lon},${metric},${turn}` : "", f = got?.key === key ? got.f : undefined;
+  const key = here ? `${here.lat},${here.lon},${metric}` : "", f = got?.key === key ? got.f : undefined;
 
   useEffect(() => {
     if (!key) return;
     const ac = new AbortController(), [lat, lon] = key.split(",").map(Number);
     fetch(forecastUrl(lat, lon, metric), { signal: ac.signal }).then(async (r) => { if (!r.ok) throw new Error(`The weather service answered ${r.status}.`); return readForecast(await r.json()); })
-      .then((x) => setGot({ key, f: x }), (e: Error) => { if (e.name !== "AbortError") setGot({ key, err: e instanceof TypeError ? "The weather service could not be reached. Check the connection and try again." : e.message }); });
+      .then((x) => setGot({ key, f: x }), (e: Error) => { if (e.name === "AbortError") return;
+        const err = e instanceof TypeError ? "The weather service could not be reached. Check the connection and try again." : e.message;
+        // A refresh that fails keeps the forecast that is on screen, which says how old it is.
+        setGot((g) => ({ key, f: g?.key === key ? g.f : undefined, err }));
+      });
     return () => ac.abort();
-  }, [key, metric]);
+  }, [key, metric, turn]);
   // Fresh every quarter hour while it is open and looked at.
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) setTurn((n) => n + 1); }, 900_000); return () => clearInterval(t); }, []);
 
@@ -73,7 +79,7 @@ export default function Weather(_: AppProps) {
         <button className="os-btn !py-1 text-[11.5px]" onClick={locate} title="Rounded to about a kilometre before it is sent">My location</button>
         <button className="os-btn !py-1 text-[11.5px]" onClick={() => set({ metric: !metric })} aria-label={`Units: ${metric ? "Celsius" : "Fahrenheit"}`}>{metric ? "°C" : "°F"}</button>
       </div>
-      <ErrorNote error={err ?? (got?.key === key ? got.err ?? null : null)} onDismiss={() => { setErr(null); setTurn(turn + 1); }} />
+      <ErrorNote error={err ?? (got?.key === key ? got.err ?? null : null)} onDismiss={() => { setErr(null); setGot((g) => g && { ...g, err: undefined }); setTurn(turn + 1); }} />
       {hits && <div className="grid gap-0.5 border-b border-[var(--border)] p-1.5">{hits.length ? hits.map((p) => <button key={`${p.lat}${p.lon}`} className="rounded px-2 py-1.5 text-left text-[12.5px] hover:bg-[var(--hover)]" onClick={() => add(p)}>{p.name} <span className="text-[var(--muted)]">{p.region}</span></button>) : <span className="p-1 text-[12px] text-[var(--muted)]">No place by that name.</span>}</div>}
       {places.length > 0 && <div className="flex shrink-0 gap-1 overflow-x-auto px-2.5 py-1.5">{places.map((p, i) => (
         <span key={`${p.lat}${p.lon}`} className={cn("flex shrink-0 items-center rounded-full border border-[var(--border)] text-[11.5px]", i === at && "border-[var(--accent)] bg-[var(--hover)]")}>
@@ -81,13 +87,13 @@ export default function Weather(_: AppProps) {
           <button className="py-1 pl-0.5 pr-2 opacity-60 hover:opacity-100" aria-label={`Remove ${p.name}`} onClick={() => set({ places: places.filter((_, k) => k !== i), at: Math.max(0, at > i || at === places.length - 1 ? at - 1 : at) })}><Icon name="close" size={9} /></button>
         </span>))}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
-        {!here ? <Empty icon="partly" title="Where are you?" body="Search for a place, or share your location." /> : !f ? (got?.key === key ? null : <div className="grid h-40 place-items-center"><Spinner label="Looking outside" /></div>) : (
+        {!here ? <Empty icon="partly" title="Where are you?" body="Search for a place, or share your location." /> : !f ? (got?.key === key && got.err ? null : <div className="grid h-40 place-items-center"><Spinner label="Looking outside" /></div>) : (
           <div className="weather-in mx-auto grid max-w-3xl gap-2.5">
             <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-[var(--radius)] p-4 text-white" style={{ background: `linear-gradient(160deg, ${f.isDay ? GLOW[f.sky] : "#17213f"}, ${f.isDay ? "#9cc6ea" : "#39457a"})` }}>
               <SkyArt sky={f.sky} day={f.isDay} size={112} />
               <div><div className="text-[14px] font-medium">{here.name}</div><div className="text-[58px] font-semibold leading-none tabular-nums">{T(f.temp)}</div><div className="text-[13.5px]">{f.words}, feels like {T(f.feels)}</div></div>
             </div>
-            <div className="os-card !p-2"><div className="os-label mb-1">Next 24 hours</div><div className="flex gap-1 overflow-x-auto pb-1">{f.hours.map((h, i) => <div key={h.t} className="grid w-12 shrink-0 justify-items-center gap-0.5 text-[11px] tabular-nums"><span className="text-[var(--muted)]">{i ? hour(h.t) : "Now"}</span><SkyArt sky={h.sky} size={30} day={Number(h.t.slice(11, 13)) > 5 && Number(h.t.slice(11, 13)) < 19} /><b>{T(h.temp)}</b><span className="h-3.5 text-[10px] text-[#5cb3ff]">{h.rain >= 10 ? `${h.rain}%` : ""}</span></div>)}</div></div>
+            <div className="os-card !p-2"><div className="os-label mb-1">Next 24 hours</div><div className="flex gap-1 overflow-x-auto pb-1">{f.hours.map((h, i) => <div key={h.t} className="grid w-12 shrink-0 justify-items-center gap-0.5 text-[11px] tabular-nums"><span className="text-[var(--muted)]">{i ? hour(h.t) : "Now"}</span><SkyArt sky={h.sky} size={30} day={sunUp(h.t, f.days)} /><b>{T(h.temp)}</b><span className="h-3.5 text-[10px] text-[#5cb3ff]">{h.rain >= 10 ? `${h.rain}%` : ""}</span></div>)}</div></div>
             <div className="os-card !p-2"><div className="os-label mb-1">The week</div>{f.days.map((d, i) => (
               <div key={d.date} className="grid grid-cols-[74px_30px_38px_34px_1fr_34px] items-center gap-1.5 py-0.5 text-[12px] tabular-nums">
                 <span>{i ? new Date(`${d.date}T12:00`).toLocaleDateString([], { weekday: "long" }) : "Today"}</span><SkyArt sky={d.sky} size={26} /><span className="text-[10.5px] text-[#5cb3ff]">{d.rain >= 10 ? `${d.rain}%` : ""}</span><span className="text-right text-[var(--muted)]">{T(d.lo)}</span>
