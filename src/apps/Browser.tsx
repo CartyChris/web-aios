@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "@/kernel/follow-tabs";
 import { useVFS, notifySaved } from "@/kernel/vfs";
+import { batchedStorage } from "@/kernel/storage";
+import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
 import { registerContextTarget } from "@/kernel/ctxmenu";
@@ -23,6 +25,7 @@ import { relTime } from "@/lib/format";
 import { SANDBOX_TOKENS, encodeTarget } from "@/lib/webproxy";
 import { bridgeFetch, useBridge } from "@/kernel/bridge";
 import { useLinux } from "@/kernel/linux";
+import { readSavedWindows, saveWindow, dropWindow, restoreTabs, wakePage, type SavedWindows } from "@/lib/browser-saved";
 import { createCloudDesk } from "@/lib/cloud-desk";
 import { computerSrcdoc, textSrcdoc, readComputerNav } from "@/lib/computer-page";
 import {
@@ -127,6 +130,20 @@ export const useBrowserData = create<BrowserData>()(
 );
 followTabs(useBrowserData);
 
+/** Each window's tabs, for the next time this page loads (lib/browser-saved.ts). */
+const useBrowserTabs = create<{ windows: SavedWindows }>()(
+  persist(
+    () => ({ windows: {} }),
+    { name: "webaios.browsertabs.v1", storage: batchedStorage(), merge: (raw) => ({ windows: readSavedWindows((raw as { windows?: unknown } | undefined)?.windows) }) },
+  ),
+);
+followTabs(useBrowserTabs);
+
+function setSavedWindows(change: (w: SavedWindows) => SavedWindows) {
+  const { windows } = useBrowserTabs.getState(), next = change(windows);
+  if (next !== windows) useBrowserTabs.setState({ windows: next });
+}
+
 function engineTemplate(d: Pick<BrowserData, "engineId" | "customEngine">): string {
   if (d.engineId === "custom" && validTemplate(d.customEngine)) return d.customEngine;
   return engineById(d.engineId).template;
@@ -183,7 +200,11 @@ export default function Browser({ args, win }: AppProps) {
   const settings = useSettings();
   const data = useBrowserData();
   const cloudKey = settings.ai.keys[CLOUD_PROVIDER] ?? "";
+  const [restored] = useState(() => restoreTabs(useBrowserTabs.getState().windows, win.id, () => newId("tab")));
+  /** Restored tabs nobody has looked at yet. Their pages load on the first look. */
+  const [asleep, setAsleep] = useState<ReadonlySet<string>>(() => new Set(restored?.tabs.map((t) => t.id)));
   const [tabsState, setTabs] = useState<TabsState>(() => {
+    if (restored) return restored;
     // A window opened by web_open starts in the mode that call is shown in (modeForOpen, below).
     const t = initialTabs(newId("tab"), (args?.url as string) ?? "");
     const m = modeForOpen(args);
@@ -205,6 +226,9 @@ export default function Browser({ args, win }: AppProps) {
   const timers = useRef(new Set<number>());
   const tabsRef = useRef(tabsState);
   useEffect(() => { tabsRef.current = tabsState; }, [tabsState]);
+  useEffect(() => { setSavedWindows((w) => saveWindow(w, win.id, tabsState, Date.now())); }, [win.id, tabsState]);
+  // A closed window is not kept: only one that was open when the page went away comes back.
+  useEffect(() => () => { if (!useWM.getState().windows.some((w) => w.id === win.id)) setSavedWindows((w) => dropWindow(w, win.id)); }, [win.id]);
   const [problems, setProblems] = useState<Record<string, { url: string; problem: Problem } | undefined>>({});
   /** tab -> the address whose panel the person hid. */
   const [dismissed, setDismissed] = useState<Record<string, string>>({});
@@ -406,8 +430,20 @@ export default function Browser({ args, win }: AppProps) {
     if (next === tab) return;
     updateTab(tab.id, () => next);
     const e = currentEntry(next);
-    if (e) void show(tab.id, e.url, e.view);
-  }, [tab, updateTab, show]);
+    // Back is no reason to start a paid session: a stopped cloud page offers Reconnect instead.
+    if (e && (e.view !== "cloud" || cloud)) void show(tab.id, e.url, e.view);
+  }, [tab, cloud, updateTab, show]);
+
+  // The first look at a restored tab, whichever way it came to the front.
+  useEffect(() => {
+    if (!asleep.has(tab.id)) return;
+    const id = setTimeout(() => {
+      setAsleep((s) => new Set([...s].filter((x) => x !== tab.id)));
+      const e = wakePage(tab);
+      if (e) void show(tab.id, e.url, e.view);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [asleep, tab, show]);
 
   const reload = useCallback(() => {
     if (current?.view === "youtube") setYtNonce((n) => ({ ...n, [tab.id]: (n[tab.id] ?? 0) + 1 }));
@@ -494,9 +530,10 @@ export default function Browser({ args, win }: AppProps) {
   useEffect(() => {
     if (startShown.current) return;
     startShown.current = true;
+    if (restored) return;
     const url = openRequest(args, win.createdAt, Date.now());
     if (url) setPending({ tabId: tabsState.activeId, url });
-  }, [args, win.createdAt, tabsState.activeId]);
+  }, [args, win.createdAt, tabsState.activeId, restored]);
 
   useEffect(() => {
     if (!pending) return;
@@ -896,7 +933,7 @@ export default function Browser({ args, win }: AppProps) {
         {/* Frame and web tabs stay mounted while hidden, so switching tabs does not reload them. */}
         {tabsState.tabs.map((t) => {
           const e = currentEntry(t);
-          if (!e || (e.view !== "frame" && e.view !== "web" && e.view !== "computer")) return null;
+          if (!e || asleep.has(t.id) || (e.view !== "frame" && e.view !== "web" && e.view !== "computer")) return null;
           const hidden = t.id !== tab.id;
           const n = reloads[t.id] ?? 0;
           if (e.view === "computer") {
@@ -972,7 +1009,7 @@ export default function Browser({ args, win }: AppProps) {
 
         {tabsState.tabs.map((t) => {
           const e = currentEntry(t);
-          if (!e || e.view !== "youtube") return null;
+          if (!e || asleep.has(t.id) || e.view !== "youtube") return null;
           return (
             <YouTubeView
               key={`y${t.id}`}
@@ -1029,12 +1066,19 @@ export default function Browser({ args, win }: AppProps) {
                 </button>
               </div>
               <p className="text-[10.5px] text-[var(--muted)]">A deployment can instead set STEEL_API_KEY on the server.</p>
-              {cloudKey && !needsKey && <p className="text-[10.5px]">Key saved. Enter an address above to start a session.</p>}
+              {!needsKey && current && (
+                <button className="os-btn min-h-[28px] text-[11px]" onClick={() => void show(tab.id, current.url, "cloud")}>Reconnect with the server&apos;s key</button>
+              )}
             </div>
           </div>
         )}
         {view === "cloud" && !cloud && !busy && cloudKey && !needsKey && (
-          <Empty icon="browser" title="No cloud session" body="Enter an address and press Go to start a remote browser session." />
+          <Empty
+            icon="browser"
+            title="Cloud session stopped"
+            body="Reconnect opens this page in a new session, which uses your Steel credits until you stop it."
+            action={current && <button className="os-btn min-h-[40px]" data-variant="primary" onClick={() => void show(tab.id, current.url, "cloud")}>Reconnect</button>}
+          />
         )}
         {view === "reader" && reader && !busy && (
           <div ref={readerBox} className="h-full overflow-y-auto p-4">
