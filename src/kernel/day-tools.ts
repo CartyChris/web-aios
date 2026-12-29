@@ -70,8 +70,8 @@ function tell(change: DayChange, before: readonly Item[], s: Store, notice: { ti
 /** What is going, waiting, or was cut off. */
 async function unfinishedRuns(): Promise<string[]> {
   const STATE = { running: "running", blocked: "waiting for the user", timeout: "timed out waiting for the user" } as Record<string, string>;
-  // The chat that asks is itself a running job.
-  const out = useJobs.getState().jobs.filter((j) => j.kind !== "load" && (isActive(j) || j.status === "timeout") && !(j.status === "running" && j.title.startsWith("AIOS Chat:"))).map((j) => `${j.title} (${STATE[j.status]})`);
+  // The chat or automation that asks is itself a running job.
+  const out = useJobs.getState().jobs.filter((j) => j.kind !== "load" && (isActive(j) || j.status === "timeout") && !(j.status === "running" && /^(AIOS Chat|Automation):/.test(j.title))).map((j) => `${j.title} (${STATE[j.status]})`);
   try {
     const loop = await import("./looprun");
     await loop.refreshSaved();

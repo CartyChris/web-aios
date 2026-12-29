@@ -53,7 +53,7 @@ export const PARTS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "windows", label: "Open windows" },
   { id: "browser", label: "Bookmarks and browsing history" },
   { id: "research", label: "Atlas and Signals" },
-  { id: "agents", label: "Agent plans, runs and triggers" },
+  { id: "agents", label: "Automations, agent plans, runs and triggers" },
   { id: "servers", label: "Tool servers (MCP)" },
   { id: "paint", label: "Paint pictures in progress" },
   { id: "making", label: "3D assets, beats and media decks" },
@@ -90,7 +90,7 @@ export const CATALOGUE: readonly StoreEntry[] = [
   { key: "webaios.intel.v1", part: "research", count: ["signals", "signal", "signals"], lists: ["signals", "feeds", "watches"] },
   { key: "webaios.deepwork.v1", part: "agents", count: ["plans", "plan", "plans"], lists: ["plans"] },
   { key: "webaios.harness.v1", part: "agents", count: ["runs", "run", "runs"], lists: ["runs", "dods", "tasks"] },
-  { key: "webaios.triggers.v1", part: "agents", count: ["triggers", "trigger", "triggers"], lists: ["triggers", "attempts"] },
+  { key: "webaios.triggers.v1", part: "agents", count: ["triggers", "automation or trigger", "automations and triggers"], lists: ["triggers", "attempts"] },
   { key: "webaios.swarmhistory.v1", part: "agents", count: ["past", "swarm result", "swarm results"], lists: ["past"] },
   { key: "webaios.mcp.v1", part: "servers", count: ["servers", "server", "servers"], lists: ["servers"], secrets: ["servers.*.token", "servers.*.headers"] },
   { key: "webaios.assets.v1", part: "making", count: ["assets", "asset", "assets"], lists: ["assets"] },
@@ -434,7 +434,11 @@ function withOwn(key: string, v: Obj, now: unknown): Obj {
     }) } };
   }
   // Agents that start by themselves cost money: that is switched on by hand, in each browser.
-  if (key === "webaios.triggers.v1") return { ...v, state: { ...state, armed: mine.armed === true } };
+  // Automations come back switched off one by one as well, with no run left to go on with and none to catch up on.
+  if (key === "webaios.triggers.v1") {
+    const off = (t: unknown) => (isObj(t) && isObj(t.action) && t.action.kind !== "harness" ? { ...t, enabled: false, waiting: undefined, missedAt: undefined } : t);
+    return { ...v, state: { ...state, armed: mine.armed === true, ...(Array.isArray(state.triggers) ? { triggers: state.triggers.map(off) } : {}) } };
+  }
   return v;
 }
 /** A framed app's restored value, with the secrets this browser holds put back into its blanks. */

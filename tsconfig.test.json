@@ -232,6 +232,8 @@
     "src/lib/service-fetch.ts",
     "src/lib/browser-saved.ts",
     "src/lib/atlas-missions.ts",
-    "src/lib/search-all.ts"
+    "src/lib/search-all.ts",
+    "src/lib/automations.ts",
+    "src/lib/automation-starters.ts"
   ]
 }
