@@ -47,11 +47,13 @@ const safePath = (p: string) => p.replace(/^[./]+/, "").replace(/\.\.+/g, ".").r
 export function extractFiles(text: string): ExtractedFile[] {
   const out: ExtractedFile[] = [];
   const used = new Map<string, number>();
-  const re = /```([^\n`]*)\n([\s\S]*?)```/g;
+  // Closed only by a fence as long as the one that opened it: a README in a
+  // four-tick fence has three-tick blocks of its own.
+  const re = /(`{3,})([^\n`]*)\n([\s\S]*?)\1/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    const info = m[1] ?? "";
-    const body = m[2] ?? "";
+    const info = m[2] ?? "";
+    const body = m[3] ?? "";
     if (!body.trim()) continue;
     const lang = info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
     const hinted = nameHint(info, text.slice(Math.max(0, m.index - 200), m.index));
@@ -146,6 +148,30 @@ export interface JudgeVote {
   /** A probability, where the judge gives one (Jev's noul). */
   p?: number;
 }
+
+/** One finished round of the loop. */
+export interface LoopIteration extends PolicyIteration {
+  learning: string;
+  ms: number;
+  costUsd: number;
+  /** Who planned and who acted, so a mixed-model run is legible afterwards. */
+  planner?: string;
+  actor?: string;
+  /** The act step came back empty the first time and was retried. */
+  rescued?: boolean;
+  /** Every judge's vote, so a panel verdict can be read judge by judge. */
+  votes?: JudgeVote[];
+  /** Gauntlet: what the red team found, and the bar this round was held to. */
+  defects?: Defect[];
+  bar?: string;
+  /** The files in this iteration's result, so each round can be tried on its own. */
+  files?: ExtractedFile[];
+  /** The output did not fit in the saved copy (lib/loop-resume.ts). Not the same as an empty one. */
+  dropped?: true;
+}
+
+/** "round": another round may follow. "final": the rounds are over. */
+export type LoopPhase = "round" | "final";
 
 export type Severity = "high" | "medium" | "low";
 

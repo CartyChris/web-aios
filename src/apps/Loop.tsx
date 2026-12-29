@@ -1,21 +1,18 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useVFS, aiMark, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { useSettings } from "@/kernel/settings";
-import { useJobs } from "@/kernel/jobs";
+import { useLoopRun, startLoop, resumeLoop, stopLoop, refreshSaved, discardSaved, SOURCE_TEXT } from "@/kernel/looprun";
 import { useUserApps } from "@/kernel/userapps";
 import { PROVIDERS } from "@/lib/providers";
-import { runAgentLoop, type LoopIteration, type LoopResult, type LoopFile } from "@/lib/agent-loop";
-import { ask } from "@/lib/useAI";
+import type { LoopFile } from "@/lib/agent-loop";
+import { describeStopped, MAX_ROUNDS } from "@/lib/loop-resume";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { ModelRefreshButton } from "@/shell/ModelRefresh";
-import { jevDecider } from "@/lib/s1-os";
-import { EMULATED_SYSTEM, buildEmulatedPrompt, parseEmulatedReply } from "@/lib/s1/emulated";
-import type { Decider } from "@/lib/s1/types";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider } from "./_ui";
@@ -25,14 +22,13 @@ import { cn } from "@/lib/cn";
    Agent Loop: plan / act / verify / learn, ported from forge-harness-0.1.0.
 
    The loop itself lives in lib/agent-loop.ts so the harness router can run it
-   without this window. This file is the view: the objective, the price the
+   without this window, and the run in kernel/looprun.ts so closing the window
+   does not lose it. This file is the view: the objective, the price the
    user is willing to pay, an optional separate judge model, the live stream
    (including a reasoning model's thinking, which used to be invisible and made
    the panel look blank), every iteration, and the final result, which a run
    now always has.
    ──────────────────────────────────────────────────────────────────────────── */
-
-type Iteration = LoopIteration;
 
 interface LoopPrefs {
   priceCapUsd: number;
@@ -56,148 +52,99 @@ const useLoopPrefs = create<LoopPrefs>()(
   ),
 );
 
-const SOURCE_TEXT: Record<LoopResult["final"]["source"], { label: string; color: string; note: string }> = {
-  verified: { label: "verified", color: "var(--os-ok)", note: "An attempt the judge passed." },
-  "final-pass": { label: "final pass", color: "var(--accent)", note: "Written by the final pass from everything the loop learned. Not separately verified." },
-  "best-attempt": { label: "best attempt", color: "var(--os-warn)", note: "No attempt passed verification; this is the most substantial one." },
-  fallback: { label: "fallback report", color: "var(--os-danger)", note: "No model produced an artifact. This report says what happened and how to get one." },
-};
-
-/** The Jev judge: the real System One model when a TypeSafe key is saved,
- *  otherwise the judge model answering the same typed questions, labelled as
- *  an emulation so nobody mistakes self-reported probabilities for Jev's. */
-function makeJevJudge(key: string, provider: string | undefined, model: string | undefined, signal?: AbortSignal): Decider {
-  if (key) return jevDecider(key);
-  return {
-    kind: "emulated",
-    label: `emulated by ${model || useSettings.getState().ai.model}`,
-    decide: async ({ state, questions }) => {
-      const r = await ask({ messages: [{ role: "user", content: buildEmulatedPrompt(state, questions) }], system: EMULATED_SYSTEM, persona: false, temperature: 0, web: false, provider, model, signal, trace: { name: "loop-jev-emulated", role: "judge" } });
-      return { raw: parseEmulatedReply(r.text) ?? {}, costUsd: r.costUsd };
-    },
-  };
-}
-
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "loop";
 
 export default function Loop({ win }: AppProps) {
   const vfs = useVFS();
   const settings = useSettings();
   const prefs = useLoopPrefs();
-  const [objective, setObjective] = useState("");
-  const [dod, setDod] = useState("");
+  const { running, inputs, iterations, result, phase, live, spent, error, note, saved } = useLoopRun();
+  // A window opened on a run that is already going shows what that run was asked.
+  const [objective, setObjective] = useState(inputs?.objective ?? "");
+  const [dod, setDod] = useState(inputs?.dod ?? "");
+  const [maxIters, setMaxIters] = useState(inputs?.maxIters ?? 4);
   const [preview, setPreview] = useState<{ key: string; file: LoopFile } | null>(null);
   const lists = useModelCatalog((s) => s.lists);
   const typesafeKey = useSettings((s) => s.ai.keys.typesafe ?? "");
-  const [iterations, setIterations] = useState<Iteration[]>([]);
-  const [result, setResult] = useState<LoopResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [phase, setPhase] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [maxIters, setMaxIters] = useState(4);
-  const [live, setLive] = useState<{ text: string; reasoning: string }>({ text: "", reasoning: "" });
-  const [spent, setSpent] = useState(0);
   const [showJudge, setShowJudge] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  // The boxes can be edited while a run goes on; logs and files are about the run.
+  const ranFor = inputs?.objective ?? objective;
+  const capUsd = inputs?.priceCapUsd ?? prefs.priceCapUsd;
+
+  // A run cut off in another tab becomes resumable only once that tab has been
+  // silent for a while, so keep looking.
+  useEffect(() => {
+    if (running) return;
+    void refreshSaved();
+    const t = setInterval(() => void refreshSaved(), 5000);
+    return () => clearInterval(t);
+  }, [running]);
 
   const judgeProviderId = prefs.judgeProvider || settings.ai.provider;
   const judgeModels = modelsFor(judgeProviderId, lists).map((m) => m.id);
 
-  const run = useCallback(async () => {
-    if (!objective.trim() || running) return;
-    setRunning(true);
-    setError(null);
-    setIterations([]);
-    setResult(null);
-    setSpent(0);
-    setLive({ text: "", reasoning: "" });
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+  const run = () => {
     const p = useLoopPrefs.getState();
-    const jobs = useJobs.getState();
-    const jobId = jobs.start({ kind: "task", title: `Agent Loop: ${objective.slice(0, 60)}`, progress: 0, target: { appId: "loop", windowId: win.id } });
+    setPreview(null);
+    void startLoop({
+      objective, dod, maxIters, priceCapUsd: p.priceCapUsd, stopOnPass: p.stopOnPass, gauntlet: p.gauntlet,
+      judge: { provider: p.judgeProvider, model: p.judgeModel, plansFirst: p.plansFirst, finalPass: p.finalPass, llm: p.llmJudge, jev: p.jevJudge, jevThreshold: p.jevThreshold },
+    }, win.id);
+  };
 
-    try {
-      const res = await runAgentLoop({
-        objective,
-        maxIters,
-        priceCapUsd: p.priceCapUsd,
-        judge: p.judgeModel ? { provider: p.judgeProvider || undefined, model: p.judgeModel, plansFirst: p.plansFirst, finalPass: p.finalPass } : undefined,
-        definitionOfDone: dod,
-        stopOnPass: p.stopOnPass,
-        gauntlet: p.gauntlet,
-        llmJudge: p.llmJudge,
-        jevJudge: p.jevJudge ? { decider: makeJevJudge(useSettings.getState().ai.keys.typesafe ?? "", p.judgeModel ? (p.judgeProvider || undefined) : undefined, p.judgeModel || undefined, ctrl.signal), threshold: p.jevThreshold } : undefined,
-        signal: ctrl.signal,
-        onEvent: (e) => {
-          if (e.type === "phase") {
-            setPhase(e.phase);
-            // Keep what was on screen until the next phase actually says
-            // something; clearing first is what made the panel look blank.
-            setLive((l) => ({ text: l.text, reasoning: "" }));
-            useJobs.getState().update(jobId, { detail: e.phase });
-          } else if (e.type === "live") {
-            setLive((l) => (e.reasoning !== undefined ? { ...l, reasoning: e.reasoning } : { text: e.text, reasoning: l.reasoning }));
-          } else if (e.type === "iteration") {
-            setIterations((it) => [...it, e.iteration]);
-            setLive({ text: "", reasoning: "" });
-            useJobs.getState().update(jobId, { progress: Math.min(0.95, e.iteration.n / maxIters) });
-          } else if (e.type === "cost") {
-            setSpent(e.costUsd);
-          }
-        },
-      });
-      setResult(res);
-      setIterations(res.iterations);
-      const good = res.final.source === "verified" || res.final.source === "final-pass";
-      useJobs.getState().finish(jobId, good ? "done" : "error", `${SOURCE_TEXT[res.final.source].label} · ${res.final.files.length} file${res.final.files.length === 1 ? "" : "s"}`);
-      bus.emit("notify", {
-        title: res.stopped === "converged" ? `Loop converged in ${res.iterations.length} iteration${res.iterations.length === 1 ? "" : "s"}` : `Loop finished: ${SOURCE_TEXT[res.final.source].label}`,
-        body: `${res.final.files.length} file${res.final.files.length === 1 ? "" : "s"} · ~$${res.costUsd.toFixed(4)}${res.stopped === "price-cap" ? " · stopped at your price cap" : ""}`,
-        kind: good ? "success" : "warn",
-        target: { appId: "loop", windowId: win.id },
-      });
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") setError(e instanceof Error ? e.message : "Loop failed.");
-      useJobs.getState().finish(jobId, "error", e instanceof Error ? e.message : "Loop failed.");
-    } finally {
-      setRunning(false);
-      setPhase("");
-      setLive({ text: "", reasoning: "" });
-      abortRef.current = null;
-    }
-  }, [objective, dod, running, maxIters, win.id]);
+  const resume = () => {
+    if (!saved) return;
+    setObjective(saved.inputs.objective);
+    setDod(saved.inputs.dod);
+    setMaxIters(saved.inputs.maxIters);
+    setPreview(null);
+    void resumeLoop(win.id);
+  };
 
   const log = useCallback(() => {
-    const lines = [`# Agent loop`, "", `**Objective:** ${objective}`, "", `> ${new Date().toISOString()} · ${iterations.length} iterations · $${(result?.costUsd ?? iterations.reduce((a, i) => a + i.costUsd, 0)).toFixed(4)} estimated`, ""];
+    const lines = [`# Agent loop`, "", `**Objective:** ${ranFor}`, "", `> ${new Date().toISOString()} · ${iterations.length} iterations · $${(result?.costUsd ?? iterations.reduce((a, i) => a + i.costUsd, 0)).toFixed(4)} estimated`, ""];
     for (const it of iterations) {
-      lines.push(`## Iteration ${it.n} — ${it.verdict?.pass ? "PASSED" : "FAILED"}`, "", `**Plan:** ${it.plan}`, "", "**Result:**", "", it.action || "(empty)", "", `**Verdict:** ${it.verdict?.reason ?? "—"}`, "");
+      lines.push(`## Iteration ${it.n} — ${it.verdict?.pass ? "PASSED" : "FAILED"}`, "", `**Plan:** ${it.plan}`, "", "**Result:**", "", it.action || (it.dropped ? "(not kept when this loop was saved)" : "(empty)"), "", `**Verdict:** ${it.verdict?.reason ?? "—"}`, "");
     }
     if (result) lines.push(`## Final result (${SOURCE_TEXT[result.final.source].label})`, "", result.final.text, "");
     return lines.join("\n");
-  }, [objective, iterations, result]);
+  }, [ranFor, iterations, result]);
 
   const saveFiles = useCallback(() => {
     if (!result) return;
-    const dir = `/loops/${slug(objective)}-${uid("r").slice(-5)}`;
+    const dir = `/loops/${slug(ranFor)}-${uid("r").slice(-5)}`;
     vfs.write(`${dir}/RESULT.md`, result.final.text, { appId: "loop", ...aiMark("Agent Loop", result.final.by) });
     for (const f of result.final.files) vfs.write(`${dir}/${f.path}`, f.content, { appId: "loop", ...aiMark("Agent Loop", result.final.by) });
     notifySaved({ title: `Saved ${result.final.files.length + 1} file${result.final.files.length ? "s" : ""} to ${dir}`, target: { appId: "files", args: { path: dir } } });
-  }, [result, objective, vfs]);
+  }, [result, ranFor, vfs]);
 
   const runAsApp = useCallback((html: string) => {
-    const id = useUserApps.getState().install(objective.slice(0, 40) || "Loop result", html, "app", { prompt: `Agent Loop: ${objective}` });
+    const id = useUserApps.getState().install(ranFor.slice(0, 40) || "Loop result", html, "app", { prompt: `Agent Loop: ${ranFor}` });
     bus.emit("app:open", { appId: "studio", args: { runUserApp: id } });
-  }, [objective]);
+  }, [ranFor]);
 
   const converged = iterations.some((i) => i.verdict?.pass);
   const cost = result?.costUsd ?? spent;
+  const offer = saved && !running ? describeStopped(saved) : null;
   const src = result ? SOURCE_TEXT[result.final.source] : null;
 
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 border-b border-[var(--border)] p-2.5">
-        <ErrorNote error={error} onDismiss={() => setError(null)} />
+        <ErrorNote error={error} onDismiss={() => useLoopRun.setState({ error: null })} />
+        {note && <p className="mb-2 text-[11.5px] text-[var(--muted)]" role="status">{note}</p>}
+        {offer && saved && (
+          <div className="os-card mb-2 !p-2.5 text-[12px]" role="group" aria-label="Stopped loop" data-loop-resume>
+            <p>{offer.text}</p>
+            <p className="mt-0.5 line-clamp-2 break-words text-[11px] text-[var(--muted)]">{saved.inputs.objective}</p>
+            {offer.note && <p className="mt-0.5 text-[11px]" style={{ color: "var(--os-warn)" }}>{offer.note}</p>}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button className="os-btn min-h-[28px] pointer-coarse:min-h-[40px]" data-variant="primary" onClick={resume} aria-label={offer.action}>{offer.action}</button>
+              <button className="os-btn min-h-[28px] pointer-coarse:min-h-[40px]" onClick={() => void discardSaved()}>Discard</button>
+              <span className="text-[11px] text-[var(--muted)]">Starting a new loop also discards it.</span>
+            </div>
+          </div>
+        )}
         <textarea
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
@@ -231,11 +178,11 @@ export default function Loop({ win }: AppProps) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {running ? (
-            <button className="os-btn !py-1 text-[11px]" onClick={() => abortRef.current?.abort()}>◼ Stop</button>
+            <button className="os-btn !py-1 text-[11px]" onClick={stopLoop}>◼ Stop</button>
           ) : (
             <button className="os-btn !py-1 text-[11px]" data-variant="primary" onClick={run} disabled={!objective.trim()}>Run loop</button>
           )}
-          <div className="w-36"><Slider label="Max iterations" value={maxIters} min={1} max={8} onChange={setMaxIters} /></div>
+          <div className="w-36"><Slider label="Max iterations" value={maxIters} min={1} max={MAX_ROUNDS} onChange={setMaxIters} /></div>
           <label className="flex items-center gap-1 text-[11px] text-[var(--muted)]" title="The most this run may spend, in US dollars. 0 means no cap. If nothing has been produced when the cap is reached, one final call is still made so the run ends with a result.">
             Price cap $
             <input
@@ -253,7 +200,7 @@ export default function Loop({ win }: AppProps) {
           {phase && <Spinner label={phase} />}
           <div className="flex-1" />
           {converged && <span className="os-chip" style={{ borderColor: "var(--os-ok)", color: "var(--os-ok)" }}>converged</span>}
-          {(iterations.length > 0 || running) && <span className="os-chip">~${cost.toFixed(4)}{prefs.priceCapUsd > 0 ? ` / $${prefs.priceCapUsd.toFixed(2)}` : ""}</span>}
+          {(iterations.length > 0 || running) && <span className="os-chip">~${cost.toFixed(4)}{capUsd > 0 ? ` / $${capUsd.toFixed(2)}` : ""}</span>}
           {iterations.length > 0 && (
             <>
               <CopyButton text={log()} label="Copy log" />
@@ -324,10 +271,11 @@ export default function Loop({ win }: AppProps) {
               <span className="os-chip" style={{ borderColor: src.color, color: src.color }}>{src.label}</span>
               {result.final.by && <span className="text-[10px] text-[var(--muted)]">by {result.final.by}</span>}
               {result.stopped === "price-cap" && <span className="os-chip" style={{ borderColor: "var(--os-warn)", color: "var(--os-warn)" }}>stopped at price cap</span>}
+              {result.stopped === "error" && <span className="os-chip" style={{ borderColor: "var(--os-warn)", color: "var(--os-warn)" }}>stopped by an error</span>}
               <div className="flex-1" />
               <CopyButton text={result.final.text} label="Copy" />
               <button className="os-btn !py-1 text-[11px]" onClick={saveFiles}>Save to Files</button>
-              <button className="os-btn !py-1 text-[11px]" onClick={() => download(`${slug(objective)}.md`, result.final.text, "text/markdown")}>Download</button>
+              <button className="os-btn !py-1 text-[11px]" onClick={() => download(`${slug(ranFor)}.md`, result.final.text, "text/markdown")}>Download</button>
             </div>
             <p className="mb-2 text-[11px] text-[var(--muted)]">{src.note}</p>
             {result.final.files.length > 0 && (
@@ -356,7 +304,7 @@ export default function Loop({ win }: AppProps) {
             <div className="mb-2">
               <div className="os-label mb-0.5">Result{it.actor ? ` · ${it.actor}` : ""}</div>
               <div className="max-h-72 overflow-y-auto rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] p-2">
-                {it.action ? <Markdown text={it.action} /> : <span className="text-[11px] text-[var(--muted)]">(empty)</span>}
+                {it.action ? <Markdown text={it.action} /> : <span className="text-[11px] text-[var(--muted)]">{it.dropped ? "This round's output was too large to keep when the loop was saved." : "(empty)"}</span>}
               </div>
             </div>
             {it.files && it.files.length > 0 && (
