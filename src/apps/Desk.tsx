@@ -3,12 +3,14 @@
 import { useMemo, useState } from "react";
 import type { AppProps } from "@/kernel/types";
 import { useJobs } from "@/kernel/jobs";
+import { useTasks } from "@/kernel/tasks";
+import { doneColumn, type Column } from "@/lib/tasks";
 import { useVFS } from "@/kernel/vfs";
 import { useWM } from "@/kernel/wm";
 import { bus } from "@/kernel/bus";
 import { useNow } from "@/lib/useNow";
 import { focusStats } from "@/lib/focusstats";
-import { buildBrief, briefText, type DeskAction, type DeskTask } from "@/lib/desk";
+import { buildBrief, briefText, type DeskAction } from "@/lib/desk";
 import { buildTimeline, queryTimeline, type TimelineEntry } from "@/lib/timeline";
 import { useActivity } from "@/kernel/activity";
 import { useFocus } from "./Focus";
@@ -22,25 +24,17 @@ import { useDeskPins } from "@/kernel/deskpins";
    lib/desk.ts, not written by a model; "Plan my day" hands it to AIOS Chat as
    data when you want a conversation about it. */
 
-function readTasks(): { tasks: DeskTask[]; done: string[] } {
-  try {
-    const st = (JSON.parse(localStorage.getItem("webaios.tasks.v1") || "{}") as { state?: { tasks?: DeskTask[]; columns?: Array<{ id: string; name: string }> } }).state;
-    const done = (st?.columns ?? []).filter((c) => /done|complete|finished/i.test(c.name) || c.id === "done").map((c) => c.id);
-    return { tasks: st?.tasks ?? [], done: done.length ? done : ["done"] };
-  } catch {
-    return { tasks: [], done: ["done"] };
-  }
-}
+const doneIds = (columns: readonly Column[]) => { const id = doneColumn(columns); return id ? [id] : []; };
 
 /** The brief from the live stores. Shared with the WebMCP bridge
  *  (shell/webmcp.ts), so an outside agent sees exactly what the Desk shows. */
 export function currentBrief(now = Date.now()) {
-  const { tasks, done } = readTasks();
+  const { tasks, columns } = useTasks.getState();
   const d = new Date(now);
   const end = new Date(d); end.setHours(23, 59, 59, 999);
   const f = focusStats(useFocus.getState().log, d);
   return buildBrief({
-    now, hour: d.getHours(), endOfDay: end.getTime(), tasks, doneColumns: done,
+    now, hour: d.getHours(), endOfDay: end.getTime(), tasks, doneColumns: doneIds(columns),
     jobs: useJobs.getState().jobs,
     files: Object.values(useVFS.getState().nodes).map((n) => ({ path: n.path, kind: n.kind, updatedAt: n.updatedAt, size: n.size })),
     unreadNotifications: useWM.getState().notifications.filter((n) => !n.read).length,
@@ -50,11 +44,10 @@ export function currentBrief(now = Date.now()) {
 
 /** The timeline from the live stores (lib/timeline.ts), shared with WebMCP. */
 export function currentTimeline(): TimelineEntry[] {
-  const raw = readTasks().tasks as Array<DeskTask & { createdAt?: number }>;
   return buildTimeline({
     activity: useActivity.getState().log.map((a) => ({ source: a.source, text: a.text, at: a.at })),
     files: Object.values(useVFS.getState().nodes).map((n) => ({ path: n.path, kind: n.kind, updatedAt: n.updatedAt, createdAt: n.createdAt })),
-    tasks: raw.map((t) => ({ title: t.title, createdAt: t.createdAt ?? 0, archivedAt: t.archivedAt })),
+    tasks: useTasks.getState().tasks.map((t) => ({ title: t.title, createdAt: t.createdAt ?? 0, archivedAt: t.archivedAt })),
     jobs: useJobs.getState().jobs.map((j) => ({ title: j.title, status: j.status, startedAt: j.startedAt, endedAt: j.endedAt })),
     focus: useFocus.getState().log,
     notifications: useWM.getState().notifications.map((n) => ({ title: n.title, ts: n.ts })),
@@ -122,20 +115,20 @@ export default function Desk({}: AppProps) {
   const nodes = useVFS((s) => s.nodes);
   const unread = useWM((s) => s.notifications.filter((n) => !n.read).length);
   const log = useFocus((s) => s.log);
+  const tasks = useTasks((s) => s.tasks), columns = useTasks((s) => s.columns);
   const [epoch, setEpoch] = useState(0);
 
   const brief = useMemo(() => {
     void epoch;
-    const { tasks, done } = readTasks();
     const d = new Date(now);
     const end = new Date(d); end.setHours(23, 59, 59, 999);
     const f = focusStats(log, d);
     return buildBrief({
-      now, hour: d.getHours(), endOfDay: end.getTime(), tasks, doneColumns: done,
+      now, hour: d.getHours(), endOfDay: end.getTime(), tasks, doneColumns: doneIds(columns),
       jobs, files: Object.values(nodes).map((n) => ({ path: n.path, kind: n.kind, updatedAt: n.updatedAt, size: n.size })),
       unreadNotifications: unread, focusMinutesToday: f.todayMinutes, focusStreakDays: f.streakDays,
     });
-  }, [now, jobs, nodes, unread, log, epoch]);
+  }, [now, jobs, nodes, unread, log, tasks, columns, epoch]);
 
   const act = (a: DeskAction) => {
     if (a.kind === "open") bus.emit("app:open", { appId: a.appId, args: a.args });

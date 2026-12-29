@@ -46,8 +46,8 @@ type Pos = { c: number; r: number };
 const rectOf = (a: Pos, b: Pos): Rect => ({ c1: Math.min(a.c, b.c), r1: Math.min(a.r, b.r), c2: Math.max(a.c, b.c), r2: Math.max(a.r, b.r) });
 const inRect = (p: Pos, r: Rect) => p.c >= r.c1 && p.c <= r.c2 && p.r >= r.r1 && p.r <= r.r2;
 
-export default function Sheets({ args }: AppProps) {
-  const f = useOfficeFile("sheets", args, parseSheetFile, blank);
+export default function Sheets({ args, win }: AppProps) {
+  const f = useOfficeFile("sheets", args, parseSheetFile, blank, win);
   const ai = useAiCall();
   const [active, setActive] = useState(0);
   const sheet = f.data.wb.sheets[Math.min(active, f.data.wb.sheets.length - 1)];

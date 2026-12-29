@@ -7,7 +7,7 @@ import { useSettings } from "@/kernel/settings";
 import { useStudio, useStudioRun, PASSES, attach, autoFix, commitFiles, editFile, generate, logLine, openProject, pass, patchProject, readProject, repair, rerun, setRun, startOver, stopStudio, takePrompt } from "@/kernel/studio";
 import { hostFrame, operable, type FrameHost } from "@/kernel/frames";
 import { useUserApps, type UserApp } from "@/kernel/userapps";
-import { UPGRADE_INTENTS, diffVersions } from "@/lib/appversions";
+import { UPGRADE_INTENTS, currentFiles, diffVersions } from "@/lib/appversions";
 import { upgradeApp } from "@/lib/app-upgrade";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -15,10 +15,12 @@ import { download, relTime, uid } from "@/lib/format";
 import { dataUrlToBytes } from "@/lib/data-url";
 import { uniquePath } from "@/lib/vfsops";
 import { Tabs, ErrorNote, Empty, Spinner, CopyButton } from "./_ui";
+import { VideoJobs } from "./_videoJobs";
 import { TARGETS, TARGET_GROUPS, getTarget, type ProjectFile } from "@/lib/scaffold";
 import { buildPreview } from "@/lib/preview";
 import { downloadZip, rawSize } from "@/lib/zip";
-import { MEDIA_MODELS, generateMedia, awaitMedia, getMediaModel } from "@/lib/media";
+import { MEDIA_MODELS, generateMedia, getMediaModel } from "@/lib/media";
+import { finishMedia } from "@/kernel/media-jobs";
 import { useMcp, connect as mcpConnect, callTool, toolCatalogue, type McpServer } from "@/lib/mcp";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
@@ -675,6 +677,7 @@ function NoPreview({ reason, target }: { reason: string; target: string }) {
    ══════════════════════════════════════════════════════════════════════════ */
 
 interface MediaItem { id: string; url: string; prompt: string; model: string; kind: "image" | "video"; at: number }
+const mediaItem = (it: Omit<MediaItem, "id" | "at">): MediaItem => ({ ...it, id: uid("m"), at: Date.now() });
 
 /** The picture itself, not the text it travels as. */
 function downloadMedia(it: MediaItem) {
@@ -717,9 +720,9 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
         web: settings.ai.webAccess,
         signal: ctrl.signal,
       });
-      const done = await awaitMedia(modelId, first, { apiKey, signal: ctrl.signal, onTick: setElapsed });
+      const done = await finishMedia(modelId, first, { prompt, apiKey, signal: ctrl.signal, onTick: setElapsed });
       if (done.status === "error" || !done.dataUrl) throw new Error(done.error ?? "Generation failed.");
-      setItems((prev) => [{ id: uid("m"), url: done.dataUrl!, prompt: done.revisedPrompt || prompt, model: model.name, kind, at: Date.now() }, ...prev]);
+      setItems((prev) => [mediaItem({ url: done.dataUrl!, prompt: done.revisedPrompt || prompt, model: model.name, kind }), ...prev]);
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError(e instanceof Error ? e.message : "Generation failed.");
     } finally { setBusy(false); abort.current = null; }
@@ -739,6 +742,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-[var(--border)] p-2.5">
         <ErrorNote error={error} onDismiss={() => setError(null)} />
+        {kind === "video" && <VideoJobs onVideo={(j, url) => setItems((prev) => [mediaItem({ url, prompt: j.prompt, model: j.model, kind }), ...prev])} />}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <select value={modelId} onChange={(e) => { setModelId(e.target.value); setSize(""); }} className="os-input !w-auto !py-1 text-[11px]">
             {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -799,7 +803,7 @@ function MediaTab({ kind }: { kind: "image" | "video" }) {
             body={
               kind === "image"
                 ? "Generated images go into the OS filesystem, so Notes, Media and the wallpaper picker can all reach them."
-                : "Video is a long-running job on every provider: it is submitted, then polled. Expect minutes, not seconds, and leave this window open."
+                : "Video is a long-running job on every provider: it is submitted, then polled. Expect minutes, not seconds. If the page closes first, the job is listed here so you can get the video."
             }
           />
         ) : (
@@ -1113,7 +1117,7 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
                 </button>
                 <button
                   className="os-btn !px-2 !py-0.5 text-[10.5px]"
-                  onClick={() => (a.files ? downloadZip(a.name, a.files) : download(`${a.name}.html`, a.html, "text/html"))}
+                  onClick={() => (a.files ? downloadZip(a.name, currentFiles(a)!) : download(`${a.name}.html`, a.html, "text/html"))}
                 >
                   <Icon name="download" size={11} />
                 </button>
@@ -1205,7 +1209,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
           <Icon name="download" size={11} className="mr-1" />.html
         </button>
         {app.files && (
-          <button className="os-btn !py-1 text-[11px]" onClick={() => downloadZip(app.name, app.files!)}>
+          <button className="os-btn !py-1 text-[11px]" onClick={() => downloadZip(app.name, currentFiles(app)!)}>
             <Icon name="package" size={11} className="mr-1" />Export .zip
           </button>
         )}

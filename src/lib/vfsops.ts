@@ -216,6 +216,13 @@ export function childrenOf(nodes: EntryNode[], dir: string, opts: { showTrash?: 
   return [...dirs.values(), ...files];
 }
 
+/** What is at a path. A folder counts when files lie under it, whether or not anyone made it. */
+export function kindAt(nodes: Record<string, EntryNode>, path: string): "file" | "dir" | null {
+  const p = normPath(path);
+  if (Object.hasOwn(nodes, p)) return nodes[p].kind;
+  return p === "/" || Object.keys(nodes).some((k) => k.startsWith(`${p}/`)) ? "dir" : null;
+}
+
 export type SortKey = "name" | "modified" | "size";
 
 /** Folders first, always; then by the key. Name order is natural ("file2" < "file10"). */

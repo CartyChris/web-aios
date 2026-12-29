@@ -32,7 +32,7 @@ interface TaskState {
 }
 
 export const useTasks = create<TaskState>()(
-  persist<TaskState>(
+  persist(
     (set) => ({
       tasks: [],
       columns: COLUMNS,

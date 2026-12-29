@@ -6,6 +6,7 @@ import { useVFS, notifySaved } from "@/kernel/vfs";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import { PROVIDERS } from "@/lib/providers";
+import { useUnpricedNote } from "@/kernel/ai-spend";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
@@ -247,7 +248,7 @@ function materialise(f: Formation): Agent[] {
 }
 
 export default function Swarm({}: AppProps) {
-  const settings = useSettings();
+  const settings = useSettings(), unpriced = useUnpricedNote();
   // Refreshed model lists (Settings / the picker), else the built-in catalogue.
   const modelLists = useModelCatalog((s) => s.lists);
   const vfs = useVFS();
@@ -967,6 +968,7 @@ export default function Swarm({}: AppProps) {
                   }}
                 />
               </div>
+              {unpriced && <div className="mb-2 text-[11px] text-[var(--muted)]">{unpriced}</div>}
               <div className="text-[11px] text-[var(--muted)]">
                 The swarm stops launching new agents when this is reached. Adjust it in Settings → AI.
               </div>

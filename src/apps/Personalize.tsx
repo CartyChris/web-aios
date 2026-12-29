@@ -758,7 +758,7 @@ export default function Personalize({}: AppProps) {
 
             <div className="os-card" style={{ borderColor: "var(--danger)" }}>
               <div className="mb-1.5 font-medium text-[13px]">Reset personalization</div>
-              <p className="mb-2 text-[12px] text-[var(--muted)]">Restores factory defaults. Your files, chats and keys are not touched.</p>
+              <p className="mb-2 text-[12px] text-[var(--muted)]">Restores factory defaults. Your files, chats, AI settings and keys are kept.</p>
               <button className="os-btn !py-1 text-[11px]" onClick={() => { s.reset(); bus.emit("notify", { title: "Personalization reset", kind: "info" }); }}>Reset to defaults</button>
             </div>
           </div>

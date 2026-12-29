@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSettings, DEFAULT_KEYBINDS } from "@/kernel/settings";
+import { useUnpricedNote } from "@/kernel/ai-spend";
 import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { ModelRefreshButton, ModelRefreshStatus } from "@/shell/ModelRefresh";
 import { OnDeviceSetup } from "@/shell/OnDeviceSetup";
@@ -61,7 +62,7 @@ const SETTINGS_INDEX: SettingEntry[] = [
 
 /** Settings — providers and keys, AI tuning, keybindings, privacy and storage. */
 export default function Settings({ args }: AppProps) {
-  const s = useSettings();
+  const s = useSettings(), unpriced = useUnpricedNote();
   const vfs = useVFS();
   const wm = useWM();
   // Opened at a tab by name (the screen-fit notice opens "screen").
@@ -267,6 +268,7 @@ export default function Settings({ args }: AppProps) {
               <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full" style={{ width: `${Math.min(100, (s.ai.spentUsd / Math.max(0.0001, s.ai.budgetUsd)) * 100)}%`, background: "var(--accent)" }} />
               </div>
+              {unpriced && <p className="mb-2 text-[11px] text-[var(--muted)]">{unpriced}</p>}
               <div className="flex items-center gap-2">
                 <button className="os-btn !py-0.5 text-[11px]" onClick={() => s.setAI("spentUsd", 0)}>Reset counter</button>
                 <span className="text-[11px] text-[var(--muted)]">

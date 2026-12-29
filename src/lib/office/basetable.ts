@@ -12,6 +12,8 @@
 
 import type { Panel } from "../aios-agent";
 import { coerce, fitsNumber, inferColumn, isDate, NUMBER, type Cell, type ColType, type QueryResult, type Table } from "./basedb";
+import { textRaw } from "./formula";
+import { gridToCells } from "./sheetio";
 
 /** What parseBase (files.ts) keeps when a file is opened again; more would be lost then. */
 export const MAX_ROWS = 100_000, MAX_COLUMNS = 64, MAX_TABLES = 100, MAX_NAME = 60;
@@ -106,6 +108,14 @@ export function tableFromResult(result: QueryResult, name: string, tables: Table
 }
 
 const MAX_BARS = 24, MAX_POINTS = 200, MAX_SERIES = 3;
+
+/** A query's result as the cells of a sheet. A text such as 01234 stays text; a day is typed as one. */
+export function cellsFromResult(res: QueryResult): Record<string, string> {
+  return gridToCells([
+    res.columns.map(textRaw),
+    ...res.rows.map((r) => r.map((v) => (v === null ? "" : typeof v === "string" && !/^\d{4}-\d\d-\d\d$/.test(v) ? textRaw(v) : String(v)))),
+  ]);
+}
 
 /** A chart of the result: its number columns against its first other column (or its first, when all are numbers). */
 export function chartFromResult(result: QueryResult, kind: "bar" | "line"): { panel: Extract<Panel, { type: "chart" }>; note: string } | { error: string } {

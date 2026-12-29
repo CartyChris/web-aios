@@ -28,3 +28,6 @@ export function useUnpricedNote(): string | null {
   const spent = useSettings((s) => s.ai.spentUsd);
   return unpricedNote(usd, spent);
 }
+
+/** The same outside React, for the Terminal. */
+export const unpricedNow = (): string | null => unpricedNote(useUnpriced.getState().usd, useSettings.getState().ai.spentUsd);

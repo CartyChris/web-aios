@@ -5,7 +5,7 @@
 
    PURE. */
 
-import { appForPath } from "./office/files";
+import { appForPath } from "./office/kinds";
 import { dataUrlToBytes } from "./data-url";
 
 /** Editors that switch file when their args.path changes. Any other app reads it once, at start. */

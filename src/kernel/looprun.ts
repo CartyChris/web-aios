@@ -26,7 +26,7 @@ import { uid } from "@/lib/format";
 
 const RUN_KEY = "webaios.loop.run.v1";
 const BEAT_KEY = "webaios.loop.beat.v1";
-const LOCK = "webaios.loop.run";
+const LOCK = "webaios-loop-run";
 const BEAT_MS = 5000;
 
 /** Not saved: after a reload this is another page, and the old one let go on its way out. */
@@ -63,7 +63,8 @@ const set = useLoopRun.setState;
 /* ── What is saved ───────────────────────────────────────────────────────── */
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
-const write = (key: string, text: string) => { try { localStorage.setItem(key, text); return true; } catch { return false; } };
+const saveRun = (text: string) => { try { localStorage.setItem(RUN_KEY, text); return true; } catch { return false; } };
+const saveBeat = (beat: LoopBeat) => { try { localStorage.setItem(BEAT_KEY, JSON.stringify(beat)); } catch { /* storage is full or blocked: other tabs go by the lock */ } };
 const readBeat = () => parseLoopBeat(read(BEAT_KEY));
 const forget = () => { try { localStorage.removeItem(RUN_KEY); localStorage.removeItem(BEAT_KEY); } catch { /* storage is blocked: nothing was saved */ } };
 
@@ -95,7 +96,7 @@ async function claim(beat: LoopBeat): Promise<(() => void) | null> {
   }
   const held = readBeat();
   if (held && heldElsewhere(held, TAB, Date.now())) return null;
-  write(BEAT_KEY, JSON.stringify(beat));
+  saveBeat(beat);
   // Two tabs that asked at the same moment both got this far; the last to write has it.
   await new Promise((done) => setTimeout(done, 80));
   const now = readBeat();
@@ -189,7 +190,7 @@ async function run(inputs: LoopInputs, offered: LoopCheckpoint | null, windowId?
   const beat = (at = Date.now()) => {
     if (!mine) return;
     if (taken()) { ctrl.abort(); return; }
-    write(BEAT_KEY, JSON.stringify({ id, owner: TAB, at, spent, busy } satisfies LoopBeat));
+    saveBeat({ id, owner: TAB, at, spent, busy });
   };
   const letGo = () => beat(0);
   beat();
@@ -242,7 +243,7 @@ async function run(inputs: LoopInputs, offered: LoopCheckpoint | null, windowId?
           const now = Date.now();
           const cp: LoopCheckpoint = { v: 1, id, owner: TAB, beatAt: now, savedAt: now, inputs, iterations: e.iterations, spent: e.spent, phase: e.phase, busy };
           // Storage may have less room left than the cap allows for, so try a smaller copy too.
-          const ok = [MAX_LOOP_CHECKPOINT, MAX_LOOP_CHECKPOINT / 5].some((max) => { const text = packLoopCheckpoint(cp, max); return text !== null && write(RUN_KEY, text); });
+          const ok = [MAX_LOOP_CHECKPOINT, MAX_LOOP_CHECKPOINT / 5].some((max) => { const text = packLoopCheckpoint(cp, max); return text !== null && saveRun(text); });
           if (ok) kept = true;
           else set({ note: "This loop could not be saved, so it cannot be resumed from here if the page closes. Free some space in Settings, Storage." });
         }

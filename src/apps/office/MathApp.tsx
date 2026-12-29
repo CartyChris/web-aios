@@ -16,8 +16,8 @@ import { cn } from "@/lib/cn";
 
 const blank = (): MathFile => parseMath({});
 
-export default function MathApp({ args }: AppProps) {
-  const f = useOfficeFile("math", args, parseMath, blank);
+export default function MathApp({ args, win }: AppProps) {
+  const f = useOfficeFile("math", args, parseMath, blank, win);
   const ai = useAiCall();
   const [sel, setSel] = useState(0);
   const [answer, setAnswer] = useState("");

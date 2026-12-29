@@ -61,7 +61,7 @@ interface StudioState {
 export const useStudio = create<StudioState>()(
   persist((): StudioState => ({ project: blankProject(), took: "" }), {
     name: "webaios.studio-project.v1",
-    storage: batchedStorage<StudioState>(),
+    storage: batchedStorage(),
     partialize: (s) => ({ project: fitProject(s.project), took: s.took }),
     merge: (saved, current) => {
       const s = saved as Partial<StudioState> | undefined;

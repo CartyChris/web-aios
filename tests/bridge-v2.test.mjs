@@ -71,7 +71,7 @@ before(async () => {
   bannerA = await startDaemon(PORT_A, { OLLAMA_HOST: "127.0.0.1:1" });
   await startDaemon(PORT_B, { WEB_AIOS_BRIDGE_LAN: "1", OLLAMA_HOST: `127.0.0.1:${OLLAMA_PORT}` });
 });
-after(() => { for (const p of procs) p.kill(); web?.close(); echo?.close(); ollama?.close(); rmSync(dir, { recursive: true, force: true }); });
+after(() => { for (const p of procs) p.kill(); web?.close(); echo?.close(); ollama?.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 const u = (port, p) => `http://127.0.0.1:${port}${p}`;
 const H = { "content-type": "application/json", "x-aurora-token": TOKEN };
