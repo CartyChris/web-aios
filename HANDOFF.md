@@ -511,8 +511,7 @@ Learned across many sessions. These are not negotiable defaults:
   It has been deliberately never read and must stay that way.
 - Wants deep, thorough work with many parallel agents when the task is large — but note the
   account hit its monthly spend limit doing exactly that on 2026-09-15.
-- Commit messages end with:
-  `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`
+- Commit messages describe the change. Do not attribute authorship or co-authorship to AI tools; acknowledge any AI assistance separately under tools used. Preserve human attribution and third-party notices.
 
 ---
 
