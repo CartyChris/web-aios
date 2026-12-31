@@ -133,8 +133,7 @@ check is in `docs/LESSONS.md`.
    copy or commit an API key or secret.
 5. **Additive only.** Never delete a feature or a test to make something pass. If a test is
    wrong, fix the test's mistake and keep what it covers.
-6. **Commit messages are prose explaining *why*** and end with
-   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Use `git commit -F <file>`: heredocs
+6. **Commit messages are prose explaining *why***. Do not add AI author or co-author trailers; acknowledge assistance under tools used instead. Use `git commit -F <file>`: heredocs
    with control characters get rejected.
 7. **Every number shown on screen must be a real measured result**, pinned by a test.
 8. **Pushing to main deploys to production.** Push when the request says to, or ask. After pushing,
