@@ -165,7 +165,8 @@ export function Desktop() {
       if (matches(e, kb["palette.open"])) { e.preventDefault(); setPalette((v) => !v); setLauncher(false); return; }
       if (matches(e, kb["launcher.open"])) { e.preventDefault(); setLauncher((v) => !v); setPalette(false); return; }
       if (kb["find.open"] && matches(e, kb["find.open"])) { e.preventDefault(); bus.emit("app:open", { appId: "find", args: {} }); bus.emit("shell:show-app", { appId: "find" }); return; }
-      if (kb["shell.shortcuts"] && matches(e, kb["shell.shortcuts"])) { e.preventDefault(); setSheet((v) => !v); return; }
+      // The code editor has Ctrl+/ for a comment, as every editor does. What it took is not taken again.
+      if (kb["shell.shortcuts"] && !e.defaultPrevented && matches(e, kb["shell.shortcuts"])) { e.preventDefault(); setSheet((v) => !v); return; }
       // Looking at the windows writes nothing, so these work from a text field too: Calculator opens with the
       // cursor in one. A key with no modifier is still a letter there.
       if (!typing || e.ctrlKey || e.metaKey || e.altKey) {

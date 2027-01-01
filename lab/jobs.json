@@ -1,0 +1,1 @@
+[{"name": "w-0", "run": "for n in 1 2 3; do npm run e2e -- e2e/writing.e2e.mjs || exit 1; done"}, {"name": "w-1", "run": "for n in 1 2 3; do npm run e2e -- e2e/writing.e2e.mjs || exit 1; done"}, {"name": "w-2", "run": "for n in 1 2 3; do npm run e2e -- e2e/writing.e2e.mjs || exit 1; done"}, {"name": "desk", "run": "npm run e2e -- e2e/desktop.e2e.mjs e2e/desk-views.e2e.mjs"}]

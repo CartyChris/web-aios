@@ -74,6 +74,9 @@ test("Enter, Tab, comments and brackets do what an editor does, and Undo takes t
   assert.equal((await box(p)).text, "function a() {\n  one();\n  two();");
   await p.key("/", "ctrl");
   assert.equal((await box(p)).text, "function a() {\n  one();\n  // two();");
+  // The same keys open the shortcut sheet everywhere else. Here they must not: give it time to come.
+  await p.pause(700);
+  assert.equal(await p.run(() => !!document.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')), false, "the shortcut sheet opened over the code");
   await p.run((s) => document.querySelector(s).setSelectionRange(15, 30), BOX);
   await p.key("Tab");
   assert.equal((await box(p)).text, "function a() {\n    one();\n    // two();");
