@@ -100,6 +100,8 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { where: "Terminal", keys: "up / down", what: "Walk command history (kept across reloads)" },
   { where: "Terminal", keys: "tab", what: "Complete a command or a file path" },
   { where: "Terminal", keys: "ctrl+l", what: "Clear the screen" },
+  { where: "Code Studio", keys: "mod+/", what: "Comment the lines out, or back in" },
+  { where: "Code Studio", keys: "escape / tab", what: "Leave the editor: Escape, then Tab" },
   { where: "Calculator", keys: "enter / =", what: "Evaluate and add to history" },
   { where: "Calculator", keys: "escape", what: "Clear the expression" },
   { where: "Tasks", keys: "enter", what: "Quick add: \"tomorrow 3pm call Sam !high\"" },
