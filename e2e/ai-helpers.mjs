@@ -41,6 +41,10 @@ export async function startModel(t, rules) {
     asked: [],
     /** The model each request named, as it arrived here. */
     names: [],
+    /** What each request said, whole. */
+    bodies: [],
+    /** Given a request, a [status, words] to refuse it with, or nothing to let it through. */
+    refuse: null,
     delay: 0,
     /** Given the last message, whether to keep the answer back until release(). */
     hold: null,
@@ -64,7 +68,9 @@ export async function startModel(t, rules) {
     for await (const c of req) body += c;
     const asks = req.method === "POST" ? JSON.parse(body) : null;
     if (asks) {
-      model.names.push(asks.model);
+      model.names.push(asks.model); model.bodies.push(asks);
+      const no = model.refuse?.(asks);
+      if (no) { res.writeHead(no[0], { "content-type": "application/json", "access-control-allow-origin": "*" }); res.end(JSON.stringify({ error: { message: no[1] } })); return; }
       if (model.delay) await new Promise((r) => setTimeout(r, model.delay));
       if (!res.destroyed && model.hold?.(asks.messages.at(-1).content)) {
         await new Promise((go) => {
@@ -100,13 +106,13 @@ export const chooseModel = (p, model) => p.run((url) => {
 }, model.url);
 
 /** Open an app, or bring forward the window it already has. Returns the window's selector. */
-export async function openApp(p, appId) {
-  const id = await p.run((app) => {
+export async function openApp(p, appId, args) {
+  const id = await p.run((app, given) => {
     const wm = window.__aios.stores.wm.getState();
     const have = wm.windows.find((w) => w.appId === app);
     if (have) { wm.focus(have.id); return have.id; }
-    return window.__aios.open(app);
-  }, appId);
+    return window.__aios.open(app, given ?? undefined);
+  }, appId, args ?? null);
   const win = `[data-window-id="${id}"]`;
   await p.until(`${appId} to draw`, (s) => document.querySelectorAll(`${s} .app-surface button`).length > 0, [win]);
   return win;

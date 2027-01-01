@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useWM, MAX_WORKSPACES } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
@@ -11,20 +11,22 @@ import { describeScene } from "@/lib/scenes";
 import { useScenes, handoffUrl } from "@/kernel/scenes";
 import { bus } from "@/kernel/bus";
 import { EGGS, useEggs } from "@/lib/easter";
-import { ModelPicker } from "./ModelPicker";
-import { AiosChat } from "./AiosChat";
+import { ModelPicker } from "./model-picker-part";
+import { AiosChat } from "./aios-chat-part";
+import { QuickSettings, TodayPanel } from "./lazy-parts";
 import { useJobs, isActive } from "@/kernel/jobs";
 import { JobRow, NotificationRow, Spinner } from "./LiveToasts";
 import { useLinux } from "@/kernel/linux";
 
 export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPalette: () => void }) {
   const wm = useWM();
-  const { topBarVisible, topBarItems, ai, funMode } = useSettings();
+  const { topBarVisible, topBarItems, ai, funMode, dnd } = useSettings();
   const [clockTaps, setClockTaps] = useState(0);
   const [picker, setPicker] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const [openMenu, setOpenMenu] = useState<"notifications" | "workspaces" | "layouts" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"notifications" | "workspaces" | "layouts" | "quick" | "today" | null>(null);
   const [online, setOnline] = useState(true);
+  const closeMenu = useCallback(() => setOpenMenu(null), []);
   const jobs = useJobs((s) => s.jobs);
   const clearFinished = useJobs((s) => s.clearFinished);
   const linuxOn = useLinux((s) => s.status === "on");
@@ -40,6 +42,8 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
     window.addEventListener("offline", up);
     return () => { clearTimeout(t); window.removeEventListener("online", up); window.removeEventListener("offline", up); };
   }, []);
+
+  useEffect(() => bus.on("shell:quick-settings", () => setOpenMenu((m) => (m === "quick" ? null : "quick"))), []);
 
   if (!topBarVisible) return null;
 
@@ -107,6 +111,7 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
                 <button className="os-btn flex-1 !py-1 text-[11px]" disabled={wm.workspaces >= MAX_WORKSPACES} onClick={() => wm.setWorkspaceCount(wm.workspaces + 1)}>+ Add</button>
                 <button className="os-btn flex-1 !py-1 text-[11px]" disabled={wm.workspaces <= 1} onClick={() => wm.setWorkspaceCount(wm.workspaces - 1)}>− Remove</button>
               </div>
+              <button className="os-btn mt-2 w-full !py-1 text-[11px]" onClick={() => { setOpenMenu(null); bus.emit("shell:overview"); }}>All windows and desktops</button>
               <div className="mt-2 flex gap-1.5">
                 <button className="os-btn flex-1 !py-1 text-[11px]" onClick={() => { wm.tileAll(); setOpenMenu(null); }}>Tile</button>
                 <button className="os-btn flex-1 !py-1 text-[11px]" onClick={() => { wm.cascadeAll(); setOpenMenu(null); }}>Cascade</button>
@@ -153,7 +158,7 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
 
       {has("notifications") && (
         <div className="relative">
-          <button onClick={() => { setOpenMenu(openMenu === "notifications" ? null : "notifications"); wm.markAllRead(); }} className="os-btn relative !py-1" title="Notifications">
+          <button onClick={() => { setOpenMenu(openMenu === "notifications" ? null : "notifications"); wm.markAllRead(); }} className={cn("os-btn relative !py-1", dnd && "opacity-60")} title={dnd ? "Notifications (do not disturb is on)" : "Notifications"}>
             {activeJobs > 0 ? <Spinner size={13} /> : <Icon name="bell" size={13} />}
             {unread + blocked > 0 && (
               <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[11px] font-bold text-black">
@@ -165,7 +170,10 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
             <Menu onClose={() => setOpenMenu(null)} wide>
               <div className="mb-2 flex items-center justify-between">
                 <div className="os-label">Notifications</div>
-                <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => wm.clearNotifications()}>Clear all</button>
+                <div className="flex gap-1.5">
+                  <button className="os-btn !px-2 !py-0.5 text-[11px]" aria-pressed={dnd} onClick={() => useSettings.getState().set("dnd", !dnd)} title="New ones wait here without popping up. A question that needs your answer still shows.">{dnd ? "Quiet: on" : "Quiet"}</button>
+                  <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => wm.clearNotifications()}>Clear all</button>
+                </div>
               </div>
               <div className="max-h-80 space-y-1.5 overflow-y-auto">
                 {jobs.length > 0 && (
@@ -188,12 +196,22 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
         </div>
       )}
 
+      {/* Like the layout menu, not behind topBarItems: the saved list is older than this button. */}
+      <div className="relative" data-narrow-hide>
+        <button onClick={() => setOpenMenu(openMenu === "quick" ? null : "quick")} className="os-btn !py-1" title="Quick settings" aria-label="Quick settings" aria-expanded={openMenu === "quick"}>
+          <Icon name="tune" size={13} />
+        </button>
+        {openMenu === "quick" && <Menu onClose={closeMenu} wide><QuickSettings onClose={closeMenu} /></Menu>}
+      </div>
+
       {has("clock") && (
+       <div className="relative" data-narrow-hide>
         <button
-          className="whitespace-nowrap tabular-nums px-1.5 font-medium"
-          data-narrow-hide
-          title={now.toDateString()}
+          className="whitespace-nowrap rounded px-1.5 py-0.5 font-medium tabular-nums hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]"
+          title={`${now.toDateString()}. Show today`}
+          aria-expanded={openMenu === "today"}
           onClick={() => {
+            setOpenMenu(openMenu === "today" ? null : "today");
             // The clock is a button that does not announce itself. Seven taps
             // is a secret; the eighth is just a clock again.
             const n = clockTaps + 1;
@@ -206,6 +224,8 @@ export function TopBar({ onLauncher, onPalette }: { onLauncher: () => void; onPa
         >
           {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </button>
+        {openMenu === "today" && <Menu onClose={closeMenu} wide><TodayPanel onClose={closeMenu} /></Menu>}
+       </div>
       )}
     </div>
   );

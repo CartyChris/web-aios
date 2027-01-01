@@ -176,7 +176,7 @@ export default function OpenData({}: AppProps) {
           <div className="mt-1.5 flex flex-wrap gap-1">
             <button
               onClick={() => setCategory("all")}
-              className={cn("os-chip !py-0.5 text-[10px]", category === "all" && "!border-[var(--accent)] !text-[var(--accent)]")}
+              className={cn("os-chip !py-0.5 text-[10px]", category === "all" && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
             >
               All {SERVICES.length}
             </button>
@@ -184,7 +184,7 @@ export default function OpenData({}: AppProps) {
               <button
                 key={c}
                 onClick={() => setCategory(c)}
-                className={cn("os-chip !py-0.5 text-[10px]", category === c && "!border-[var(--accent)] !text-[var(--accent)]")}
+                className={cn("os-chip !py-0.5 text-[10px]", category === c && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
               >
                 {CATEGORY_LABEL[c] ?? c}
               </button>
@@ -251,7 +251,7 @@ export default function OpenData({}: AppProps) {
               <label key={p.name} className="block">
                 <span className="os-label mb-0.5 block">
                   {p.label}
-                  {p.required && <span className="ml-1 text-[var(--accent)]">required</span>}
+                  {p.required && <span className="ml-1 text-[var(--accent-ink)]">required</span>}
                 </span>
                 <input
                   className="os-input w-full text-[12px]"
@@ -382,7 +382,7 @@ export default function OpenData({}: AppProps) {
                             href={r.url}
                             target="_blank"
                             rel="noreferrer noopener"
-                            className="text-[12px] font-medium text-[var(--accent)] hover:underline"
+                            className="text-[12px] font-medium text-[var(--accent-ink)] hover:underline"
                           >
                             {r.title}
                           </a>

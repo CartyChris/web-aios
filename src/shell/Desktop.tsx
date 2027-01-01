@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWM } from "@/kernel/wm";
 import { useSettings, resolveTokens, resolveTheme } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
@@ -9,7 +9,7 @@ import { bus } from "@/kernel/bus";
 import { ContextMenuHost } from "./ContextMenu";
 import { LiveToasts } from "./LiveToasts";
 import { useGlobalContextMenu } from "./useGlobalContextMenu";
-import { LAYOUTS } from "@/lib/zones";
+import { LAYOUTS, type Rect } from "@/lib/zones";
 import { WindowFrame } from "./Window";
 import { Dock, NARROW_DOCK } from "./Dock";
 import { TopBar } from "./TopBar";
@@ -22,15 +22,15 @@ import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
 import { CustomizeLayer } from "./CustomizeLayer";
 import { DesktopIcons } from "./DesktopIcons";
-import { PinPicker } from "./PinPicker";
 import { EGGS, useEggs, watchSequences } from "@/lib/easter";
 import { installAiosApi } from "@/lib/aios-api";
-import { installTriggers, startTriggerRuntime, instrumentVfs } from "@/lib/harness-triggers";
+import { startLate } from "@/lib/late-start";
+import { instrumentVfs } from "@/kernel/vfs-signals";
 import { installSpanRecorder } from "@/kernel/spans";
 import { installActivityRecorder } from "@/kernel/activity";
 import { receiveHandoff } from "@/kernel/scenes";
 import { installRewind } from "@/kernel/rewind";
-import { installWebMcp } from "./webmcp";
+import { startWebMcp } from "./webmcp-start";
 import { chordMatches } from "@/lib/keyhelp";
 import { installViewportFit } from "@/kernel/viewport";
 import { installBridgePairing } from "@/kernel/bridge";
@@ -38,7 +38,7 @@ import { installOperatorLink } from "@/kernel/operator-link";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 import { MotionLayer } from "./MotionLayer";
 // Parts the first screen does not need load apart from it (see lazy-parts.tsx).
-import { Launcher, CommandPalette, ShortcutSheet, PetLayer, preloadShellParts } from "./lazy-parts";
+import { Launcher, CommandPalette, ShortcutSheet, PetLayer, Overview, SwitcherHud, SnapRest, PinPicker, preloadShellParts } from "./lazy-parts";
 
 export function Desktop() {
   const hydrated = useHydrated();
@@ -50,6 +50,13 @@ export function Desktop() {
   const [launcher, setLauncher] = useState(false);
   const [palette, setPalette] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [overview, setOverview] = useState(false);
+  const closeOverview = useCallback(() => setOverview(false), []);
+  /** How often the window.cycle keys were pressed in a row; 0 while they are not. */
+  const [cycling, setCycling] = useState(0);
+  const endCycling = useCallback(() => setCycling(0), []);
+  const [rest, setRest] = useState<{ windowId: string; free: Rect } | null>(null);
+  const closeRest = useCallback(() => setRest(null), []);
   // One document-level listener owns every right-click in the OS.
   useGlobalContextMenu();
   const funMode = settings.funMode;
@@ -73,6 +80,25 @@ export function Desktop() {
     root.dataset.scheme = scheme;
   }, [hydrated, settings]);
 
+  // ── Light or dark as the device is set ────────────────────────────────────
+  const { followSystemTheme, themeId } = settings;
+  const followed = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !followSystemTheme) { followed.current = false; return; }
+    const q = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const s = useSettings.getState();
+      if (resolveTheme(s).dark !== q.matches) s.applyTheme(q.matches ? s.darkTheme : s.lightTheme);
+    };
+    // Already following, and the theme is now of the other kind: somebody chose it.
+    if (followed.current && resolveTheme(useSettings.getState()).dark !== q.matches) { useSettings.getState().set("followSystemTheme", false); return; }
+    apply();
+    followed.current = true;
+    const change = () => { followed.current = false; apply(); followed.current = true; };
+    q.addEventListener("change", change);
+    return () => q.removeEventListener("change", change);
+  }, [hydrated, followSystemTheme, themeId]);
+
   // ── External control surface ──────────────────────────────────────────────
   // Installed as early as the shell mounts so automation, the console and the
   // harness all have the same way in. See lib/aios-api.ts for why this exists.
@@ -81,19 +107,18 @@ export function Desktop() {
     installBridgePairing();
     installOperatorLink();
     installAiosApi();
-    installTriggers();
     // The span ring is the OS's, not Observatory's. A trace lost by closing a
     // window is exactly the trace you wanted afterwards.
     const stopSpans = installSpanRecorder(bus);
     // What the user deliberately does, kept in this browser, feeding For You.
     const stopActivity = installActivityRecorder();
     // Web-AIOS as tools for the browser's own agent, where WebMCP exists.
-    const stopWebMcp = installWebMcp();
+    const stopWebMcp = startWebMcp();
     // The VFS does not publish its writes, so a file trigger would otherwise
     // never receive a signal. Wrapping the store once at boot is what puts
     // them on the bus.
     instrumentVfs();
-    const stopTriggers = startTriggerRuntime();
+    const stopTriggers = startLate();
     const stopPreload = preloadShellParts();
     return () => { stopSpans(); stopActivity(); stopTriggers(); stopWebMcp(); stopPreload(); };
   }, []);
@@ -140,7 +165,14 @@ export function Desktop() {
       if (matches(e, kb["palette.open"])) { e.preventDefault(); setPalette((v) => !v); setLauncher(false); return; }
       if (matches(e, kb["launcher.open"])) { e.preventDefault(); setLauncher((v) => !v); setPalette(false); return; }
       if (kb["find.open"] && matches(e, kb["find.open"])) { e.preventDefault(); bus.emit("app:open", { appId: "find", args: {} }); bus.emit("shell:show-app", { appId: "find" }); return; }
-      if (kb["shell.shortcuts"] && matches(e, kb["shell.shortcuts"])) { e.preventDefault(); setSheet((v) => !v); return; }
+      // The code editor has Ctrl+/ for a comment, as every editor does. What it took is not taken again.
+      if (kb["shell.shortcuts"] && !e.defaultPrevented && matches(e, kb["shell.shortcuts"])) { e.preventDefault(); setSheet((v) => !v); return; }
+      // Looking at the windows writes nothing, so these work from a text field too: Calculator opens with the
+      // cursor in one. A key with no modifier is still a letter there.
+      if (!typing || e.ctrlKey || e.metaKey || e.altKey) {
+        if (kb["window.overview"] && matches(e, kb["window.overview"])) { e.preventDefault(); setOverview((v) => !v); return; }
+        if (kb["shell.quickSettings"] && matches(e, kb["shell.quickSettings"])) { e.preventDefault(); bus.emit("shell:quick-settings"); return; }
+      }
       if (typing) return;
       // "?" is the web's convention for "show the shortcuts" (GitHub, Gmail).
       // Only outside text fields, and only when no window has claimed it:
@@ -151,7 +183,7 @@ export function Desktop() {
         ["window.close", () => focused && wm.close(focused)],
         ["window.maximize", () => focused && wm.toggleMaximize(focused)],
         ["window.minimize", () => focused && wm.minimize(focused)],
-        ["window.cycle", () => wm.cycle(e.shiftKey ? -1 : 1)],
+        ["window.cycle", () => { wm.cycle(e.shiftKey ? -1 : 1); setCycling((n) => n + 1); }],
         ["window.snapLeft", () => focused && wm.snap(focused, "left")],
         ["window.snapRight", () => focused && wm.snap(focused, "right")],
         ["window.tile", () => wm.tileAll()],
@@ -230,7 +262,9 @@ export function Desktop() {
       if (n.title) wm.notify({ title: n.title, body: n.body, kind: n.kind ?? "info", appId: n.appId, target: n.target, jobId: n.jobId });
     });
     const offSheet = bus.on("shortcuts:open", () => setSheet(true));
-    return () => { offOpen(); offNotify(); offSheet(); };
+    const offAll = bus.on("shell:overview", () => setOverview((v) => !v));
+    const offRest = bus.on("shell:snap-rest", (p) => setRest(p as { windowId: string; free: Rect }));
+    return () => { offOpen(); offNotify(); offSheet(); offAll(); offRest(); };
   }, [wm]);
 
   const visible = useMemo(
@@ -278,6 +312,9 @@ export function Desktop() {
       <Dock onLauncher={() => setLauncher((v) => !v)} />
       {launcher && <Launcher onClose={() => setLauncher(false)} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
+      {overview && <Overview onClose={closeOverview} />}
+      {cycling > 0 && <SwitcherHud press={cycling} onDone={endCycling} />}
+      {rest && <SnapRest windowId={rest.windowId} free={rest.free} onClose={closeRest} />}
       {sheet && <ShortcutSheet global onClose={() => setSheet(false)} />}
 
       <ContextMenuHost />

@@ -256,7 +256,7 @@ function AssetForge({ onCreated, setError }: { onCreated: (a: Asset) => void; se
   return (
     <div className="os-card mb-3">
       <div className="mb-1.5 flex items-center gap-1.5">
-        <Icon name="wand" size={14} style={{ color: "var(--accent)" }} />
+        <Icon name="wand" size={14} style={{ color: "var(--accent-ink)" }} />
         <span className="text-[12.5px] font-medium">Describe an asset</span>
         <div className="flex-1" />
         <select aria-label="Kind of the new asset" value={kind} onChange={(e) => setKind(e.target.value as Asset["kind"])} className="os-input !w-auto !py-0.5 text-[10.5px]">
@@ -492,7 +492,7 @@ export default function Assets({}: AppProps) {
           ) : (
             <div className="max-w-2xl">
               <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[calc(var(--radius)*0.5)] border border-[var(--border)]" style={{ color: "var(--accent)" }}>
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[calc(var(--radius)*0.5)] border border-[var(--border)]" style={{ color: "var(--accent-ink)" }}>
                   <Icon name={asset.icon || "assets"} size={16} />
                 </span>
                 <select value={asset.icon} onChange={(e) => edit(asset.id, { icon: e.target.value })} className="os-input !w-auto !py-1 text-[11px]" title="Icon">

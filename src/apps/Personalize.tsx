@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { PetSprite } from "@/shell/pets";
 import { WidgetBuilder } from "./WidgetBuilder";
+import { useAsked } from "./_asked";
 import { exportTheme, importTheme } from "@/lib/theme-io";
 import type { Theme } from "@/kernel/themes";
 
@@ -33,10 +34,15 @@ import type { Theme } from "@/kernel/themes";
    ship an option for it.
    ──────────────────────────────────────────────────────────────────────────── */
 
-export default function Personalize({}: AppProps) {
+export default function Personalize({ win, args }: AppProps) {
   const s = useSettings();
   const custom = useCustomize();
   const [tab, setTab] = useState("profiles");
+  // "New AI widget..." on the desktop asks for its tab, and used to land on OS Profiles.
+  useAsked({ win, args }, useCallback((t: string, make: unknown) => {
+    setTab(t);
+    if (make) requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-window-id="${win.id}"] [data-widget-prompt], .app-surface [data-widget-prompt]`)?.focus()));
+  }, [win.id]), "tab", "newWidget");
   const [error, setError] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const themeFileRef = useRef<HTMLInputElement>(null);
@@ -180,7 +186,7 @@ export default function Personalize({}: AppProps) {
                   <button
                     key={k}
                     onClick={() => setThemeKind(k)}
-                    className={cn("os-chip !px-1.5 !py-0 !text-[10px]", themeKind === k && "!border-[var(--accent)] !text-[var(--accent)]")}
+                    className={cn("os-chip !px-1.5 !py-0 !text-[10px]", themeKind === k && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                   >
                     {k}
                   </button>
@@ -397,6 +403,7 @@ export default function Personalize({}: AppProps) {
               {pick("Interface sounds", c.uiSounds, UI_SOUNDS, (v) => setC({ uiSounds: v }))}
               {c.uiSounds !== "off" && <Slider label="Sound volume" value={c.uiVolume} min={0} max={1} step={0.05} onChange={(v) => setC({ uiVolume: v })} format={(v) => `${Math.round(v * 100)}%`} />}
               <div className="os-card mt-3 !p-2.5">
+                <Toggle label="Match the device" checked={s.followSystemTheme} onChange={(v) => { s.set("followSystemTheme", v); if (v) setC({ autoTheme: { ...c.autoTheme, on: false } }); }} hint="Light when this device is light, dark when it is dark." />
                 <Toggle label="Switch theme for day and night" checked={c.autoTheme.on} onChange={(v) => setC({ autoTheme: { ...c.autoTheme, on: v, ...(v && c.autoTheme.day === c.autoTheme.night ? { day: s.themeId } : {}) } })} hint="Checked every minute, using this device's clock." />
                 {c.autoTheme.on && (
                   <div className="mt-2 grid gap-1.5 text-[11.5px] sm:grid-cols-2">
@@ -471,6 +478,7 @@ export default function Personalize({}: AppProps) {
               </div>
               <div className="mt-3">
                 <Toggle label="Edge snapping" checked={s.snapEnabled} onChange={(v) => s.set("snapEnabled", v)} hint="Drag a window to a screen edge to tile it." />
+                <Toggle label="Offer the other half" checked={s.snapAssist} onChange={(v) => s.set("snapAssist", v)} hint="After a window is snapped, the others are offered for the space beside it." />
                 <Toggle label="Focus follows mouse" checked={s.focusFollowsMouse} onChange={(v) => s.set("focusFollowsMouse", v)} />
                 <Toggle label="Top bar" checked={s.topBarVisible} onChange={(v) => s.set("topBarVisible", v)} />
                 <Toggle label="Desktop icons" checked={s.showDesktopIcons} onChange={(v) => s.set("showDesktopIcons", v)} />
@@ -538,7 +546,7 @@ export default function Personalize({}: AppProps) {
                         className={cn("os-card !p-1.5 text-center", s.pet === x.id && s.petVisible && "!border-[var(--accent)] ring-1 ring-[var(--accent)]")}
                         title={x.blurb}
                       >
-                        <div className="flex justify-center" style={{ color: "var(--accent)" }}>
+                        <div className="flex justify-center" style={{ color: "var(--accent-ink)" }}>
                           <PetSprite species={x} detail={s.petDetail as "basic" | "detailed" | "expressive"} size={52} />
                         </div>
                         <div className="truncate text-[10.5px]">{x.name}</div>
@@ -552,7 +560,7 @@ export default function Personalize({}: AppProps) {
             <div className="lg:sticky lg:top-0 lg:self-start">
               {s.petVisible && getSpecies(s.pet) && (
                 <div className="os-card mb-3 text-center">
-                  <div className="mb-1 flex justify-center" style={{ color: "var(--accent)" }}>
+                  <div className="mb-1 flex justify-center" style={{ color: "var(--accent-ink)" }}>
                     <PetSprite species={getSpecies(s.pet)!} detail={s.petDetail as "basic" | "detailed" | "expressive"} size={110} mood="happy" />
                   </div>
                   <div className="text-[13px] font-medium">{s.petName || getSpecies(s.pet)!.name}</div>
@@ -816,7 +824,7 @@ function PetMaker() {
         </button>
         <ModelOverride id="petmaker" value={choice} onChange={setChoice} />
       </div>
-      {err && <p className="mt-1.5 text-[11px] text-[var(--danger)]">{err}</p>}
+      {err && <p className="mt-1.5 text-[11px] text-[var(--os-danger)]">{err}</p>}
       {custom.length > 0 && (
         <>
           <div className="os-label mb-1 mt-2.5">Made by you ({custom.length})</div>
@@ -824,7 +832,7 @@ function PetMaker() {
             {custom.map((x) => (
               <div key={x.id} className="os-card relative !p-1.5 text-center" title={x.blurb}>
                 <button className="w-full" onClick={() => { useSettings.getState().set("pet", x.id); useSettings.getState().set("petVisible", true); }}>
-                  <div className="flex justify-center" style={{ color: "var(--accent)" }}><PetSprite species={x} detail="expressive" size={52} /></div>
+                  <div className="flex justify-center" style={{ color: "var(--accent-ink)" }}><PetSprite species={x} detail="expressive" size={52} /></div>
                   <div className="truncate text-[10.5px]">{x.name}</div>
                 </button>
                 <button className="absolute right-1 top-1 opacity-50 hover:opacity-100" aria-label={`Delete ${x.name}`} title="Delete"

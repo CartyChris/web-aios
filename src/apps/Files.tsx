@@ -18,7 +18,7 @@ import {
   TRASH, breadcrumbs, childrenOf, sortEntries, planMove, planRename, planTrash, planRestore, listTrash,
   uniquePath, previewKind, imageSrc, isTrashed, dirOf, joinPath, type DirEntry, type Plan, type SortKey,
 } from "@/lib/vfsops";
-import { Empty, ErrorNote, CopyButton, Markdown } from "./_ui";
+import { Empty, ErrorNote, CopyButton, Markdown, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { provenanceLabel } from "@/lib/provenance";
 import { Icon } from "@/shell/icons";
@@ -434,7 +434,7 @@ export default function Files({ args }: AppProps) {
               </div>
             )
           ) : all.length === 0 && entries.length === 0 ? (
-            <Empty icon="files" title="No files yet" body="Apps write here as you use them — chats, research briefs, plans, notes and code. You can also drag files in from your computer." />
+            <Empty icon="files" title="No files yet" body="Apps write here as you use them — chats, research briefs, plans, notes and code. You can also drag files in from your computer." action={<Starters items={[{ label: "Bring in files", icon: "download", primary: true, run: () => fileInput.current?.click() }, { label: "Write a note", icon: "notes", run: () => bus.emit("app:open", { appId: "notes" }) }, { label: "Write code", icon: "app", run: () => bus.emit("app:open", { appId: "ide" }) }]} />} />
           ) : filtered ? (
             <FileList nodes={filtered} sel={sel} onSelect={setSel} onOpen={openIn} />
           ) : view === "groups" ? (
@@ -577,7 +577,7 @@ function EntryRow({ entry: e, grid, picked, active, renaming, dropping, onClick,
         dropping && "!ring-2 !ring-[var(--accent)]",
       )}
     >
-      <Icon name={icon} size={grid ? 26 : 14} className={e.kind === "dir" ? "text-[var(--accent)]" : "text-[var(--muted)]"} />
+      <Icon name={icon} size={grid ? 26 : 14} className={e.kind === "dir" ? "text-[var(--accent-ink)]" : "text-[var(--muted)]"} />
       {name}
       {prov && (
         <span className="os-chip shrink-0 !px-1 !py-0 !text-[9px]" title={`${provenanceLabel(prov)}. A local record, not a signature.`} data-provenance={prov.by}>
@@ -605,7 +605,7 @@ function FileList({ nodes, sel, onSelect, onOpen }: { nodes: VNode[]; sel: strin
         >
           <Icon name={iconFor(n)} size={14} className="text-[var(--muted)]" />
           <span className="min-w-0 flex-1 truncate text-[12px]">{n.name}</span>
-          {n.starred && <Icon name="star" size={10} className="text-[var(--accent)]" />}
+          {n.starred && <Icon name="star" size={10} className="text-[var(--accent-ink)]" />}
           {n.provenance && (
             <span className="os-chip shrink-0 !px-1 !py-0 !text-[9px]" title={`${provenanceLabel(n.provenance)}. A local record, not a signature.`} data-provenance={n.provenance.by}>
               AI{n.provenance.editedAt ? "+edit" : ""}

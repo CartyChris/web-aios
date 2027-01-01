@@ -14,6 +14,7 @@ import { promptGguf } from "@/kernel/gguf-engine";
 import { localModelFetch } from "@/kernel/bridge";
 import { recordSpend } from "@/kernel/ai-spend";
 import { modelPrice } from "@/kernel/modelcatalog";
+import { asksAnother, backupsFor, troubleOf, waitFor, whyWords, type BackupModel } from "./ai-recover";
 
 export interface AskOptions {
   messages: ChatMessage[];
@@ -53,6 +54,10 @@ export interface AskOptions {
    *  throws, so this is the only way to learn what it used. Fires twice when an
    *  empty answer is retried. */
   onCharge?: (charge: Charge) => void;
+  /** Whether the backup models in Settings may answer when this one cannot. By default they may
+   *  for the model of the whole desktop, and not for one that this call names: a comparison or a
+   *  judge wants that model's answer or none. */
+  backup?: boolean;
 }
 
 export interface AskResult {
@@ -71,6 +76,8 @@ export interface AskResult {
   rescued?: boolean;
   /** Native tool calls the model made (only when `tools` was passed). */
   toolCalls?: ToolCall[];
+  /** Set when a backup model answered: which one. */
+  answeredBy?: BackupModel;
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -126,8 +133,64 @@ async function askSized(opts: AskOptions): Promise<AskResult> {
   }
 }
 
+/** Wait, or be stopped while waiting. */
+const rest = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, no) => {
+  const stop = () => { clearTimeout(t); no(new DOMException("Stopped.", "AbortError")); };
+  const t = setTimeout(() => { signal?.removeEventListener("abort", stop); ok(); }, ms);
+  signal?.addEventListener("abort", stop, { once: true });
+});
+
+const told = new Map<string, number>();
+/** Say which model answered and why, once in a while: a run of twenty calls is one piece of news. */
+function tellBackup(own: BackupModel, by: BackupModel, why: string) {
+  const key = `${own.provider} ${own.model} ${by.provider} ${by.model}`, now = Date.now();
+  if (now - (told.get(key) ?? -Infinity) < 600_000) return;
+  told.set(key, now);
+  bus.emit("notify", { title: `${by.model} answered instead`, body: `${getProvider(own.provider)?.name ?? own.provider} ${why}. Backup models are in Settings, under AI.`, kind: "info" });
+}
+
+/** The call, tried again when the provider is only busy, and then asked of the backup models.
+ *  Once a word has arrived neither happens: it is on the screen, and a second answer would
+ *  start over underneath it. */
+async function askSteady(opts: AskOptions): Promise<AskResult> {
+  const s = useSettings.getState();
+  const own = { provider: opts.provider ?? s.ai.provider, model: opts.model ?? s.ai.model };
+  const others = (opts.backup ?? (!opts.provider && !opts.model)) ? backupsFor(s.ai.backups, own) : [];
+  let heard = false, firstError: unknown, why = "";
+  const listening: AskOptions = {
+    ...opts,
+    onDelta: (d, full) => { heard = true; opts.onDelta?.(d, full); },
+    onReasoning: (d, full) => { heard = true; opts.onReasoning?.(d, full); },
+  };
+  for (const m of [own, ...others]) {
+    // A model on this computer that does not answer is not running: a second try finds the same.
+    const here = Boolean(getProvider(m.provider)?.local) || ["bridge", "browser", "gguf"].includes(m.provider);
+    for (let tried = 1; ; tried++) {
+      try {
+        const r = await askSized(m === own ? listening : { ...listening, ...m });
+        if (m === own) return r;
+        tellBackup(own, m, why);
+        return { ...r, answeredBy: m };
+      } catch (e) {
+        firstError ??= e;
+        if (heard || opts.signal?.aborted || (e as Error)?.name === "AbortError") throw e;
+        const trouble = troubleOf((e as Error)?.message ?? "");
+        // Broken off on the way, not refused: worth another try only where the browser says it is online.
+        const lost = brokeOff(e) && !(typeof navigator !== "undefined" && navigator.onLine === true);
+        const wait = here || lost ? null : waitFor(trouble, tried);
+        if (wait !== null) { await rest(wait, opts.signal); continue; }
+        if (m === own) why = here ? "did not answer on this computer" : whyWords(trouble);
+        // What a backup says about itself is no news: the error to show is the chosen model's.
+        if (m === own && !here && !asksAnother(trouble)) throw e;
+        break;
+      }
+    }
+  }
+  throw firstError;
+}
+
 export async function ask(opts: AskOptions): Promise<AskResult> {
-  const first = await askSized(opts);
+  const first = await askSteady(opts);
   // A reply that is only tool calls is not empty: the calls are the answer.
   if (first.text.trim() || first.toolCalls?.length || opts.rescueEmpty === false || opts.signal?.aborted) return first;
   // Empty answer. With a reasoning model this is almost always the whole
@@ -135,13 +198,22 @@ export async function ask(opts: AskOptions): Promise<AskResult> {
   // stop deliberating, not the same request again.
   const s = useSettings.getState();
   const base = opts.maxTokens ?? s.ai.maxTokens;
-  const second = await askSized({
+  const second = await askSteady({
     ...opts,
+    // The model that was asked first, so that the two attempts are one answer.
+    ...(first.answeredBy ? { ...first.answeredBy, backup: false } : {}),
     maxTokens: Math.min(32000, Math.max(base * 2, 8000)),
     reasoningEffort: "low",
     system: `${opts.system ?? s.ai.systemPrompt ?? ""}\n\nYour previous attempt produced no answer text${first.finish === "length" ? " because it ran out of tokens while thinking" : ""}. Think briefly, then write the final answer itself in full.`.trim(),
   });
-  return { ...second, costUsd: first.costUsd + second.costUsd, tokensIn: first.tokensIn + second.tokensIn, tokensOut: first.tokensOut + second.tokensOut, ms: first.ms + second.ms, rescued: true };
+  return { ...second, costUsd: first.costUsd + second.costUsd, tokensIn: first.tokensIn + second.tokensIn, tokensOut: first.tokensOut + second.tokensOut, ms: first.ms + second.ms, rescued: true, ...(first.answeredBy ? { answeredBy: first.answeredBy } : {}) };
+}
+
+/** What the Memory Vault holds that helps with this question, when the person lets assistants use it. */
+async function known(messages: ChatMessage[]): Promise<string> {
+  if (!useSettings.getState().ai.useMemories) return "";
+  const last = messages.filter((m) => m.role === "user").at(-1);
+  try { return (await import("@/kernel/memory-note")).noteFor(last ? messageText(last).slice(0, 4000) : ""); } catch { return ""; }
 }
 
 async function askOnce(opts: AskOptions): Promise<AskResult> {
@@ -152,7 +224,8 @@ async function askOnce(opts: AskOptions): Promise<AskResult> {
 
   const model = opts.model ?? s.ai.model;
   const baseSystem = opts.system ?? s.ai.systemPrompt;
-  const system = opts.persona === false ? baseSystem : withPersona(baseSystem, s);
+  const spoken = opts.persona === false ? baseSystem : withPersona(baseSystem, s);
+  const system = [spoken, opts.persona === false ? "" : await known(opts.messages)].filter(Boolean).join("\n\n");
   const messages: ChatMessage[] = [
     ...(system ? [{ role: "system" as const, content: system }] : []),
     ...opts.messages.filter((m) => m.role !== "system"),

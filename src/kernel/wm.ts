@@ -32,6 +32,8 @@ export interface WMState {
   minimize: (id: string) => void;
   restore: (id: string) => void;
   snap: (id: string, zone: SnapZone) => void;
+  /** Like snap, for any part of the screen. Its old size comes back when it is dragged off or restored. */
+  place: (id: string, rect: { x: number; y: number; w: number; h: number }) => void;
   rename: (id: string, title: string) => void;
   setArgs: (id: string, args: Record<string, unknown>) => void;
   sendToWorkspace: (id: string, workspace: number) => void;
@@ -281,6 +283,11 @@ export const useWM = create<WMState>()(
             ),
           };
         }),
+
+      place: (id, { x, y, w, h }) =>
+        set((s) => ({
+          windows: s.windows.map((win) => (win.id === id ? { ...unminimized(win), x, y, w, h, state: "normal", restore: win.restore ?? { x: win.x, y: win.y, w: win.w, h: win.h } } : win)),
+        })),
 
       rename: (id, title) => set((s) => ({ windows: s.windows.map((w) => (w.id === id ? { ...w, title } : w)) })),
 

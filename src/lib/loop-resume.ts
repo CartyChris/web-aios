@@ -22,6 +22,8 @@ export interface LoopInputs {
   /** The definition of done; empty means the objective itself. */
   dod: string;
   maxIters: number;
+  /** What was looked up before the first round. Kept, so that a resumed run reads the same. */
+  material?: string;
   priceCapUsd: number;
   stopOnPass: boolean;
   gauntlet: boolean;
@@ -100,9 +102,10 @@ function parseInputs(v: unknown): LoopInputs | null {
   if (!isAmount(v.maxIters) || !Number.isInteger(v.maxIters) || v.maxIters < 1 || v.maxIters > MAX_ROUNDS) return null;
   if (!isAmount(v.priceCapUsd) || !isBool(v.stopOnPass) || !isBool(v.gauntlet)) return null;
   if (!isText(j.provider, 100) || !isText(j.model, 300) || !isBool(j.plansFirst) || !isBool(j.finalPass) || !isBool(j.llm) || !isBool(j.jev)) return null;
-  if (!isAmount(j.jevThreshold) || j.jevThreshold > 1) return null;
+  if (!isAmount(j.jevThreshold) || j.jevThreshold > 1 || !optional(v.material, (m) => isText(m, 40_000))) return null;
   return {
     objective: v.objective, dod: v.dod, maxIters: v.maxIters, priceCapUsd: v.priceCapUsd, stopOnPass: v.stopOnPass, gauntlet: v.gauntlet,
+    ...(typeof v.material === "string" ? { material: v.material } : {}),
     judge: { provider: j.provider, model: j.model, plansFirst: j.plansFirst, finalPass: j.finalPass, llm: j.llm, jev: j.jev, jevThreshold: j.jevThreshold },
   };
 }

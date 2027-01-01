@@ -2,6 +2,7 @@
  *  up in Observatory, and what the trigger layer does when it is disarmed or tested by hand. */
 import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { canLoad, loadBound } from "./load-bound.mjs";
 import { costPerTask } from "../.test-build/span-query.js";
 import { newTrigger } from "../.test-build/harness/triggers.js";
@@ -112,6 +113,19 @@ test("disarmed, events that match nothing are not written down", async () => {
   await new Promise((ok) => setTimeout(ok, 5));
   stop();
   assert.deepEqual(b.attempts.map((a) => a.reason), ["disarmed"]);
+});
+
+test("what happened before the runner was loaded is heard as if it had been there", async () => {
+  const b = boot(true, [spec("e", { kind: "event", match: "artifact:created" }), spec("f", { kind: "file", match: "/notes" })]);
+  const stop = b.m.startTriggerRuntime([{ event: "window:focus" }, { event: "artifact:created", payload: 1 }]);
+  await new Promise((ok) => setTimeout(ok, 5)); stop();
+  assert.deepEqual(b.runs, ["e"]);
+  const c = boot(true, [spec("f", { kind: "file", match: "/notes" })]);
+  const end = c.m.startTriggerRuntime([{ event: "vfs:write", payload: { path: "/notes" } }]);
+  await new Promise((ok) => setTimeout(ok, 5)); end();
+  assert.deepEqual(c.runs, ["f"]);
+  const late = readFileSync(new URL("../src/lib/late-start.ts", import.meta.url), "utf8");
+  assert.ok(late.indexOf('bus.on("*"') < late.indexOf('import("./late-stores")'), "listening starts before the code is asked for");
 });
 
 test("Test runs a schedule that is not due, and only the trigger it was pressed on", async () => {

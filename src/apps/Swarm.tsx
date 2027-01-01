@@ -12,6 +12,8 @@ import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { costLabel } from "@/lib/ai-cost";
 import { Markdown, CopyButton, ErrorNote, Tabs, Slider, Toggle } from "./_ui";
+import { LookFirst } from "./_look";
+import { foundLine, readLooks } from "@/lib/gather";
 import {
   floorFor, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents, skillsFor,
   type SwarmSnapshot,
@@ -261,6 +263,7 @@ export default function Swarm({}: AppProps) {
   const [agents, setAgents] = useState<Agent[]>(() => materialise(FORMATIONS[0]));
   const [runs, setRuns] = useState<Record<string, AgentRun>>({});
   const [synthesis, setSynthesis] = useState("");
+  const [gathered, setGathered] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [concurrency, setConcurrency] = useState(3);
@@ -368,6 +371,19 @@ export default function Swarm({}: AppProps) {
     const results: Array<{ agent: Agent; text: string }> = [];
     let stoppedForBudget = false;
 
+    // Looked up once, before the first wave, so that every agent argues from the same facts.
+    let asked = question;
+    setGathered("");
+    const looks = readLooks(settings.ai.lookFirst);
+    if (looks.length) {
+      setGathered("Looking things up...");
+      try {
+        const g = await (await import("@/kernel/gather")).gather(question, looks, ctrl.signal);
+        if (g.text) asked = `${question}\n\n---\n${g.text}\n---`;
+        setGathered(foundLine(g));
+      } catch { setGathered(""); setBusy(false); abortRef.current = null; return; }
+    }
+
     // Waves, not one flat pool. Everything inside a wave runs concurrently;
     // the next wave starts when the one before it finishes, which is what
     // lets an agent read another agent's work. A roster where nothing depends
@@ -413,7 +429,7 @@ export default function Swarm({}: AppProps) {
       // the supervisor's notes and everything the run has produced so far.
       const mode: ContextMode = agent.contextMode ?? defaultContext;
       const ctx = buildAgentContext({
-        mode, question, supervisor: supervisorNotes, declaredBlock: inherited,
+        mode, question: asked, supervisor: supervisorNotes, declaredBlock: inherited,
         allPrior: prior.slice(), declaredIds: agent.dependsOn,
       });
       setRuns((r) => ({ ...r, [agent.id]: { ...r[agent.id], agentId: agent.id, status: "running", output: "", contextMode: mode, inheritedChars: ctx.inheritedChars } }));
@@ -476,7 +492,7 @@ export default function Swarm({}: AppProps) {
       if (doSynthesis && results.length > 1 && !ctrl.signal.aborted) {
         const transcript = results.map((r) => `### ${r.agent.name}\n_Brief: ${r.agent.role}_\n\n${r.text}`).join("\n\n---\n\n");
         const res = await ask({
-          messages: [{ role: "user", content: `Question:\n${question}\n\n---\n\nAgent responses:\n\n${transcript}` }],
+          messages: [{ role: "user", content: `Question:\n${asked}\n\n---\n\nAgent responses:\n\n${transcript}` }],
           system: SYNTH_PROMPT,
           maxTokens: 2000,
           signal: ctrl.signal,
@@ -629,6 +645,8 @@ export default function Swarm({}: AppProps) {
               rows={3}
               className="os-input mb-2 resize-none"
             />
+            <LookFirst className="mb-2" />
+            {gathered && <p className="mb-2 text-[11.5px] text-[var(--os-muted)]" role="status">{gathered}</p>}
             <div className="flex flex-wrap items-center gap-1.5">
               {busy ? (
                 <button className="os-btn" onClick={() => abortRef.current?.abort()}>◼ Stop swarm</button>
@@ -763,7 +781,7 @@ export default function Swarm({}: AppProps) {
                       {r?.output && <CopyButton text={r.output} label="Copy" className="!px-1.5 !py-0 !text-[10px]" />}
                     </div>
                     <div className="mb-2 text-[10.5px] leading-snug text-[var(--muted)]">{agent.role}</div>
-                    {r?.error && <div className="text-[11px] text-[var(--danger)]">{r.error}</div>}
+                    {r?.error && <div className="text-[11px] text-[var(--os-danger)]">{r.error}</div>}
                     {r?.output ? (
                       <div className="max-h-80 overflow-y-auto"><Markdown text={r.output} /></div>
                     ) : (
@@ -865,7 +883,7 @@ export default function Swarm({}: AppProps) {
                   return (
                     <button
                       key={other.id}
-                      className={cn("os-chip !px-1.5 !py-0 !text-[10px]", on && "!border-[var(--accent)] !text-[var(--accent)]")}
+                      className={cn("os-chip !px-1.5 !py-0 !text-[10px]", on && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                       title={on ? `Runs after ${other.name}, and is shown its output` : `Click to run after ${other.name}`}
                       onClick={() => setAgents((a) => a.map((x) => (x.id === agent.id
                         ? { ...x, dependsOn: on ? x.dependsOn.filter((d) => d !== other.id) : [...x.dependsOn, other.id] }
@@ -943,7 +961,7 @@ export default function Swarm({}: AppProps) {
                 <button
                   key={n}
                   onClick={() => setMaxTokensPerAgent(n)}
-                  className={cn("os-chip !px-1.5 !py-0 !text-[10px]", maxTokensPerAgent === n && "!border-[var(--accent)] !text-[var(--accent)]")}
+                  className={cn("os-chip !px-1.5 !py-0 !text-[10px]", maxTokensPerAgent === n && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                 >
                   {label}
                 </button>
@@ -989,7 +1007,7 @@ export default function Swarm({}: AppProps) {
 function StatusDot({ status }: { status: AgentRun["status"] }) {
   const map: Record<AgentRun["status"], { color: string; label: string }> = {
     idle: { color: "var(--muted)", label: "waiting" },
-    running: { color: "var(--accent)", label: "running" },
+    running: { color: "var(--accent-ink)", label: "running" },
     done: { color: "var(--os-ok)", label: "done" },
     error: { color: "var(--os-danger)", label: "error" },
     skipped: { color: "var(--os-warn)", label: "skipped" },

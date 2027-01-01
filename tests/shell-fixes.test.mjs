@@ -33,11 +33,13 @@ test("the phone mounts AIOS Chat's panel and listeners once, outside the home an
   assert.equal((phone.match(/<AiosChatPanel \/>/g) ?? []).length, 1);
   assert.equal((phone.match(/<AiosChat \/>/g) ?? []).length, 0, "the whole chat is mounted in one view again");
   assert.ok(phone.indexOf("<AiosChatPanel />") < phone.indexOf('{view === "app" && activeWin'), "the panel is inside a view");
-  const chat = read("src/shell/AiosChat.tsx");
-  const [button, panel] = chat.slice(chat.indexOf("export function AiosChatButton")).split("export function AiosChatPanel");
+  const part = read("src/shell/aios-chat-part.tsx");
+  const [button, place] = part.slice(part.indexOf("export function AiosChatButton")).split("export function AiosChatPanel");
   assert.doesNotMatch(button, /bus\.on/);
-  assert.match(panel, /bus\.on\("aios-chat:ask"/);
+  assert.match(place, /\["aios-chat:open", "aios-chat:ask"\]\.map\(\(e\) => bus\.on\(e, later\(e\)\)\)/, "what is asked before the code is there waits for it");
+  const chat = read("src/shell/AiosChatPanel.tsx");
   assert.equal((chat.match(/bus\.on\("aios-chat:(ask|open)"/g) ?? []).length, 2);
+  assert.doesNotMatch(read("src/shell/AiosChat.tsx"), /bus\.on\("aios-chat:/);
 });
 
 test("an approval question is shown whole in the toast that carries its Approve button", () => {

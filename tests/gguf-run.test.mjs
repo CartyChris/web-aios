@@ -177,9 +177,10 @@ function resolveSpec(from, spec) {
 }
 const STATIC_IMPORT = /^\s*(import|export)\s+(?!type\b)(?:[^;]*?\s+from\s+)?["']([^"']+)["']/gm;
 function startupFiles() {
-  const entry = join(root, "src/shell/Desktop.tsx");
-  const seen = new Set([entry]);
-  const queue = [entry];
+  // The model transport loads with the first question, on its own: what it brings along counts too.
+  const entries = ["src/shell/Desktop.tsx", "src/lib/useAI.ts"].map((f) => join(root, f));
+  const seen = new Set(entries);
+  const queue = [...entries];
   while (queue.length) {
     const f = queue.shift();
     for (const m of readFileSync(f, "utf8").matchAll(STATIC_IMPORT)) {
@@ -192,8 +193,7 @@ function startupFiles() {
 
 test("startup loads only the small GGUF door; the engine, settings model, saved settings and driver wait for first use", () => {
   const files = startupFiles();
-  assert.ok(files.includes("src/lib/useAI.ts"), "sanity: the walk reaches useAI");
-  assert.ok(files.includes("src/kernel/gguf-engine.ts"), "the door itself is at startup");
+  assert.ok(files.includes("src/kernel/gguf-engine.ts"), "sanity: the walk reaches the door, which comes with every model call");
   for (const f of ["src/kernel/gguf-core.ts", "src/kernel/gguf-state.ts", "src/lib/gguf-settings.ts", "src/lib/gguf-run.ts", "src/lib/gguf.ts", "src/shell/GgufSetup.tsx"]) {
     assert.equal(files.includes(f), false, `${f} must not be in the startup graph`);
   }

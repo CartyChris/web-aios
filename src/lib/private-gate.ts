@@ -41,7 +41,7 @@ const ONLY_AN_ADDRESS = /^[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:[/?#]\S*)?$/;
 const NUMBER = /^\d+(?:\.\d+){1,2}$/;
 
 /** The http(s) addresses written in a text, as written, without the punctuation around them. */
-function urlsIn(text: string): string[] {
+export function urlsIn(text: string): string[] {
   return (text.match(/https?:\/\/[^\s<>"'`|]+/gi) ?? []).map((u) => {
     let s = u;
     for (;;) {
@@ -88,6 +88,18 @@ export class PrivateGate {
   private asked = "";
   private written = "";
   private known = new Set<string>();
+  private shut = false;
+
+  /** Has this agent read anything private so far? */
+  get sawPrivate(): boolean { return this.read; }
+
+  /** The addresses this agent made up: written in a call, and never given by the person or a result. */
+  get madeUp(): string[] { return [...new Set(urlsIn(this.written))].filter((u) => { const h = hrefOf(u)?.toLowerCase(); return ![...this.known].some((k) => k.toLowerCase() === h); }); }
+
+  /** Calls from a part of the conversation that was cut: the addresses in them stay the agent's own.
+   *  `all` is false when there were too many to list. Then no result can make an address known. */
+  wrote(addresses: string, all: boolean) { this.written += `\n${addresses.toLowerCase()}`; if (!all) this.shut = true; }
+  get wroteMore(): boolean { return this.shut; }
 
   private learn(address: string) { const h = hrefOf(address); if (h) this.known.add(h); }
 
@@ -108,7 +120,7 @@ export class PrivateGate {
     this.written += `\n${stringsIn(args).join("\n").toLowerCase()}`;
     if (result === null) return;
     if (!PUBLIC_RESULT.has(tool)) this.read = true;
-    if (SOURCE_RESULT.has(tool)) for (const u of urlsIn(result)) if (!this.written.includes(u.toLowerCase())) this.learn(u);
+    if (!this.shut && SOURCE_RESULT.has(tool)) for (const u of urlsIn(result)) if (!this.written.includes(u.toLowerCase())) this.learn(u);
     // It already went out, or the person approved it.
     if (!tool.startsWith("ui_")) targetsOf(tool, args).forEach((u) => this.learn(u));
   }

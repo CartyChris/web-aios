@@ -130,3 +130,8 @@ test("lookup helpers", () => {
   assert.equal(shaderRecipe("ink")?.theme, "sumi");
   assert.equal(shaderRecipe("mesh"), undefined);
 });
+
+test("the short list that the start uses names exactly the shaders there are", async () => {
+  const { SHADER_KINDS } = await import("../.test-build/shader-kinds.js");
+  assert.deepEqual([...SHADER_KINDS].sort(), SHADER_RECIPES.map((r) => r.id).sort());
+});

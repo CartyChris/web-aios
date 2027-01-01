@@ -6,7 +6,8 @@ import { useModelCatalog, modelsFor } from "@/kernel/modelcatalog";
 import { PROVIDERS } from "@/lib/providers";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
-import { Tabs, Empty, Spinner } from "./_ui";
+import { useViewport } from "@/lib/useViewport";
+import { Tabs, Empty, Markdown, Spinner, Starters } from "./_ui";
 import { dsh, useDsh } from "@/lib/dsh/runtime";
 import { canResumeTurn } from "@/lib/dsh/loop";
 import { PERMISSION_PRESETS, type PermissionPreset } from "@/lib/dsh/policy";
@@ -54,7 +55,7 @@ export default function DeepSeekHarness(_props: AppProps) {
   return (
     <div className="app-split flex h-full min-h-0">
       <div className="app-sidebar w-56 shrink-0 overflow-y-auto border-r border-[var(--border)] p-2 text-[12px]">
-        <button className="os-btn os-btn-primary mb-2 w-full" onClick={() => rt.newSession()} disabled={running}>
+        <button className="os-btn mb-2 w-full" data-variant="primary" onClick={() => rt.newSession()} disabled={running}>
           <Icon name="plus" size={12} className="mr-1 inline-block" />New session
         </button>
         <label className="mb-2 flex items-center gap-1 text-[11px] text-[var(--muted)]">
@@ -99,27 +100,47 @@ function Controls() {
   const lists = useModelCatalog((s) => s.lists);
   const models = modelsFor(ui.provider, lists);
   const judgeModels = modelsFor(ui.judgeProvider, lists);
+  // Six settings take half a phone: there the line that sums them up stands in until it is tapped.
+  const phone = useViewport().isPhone;
+  const [opened, setOpen] = useState<boolean | null>(null);
+  const open = opened ?? !phone;
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] p-2 text-[11px]">
-      <select className="os-input" aria-label="Provider" value={ui.provider} onChange={(e) => ui.set({ provider: e.target.value, model: modelsFor(e.target.value, lists)[0]?.id ?? "" })}>
-        {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <input className="os-input w-44" aria-label="Model id" list="dsh-models" value={ui.model} onChange={(e) => ui.set({ model: e.target.value })} />
-      <datalist id="dsh-models">{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
-      <select className="os-input" aria-label="Permission preset" value={ui.preset} onChange={(e) => ui.set({ preset: e.target.value as PermissionPreset })} title={PERMISSION_PRESETS.find((p) => p.id === ui.preset)?.description}>
-        {PERMISSION_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-      </select>
-      <select className="os-input" aria-label="Tool calling mode" value={ui.toolMode} onChange={(e) => ui.set({ toolMode: e.target.value as "native" | "json" })}>
-        <option value="native">Native tool calls</option>
-        <option value="json">JSON tool protocol</option>
-      </select>
-      <span className="text-[var(--muted)]">Judge</span>
-      <select className="os-input" aria-label="Judge provider" value={ui.judgeProvider} onChange={(e) => ui.set({ judgeProvider: e.target.value, judgeModel: modelsFor(e.target.value, lists)[0]?.id ?? "" })}>
-        {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <input className="os-input w-36" aria-label="Judge model id" list="dsh-judge-models" value={ui.judgeModel} onChange={(e) => ui.set({ judgeModel: e.target.value })} />
-      <datalist id="dsh-judge-models">{judgeModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
-    </div>
+    <details className="dsh-controls" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span className="truncate"><b>{ui.model || "No model"}</b> · {PERMISSION_PRESETS.find((p) => p.id === ui.preset)?.label} · judged by {ui.judgeModel || "no model"}</span>
+      </summary>
+      <div className="dsh-grid">
+        <label><span>Provider</span>
+          <select className="os-input" aria-label="Provider" value={ui.provider} onChange={(e) => ui.set({ provider: e.target.value, model: modelsFor(e.target.value, lists)[0]?.id ?? "" })}>
+            {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label><span>Model</span>
+          <input className="os-input" aria-label="Model id" list="dsh-models" value={ui.model} onChange={(e) => ui.set({ model: e.target.value })} />
+        </label>
+        <datalist id="dsh-models">{models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
+        <label><span>May do alone</span>
+          <select className="os-input" aria-label="Permission preset" value={ui.preset} onChange={(e) => ui.set({ preset: e.target.value as PermissionPreset })} title={PERMISSION_PRESETS.find((p) => p.id === ui.preset)?.description}>
+            {PERMISSION_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </label>
+        <label><span>Calls tools by</span>
+          <select className="os-input" aria-label="Tool calling mode" value={ui.toolMode} onChange={(e) => ui.set({ toolMode: e.target.value as "native" | "json" })}>
+            <option value="native">Native tool calls</option>
+            <option value="json">JSON tool protocol</option>
+          </select>
+        </label>
+        <label><span>Judge</span>
+          <select className="os-input" aria-label="Judge provider" value={ui.judgeProvider} onChange={(e) => ui.set({ judgeProvider: e.target.value, judgeModel: modelsFor(e.target.value, lists)[0]?.id ?? "" })}>
+            {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label><span>Judge model</span>
+          <input className="os-input" aria-label="Judge model id" list="dsh-judge-models" value={ui.judgeModel} onChange={(e) => ui.set({ judgeModel: e.target.value })} />
+        </label>
+        <datalist id="dsh-judge-models">{judgeModels.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
+      </div>
+    </details>
   );
 }
 
@@ -134,6 +155,12 @@ function Meter({ id }: { id: string }) {
     </div>
   );
 }
+
+const STARTERS = [
+  "List my notes and say which are out of date",
+  "Write /code/fizzbuzz.js, run it and show the output",
+  "Read the front page of example.com and sum it up",
+];
 
 function ChatPane() {
   const ui = useDsh();
@@ -152,23 +179,23 @@ function ChatPane() {
       <Controls />
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 text-[12px]">
         {!events.length && !ui.running && (
-          <Empty icon="agents" title="DeepSeek Harness" body="Ask for something that needs tools: read or write files, grep, run JavaScript in a sandbox, fetch a page, open an app. Type /verify to use the bundled skill. Set a goal below and the harness, not the model, decides when it is met." />
+          <Empty icon="agents" title="DeepSeek Harness" body="Ask for something that needs tools: read or write files, grep, run JavaScript in a sandbox, fetch a page, open an app. Type /verify to use the bundled skill. Set a goal below and the harness, not the model, decides when it is met." action={<Starters items={STARTERS.map((t) => ({ label: t, run: () => setInput(t) }))} />} />
         )}
         <Transcript events={events} running={ui.running} onResume={(t) => void rt.send(t)} />
         {ui.approvals.map((a) => (
-          <div key={a.callId} className="rounded-lg border border-amber-400/60 p-2" role="alert" data-human-only>
+          <div key={a.callId} className="rounded-lg border border-[var(--warn)]/60 p-2" role="alert" data-human-only>
             <div className="mb-1 font-semibold">Approve {a.name}? <span className="text-[var(--muted)]">({a.risk})</span></div>
             <pre className="mb-2 max-h-32 overflow-auto whitespace-pre-wrap text-[11px]">{a.args}</pre>
-            <button className="os-btn os-btn-primary mr-2" onClick={() => rt.settle(a.callId, true)}><Icon name="check" size={12} className="mr-1 inline-block" />Approve</button>
+            <button className="os-btn mr-2" data-variant="primary" onClick={() => rt.settle(a.callId, true)}><Icon name="check" size={12} className="mr-1 inline-block" />Approve</button>
             <button className="os-btn" onClick={() => rt.settle(a.callId, false)}><Icon name="ban" size={12} className="mr-1 inline-block" />Deny</button>
           </div>
         ))}
         {ui.questions.map((q) => (
-          <div key={q.callId} className="rounded-lg border border-sky-400/60 p-2" role="alert">
+          <div key={q.callId} className="rounded-lg border border-[var(--accent)]/60 p-2" role="alert">
             <div className="mb-1 font-semibold">{q.question}</div>
             <div className="flex gap-2">
               <input className="os-input flex-1" aria-label="Your answer" value={answers[q.callId] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.callId]: e.target.value })} />
-              <button className="os-btn os-btn-primary" onClick={() => rt.answer(q.callId, answers[q.callId] ?? "")}>Answer</button>
+              <button className="os-btn" data-variant="primary" onClick={() => rt.answer(q.callId, answers[q.callId] ?? "")}>Answer</button>
               <button className="os-btn" onClick={() => rt.answer(q.callId, null)}>Skip</button>
             </div>
           </div>
@@ -176,7 +203,7 @@ function ChatPane() {
         {ui.running && (ui.streamReasoning || ui.streamText) && (
           <div className="rounded-lg border border-[var(--border)] p-2">
             {ui.streamReasoning && <details><summary className="cursor-pointer text-[11px] text-[var(--muted)]">Reasoning (streaming)</summary><pre className="whitespace-pre-wrap text-[11px] text-[var(--muted)]">{ui.streamReasoning}</pre></details>}
-            <div className="whitespace-pre-wrap">{ui.streamText}</div>
+            <Markdown text={ui.streamText} className="text-[12.5px]" />
           </div>
         )}
         {ui.running && <Spinner label="Working" />}
@@ -187,7 +214,7 @@ function ChatPane() {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
           {ui.running
             ? <button className="os-btn" onClick={() => rt.cancel()}><Icon name="stop" size={12} className="mr-1 inline-block" />Stop</button>
-            : <button className="os-btn os-btn-primary" onClick={send} disabled={!input.trim()}><Icon name="play" size={12} className="mr-1 inline-block" />Send</button>}
+            : <button className="os-btn" data-variant="primary" onClick={send} disabled={!input.trim()}><Icon name="play" size={12} className="mr-1 inline-block" />Send</button>}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <input className="os-input min-w-[200px] flex-1" aria-label="Goal" placeholder="Goal (judged by the harness from tool evidence)" value={goal} onChange={(e) => setGoal(e.target.value)} />
@@ -215,13 +242,13 @@ function Transcript({ events, running, onResume }: { events: readonly DshEvent[]
             return (
               <div key={e.seq} className="mr-8 rounded-lg border border-[var(--border)] p-2">
                 {e.data.reasoning && <details><summary className="cursor-pointer text-[11px] text-[var(--muted)]">Reasoning</summary><pre className="whitespace-pre-wrap text-[11px] text-[var(--muted)]">{e.data.reasoning}</pre></details>}
-                {e.data.text ? <div className="whitespace-pre-wrap">{e.data.text}</div> : !e.data.toolCalls?.length && <div className="text-[var(--muted)]">(empty reply)</div>}
+                {e.data.text ? <Markdown text={e.data.text} className="text-[12.5px]" /> : !e.data.toolCalls?.length && <div className="text-[var(--muted)]">(empty reply)</div>}
               </div>
             );
           case "tool/call": {
             const r = results.get(e.data.callId);
             return (
-              <details key={e.seq} className={cn("mr-8 rounded-lg border p-2", !r ? "border-[var(--border)]" : r.data.isError ? "border-rose-400/60" : "border-emerald-400/50")}>
+              <details key={e.seq} className={cn("mr-8 rounded-lg border p-2", !r ? "border-[var(--border)]" : r.data.isError ? "border-[var(--danger)]/60" : "border-[var(--ok)]/50")}>
                 <summary className="cursor-pointer">
                   <Icon name="wand" size={11} className="mr-1 inline-block" />
                   <span className="font-mono">{e.data.name}</span>
@@ -236,7 +263,7 @@ function Transcript({ events, running, onResume }: { events: readonly DshEvent[]
             );
           }
           case "assistant/attempt":
-            return <div key={e.seq} className="text-[11px] text-amber-300">Attempt {e.data.reason}{e.data.error ? `: ${e.data.error}` : ""} (not in model history)</div>;
+            return <div key={e.seq} className="text-[11px] text-[var(--os-warn)]">Attempt {e.data.reason}{e.data.error ? `: ${e.data.error}` : ""} (not in model history)</div>;
           case "turn/end":
             if (e.data.reason === "done") return null;
             {
@@ -257,7 +284,7 @@ function Transcript({ events, running, onResume }: { events: readonly DshEvent[]
               );
             }
           case "goal/verdict":
-            return <div key={e.seq} className={cn("rounded border p-1.5 text-[11px]", e.data.met ? "border-emerald-400/60" : "border-amber-400/60")}>Judge ({e.data.judge}) round {e.data.round + 1}: {e.data.met ? "MET" : "not met"} - {e.data.note}</div>;
+            return <div key={e.seq} className={cn("rounded border p-1.5 text-[11px]", e.data.met ? "border-[var(--ok)]/60" : "border-[var(--warn)]/60")}>Judge ({e.data.judge}) round {e.data.round + 1}: {e.data.met ? "MET" : "not met"} - {e.data.note}</div>;
           case "compaction/summary":
             return <div key={e.seq} className="text-[11px] text-[var(--muted)]">History compacted (~{e.data.beforeTokens} tokens summarized).</div>;
           case "compaction/prune":

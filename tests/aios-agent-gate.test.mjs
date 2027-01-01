@@ -122,7 +122,7 @@ test("a run that another tab still has is not offered", () => {
 });
 
 test("AIOS Chat holds the lock for a run, asks with the full question again after a reload, and checks the saved call", () => {
-  const chat = readFileSync(new URL("../src/shell/AiosChat.tsx", import.meta.url), "utf8");
+  const chat = readFileSync(new URL("../src/shell/AiosChat.tsx", import.meta.url), "utf8") + readFileSync(new URL("../src/shell/AiosChatPanel.tsx", import.meta.url), "utf8");
   assert.match(chat, /RUN_LOCK, \{ ifAvailable: true \}/);
   assert.match(chat, /send \?\? await callQuestion\(resume\.tool, resume\.args\)/);
   assert.match(chat, /validateToolCall\(cp\.pending\.tool, cp\.pending\.args\)/);

@@ -73,7 +73,7 @@ function DataView({ config, onEdit }: { config: DataWidgetConfig; onEdit: () => 
   return (
     <div className="flex h-full flex-col text-[11px]">
       <div className="mb-1 flex items-center gap-1.5">
-        <Icon name="signals" size={12} style={{ color: "var(--accent)" }} />
+        <Icon name="signals" size={12} style={{ color: "var(--accent-ink)" }} />
         <span className="min-w-0 flex-1 truncate font-medium">{def.name}</span>
         {age !== null && <span className="text-[9.5px] text-[var(--muted)]">{age === 0 ? "now" : `${age}m`}</span>}
         <button className="opacity-60 hover:opacity-100" title="Refresh" aria-label="Refresh" onClick={() => setReload((n) => n + 1)}><Icon name="refresh" size={11} /></button>
@@ -86,7 +86,7 @@ function DataView({ config, onEdit }: { config: DataWidgetConfig; onEdit: () => 
         {load && "rows" in load && load.rows.map((r, i) => {
           const inner = (
             <>
-              <span className="flex justify-between gap-2"><span className="truncate">{r.title}</span>{r.meta && <span className="shrink-0 tabular-nums text-[var(--accent)]">{r.meta}</span>}</span>
+              <span className="flex justify-between gap-2"><span className="truncate">{r.title}</span>{r.meta && <span className="shrink-0 tabular-nums text-[var(--accent-ink)]">{r.meta}</span>}</span>
               {r.detail && <span className="block truncate text-[9.5px] text-[var(--muted)]">{r.detail}</span>}
             </>
           );

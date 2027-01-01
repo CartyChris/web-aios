@@ -143,7 +143,9 @@ export default function Focus({}: AppProps) {
   const C = 2 * Math.PI * R;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 p-5">
+    <div className="h-full overflow-y-auto">
+    {/* Centred while it fits, and scrolled from its top when it does not. */}
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-5">
       <div className="flex gap-1.5">
         {(["work", "break"] as const).map((m) => (
           <button
@@ -239,6 +241,7 @@ export default function Focus({}: AppProps) {
       <div className="max-w-64 text-center text-[10.5px] text-[var(--muted)]">
         The timer runs off a target time, so it keeps counting correctly with this window closed or the tab in the background.
       </div>
+    </div>
     </div>
   );
 }

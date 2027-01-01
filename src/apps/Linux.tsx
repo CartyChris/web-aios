@@ -88,7 +88,7 @@ export default function Linux({ args }: AppProps) {
       <div className="min-h-0 flex-1">
         {L.status === "off" && !L.problem ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-            <Icon name="linux" size={44} style={{ color: "var(--accent)" }} />
+            <Icon name="linux" size={44} style={{ color: "var(--accent-ink)" }} />
             <div className="text-[16px] font-semibold">A real Linux, in this tab</div>
             <p className="max-w-md text-[12.5px] leading-relaxed text-[var(--muted)]">
               The Linux 7.3 kernel compiled to WebAssembly, with Alpine. It boots in about a second and keeps your files in
@@ -99,7 +99,7 @@ export default function Linux({ args }: AppProps) {
             </button>
             <div className="mt-2 grid max-w-lg gap-1 text-left text-[11.5px]">
               {TIPS.map(([cmd, what]) => (
-                <div key={cmd} className="flex gap-2"><code className="shrink-0 text-[var(--accent)]">{cmd}</code><span className="truncate text-[var(--muted)]">{what}</span></div>
+                <div key={cmd} className="flex gap-2"><code className="shrink-0 text-[var(--accent-ink)]">{cmd}</code><span className="truncate text-[var(--muted)]">{what}</span></div>
               ))}
             </div>
           </div>

@@ -40,7 +40,7 @@ export function DiffTable({ before, after, leftLabel, rightLabel, identical = "T
         <div className="px-2 py-1">{leftLabel}</div>
         <div className="border-l border-[var(--border)] px-2 py-1">{rightLabel}</div>
       </div>
-      {result.truncated && <p className="px-2 py-1 text-[11px] text-[var(--warn)]">These versions are too different to line up, so every line is shown as changed.</p>}
+      {result.truncated && <p className="px-2 py-1 text-[11px] text-[var(--os-warn)]">These versions are too different to line up, so every line is shown as changed.</p>}
       {result.added + result.removed === 0 ? (
         <p className="px-2 py-1.5 text-[11px] text-[var(--muted)]">{identical}</p>
       ) : items.map((it, i) =>

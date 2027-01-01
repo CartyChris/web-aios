@@ -201,8 +201,8 @@ export default function Chess({ win }: AppProps) {
                   }}
                 >
                   {on && <span className="pointer-events-none absolute inset-0 z-10 grid place-items-center"><span className={v ? "h-[88%] w-[88%] rounded-full border-[4px] border-black/30" : "h-[28%] w-[28%] rounded-full bg-black/30"} /></span>}
-                  {(black ? (s & 7) === 7 : (s & 7) === 0) && <span className="pointer-events-none absolute left-[3px] top-[1px] text-[9px] text-black/55">{8 - (s >> 3)}</span>}
-                  {(black ? s < 8 : s > 55) && <span className="pointer-events-none absolute bottom-0 right-[3px] text-[9px] text-black/55">{sq(s)[0]}</span>}
+                  {(black ? (s & 7) === 7 : (s & 7) === 0) && <span className="pointer-events-none absolute left-[3px] top-[1px] text-[9px] text-black/80">{8 - (s >> 3)}</span>}
+                  {(black ? s < 8 : s > 55) && <span className="pointer-events-none absolute bottom-0 right-[3px] text-[9px] text-black/80">{sq(s)[0]}</span>}
                 </button>
               );
             })}

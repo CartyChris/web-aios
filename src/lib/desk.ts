@@ -35,6 +35,8 @@ export interface DeskFile {
   size: number;
 }
 
+export interface DeskEvent { id: string; title: string; start: number; end: number; allDay: boolean }
+
 export interface DeskInput {
   now: number;
   /** Local hour 0-23, passed in so a test does not depend on the machine's zone. */
@@ -46,6 +48,8 @@ export interface DeskInput {
   doneColumns: string[];
   jobs: DeskJob[];
   files: DeskFile[];
+  /** Today's entries of the Calendar app, in order. */
+  events?: DeskEvent[];
   unreadNotifications: number;
   focusMinutesToday: number;
   focusStreakDays: number;
@@ -132,6 +136,18 @@ export function buildBrief(input: DeskInput): Brief {
     items.push({ id: "task:overdue-rest", urgency: 2, title: `${plural(overdue.length - 3, "more overdue task")}`, detail: "Oldest first in Tasks, under Overdue.", action: { kind: "open", appId: "tasks" }, actionLabel: "Open Tasks" });
   }
 
+  // 2 or 1: what the Calendar has left for today. One that is on, or starts within the hour, comes first.
+  const left = (input.events ?? []).filter((e) => e.end > now && e.start <= input.endOfDay);
+  for (const e of left.slice(0, 5)) {
+    const inMs = e.start - now, soon = !e.allDay && inMs < HOUR;
+    items.push({
+      id: `event:${e.id}:${e.start}`, urgency: soon ? 2 : 1, title: e.title || "Untitled event",
+      detail: e.allDay ? "All day." : inMs <= 0 ? `On now, ${Math.max(1, Math.round((e.end - now) / 60_000))} min left.` : `Starts in ${inMs < HOUR ? `${Math.max(1, Math.round(inMs / 60_000))} min` : `${Math.round(inMs / HOUR)} h`}.`,
+      action: { kind: "open", appId: "calendar" }, actionLabel: "Open Calendar",
+    });
+  }
+  if (left.length > 5) items.push({ id: "event:rest", urgency: 1, title: plural(left.length - 5, "more event"), detail: "Later today, in Calendar.", action: { kind: "open", appId: "calendar" }, actionLabel: "Open Calendar" });
+
   // 1: due later today.
   const today = open.filter((t) => t.due !== undefined && t.due >= now && t.due <= input.endOfDay).sort((a, b) => (a.due ?? 0) - (b.due ?? 0));
   for (const t of today.slice(0, 4)) {
@@ -157,7 +173,7 @@ export function buildBrief(input: DeskInput): Brief {
 
   // 0: pick up where you left off.
   const recent = input.files
-    .filter((f) => f.kind === "file" && now - f.updatedAt < DAY && !f.path.startsWith("/.trash") && !f.path.startsWith("/Mail/Drafts/") && !f.path.startsWith("/dsh/sessions") && !f.path.startsWith("/harness"))
+    .filter((f) => f.kind === "file" && now - f.updatedAt < DAY && !f.path.startsWith("/.trash") && !f.path.startsWith("/Mail/Drafts/") && !f.path.startsWith("/dsh/") && !f.path.startsWith("/harness"))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3);
   for (const f of recent) {
@@ -191,7 +207,7 @@ export function buildBrief(input: DeskInput): Brief {
     items,
     blindSpots: [
       "Your email inbox: there is no mail connector, only drafts written here.",
-      "Your real calendar: only .ics files saved in /Calendar are on this device.",
+      "Calendars kept elsewhere: only what is in the Calendar app here counts. It can read an .ics file.",
       "Other browsers and devices: everything here lives in this browser's storage.",
     ],
     counts: { needsYou, canWait },

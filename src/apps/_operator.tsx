@@ -22,8 +22,8 @@ export function OperatorSwitch({ compact }: { compact?: boolean }) {
         <span className="flex-1">Agents may use this desktop</span>
         {on && <span className="h-2 w-2 rounded-full" style={{ background: connected ? "var(--ok)" : "var(--warn)" }} title={connected ? "Listening" : "Connecting"} />}
       </label>
-      {!ready && <p className="mt-1 text-[11px] text-[var(--warn)]">Needs bridge 2.1; yours is {version ?? "not answering"}. Download it again on the Bridge app&apos;s Daemon tab.</p>}
-      {problem && <p className="mt-1 text-[11px] text-[var(--warn)]">{problem}</p>}
+      {!ready && <p className="mt-1 text-[11px] text-[var(--os-warn)]">Needs bridge 2.1; yours is {version ?? "not answering"}. Download it again on the Bridge app&apos;s Daemon tab.</p>}
+      {problem && <p className="mt-1 text-[11px] text-[var(--os-warn)]">{problem}</p>}
       {compact ? (
         on && <p className="mt-1 text-[10.5px] leading-snug text-[var(--muted)]">Claude Code and Codex started here from now on can see and operate it. They ask first.</p>
       ) : (
@@ -37,7 +37,7 @@ export function OperatorSwitch({ compact }: { compact?: boolean }) {
             <div className="mt-2">
               <p className="mb-1">Started from the Agent Console, Claude Code and Codex are connected for you. Elsewhere, add it once per pairing, with the token the bridge printed:</p>
               <div className="flex items-start gap-1.5">
-                <code className="min-w-0 flex-1 break-all rounded bg-black/25 p-2 text-[11px]">{add}</code>
+                <code className="min-w-0 flex-1 break-all rounded bg-[var(--os-wash-2)] p-2 text-[11px]">{add}</code>
                 <button className="os-btn !py-1 text-[11px]" onClick={() => { void navigator.clipboard.writeText(add).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}><Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}</button>
               </div>
             </div>

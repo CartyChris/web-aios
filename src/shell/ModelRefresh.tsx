@@ -44,7 +44,7 @@ export function ModelRefreshStatus({ providerId, className }: { providerId: stri
   const now = useNow(30_000);
   const fellBack = record?.source === "catalog";
   return (
-    <span className={cn(fellBack && "text-[var(--warn)]", className)} role="status">
+    <span className={cn(fellBack && "text-[var(--os-warn)]", className)} role="status">
       {busy ? "asking the provider for its current list" : describeRefresh(record, now)}
     </span>
   );

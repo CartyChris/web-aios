@@ -171,7 +171,7 @@ export default function Monitor({}: AppProps) {
               {events.map((e, i) => (
                 <div key={i} className="flex gap-2">
                   <span className="shrink-0 text-[var(--muted)]">{new Date(e.ts).toLocaleTimeString()}</span>
-                  <span className="w-28 shrink-0 truncate text-[var(--accent)]">{e.event}</span>
+                  <span className="w-28 shrink-0 truncate text-[var(--accent-ink)]">{e.event}</span>
                   <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{e.payload}</span>
                 </div>
               ))}

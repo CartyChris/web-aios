@@ -5,7 +5,8 @@ import { useSettings } from "@/kernel/settings";
 import type { AppProps } from "@/kernel/types";
 import { relTime, download } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
-import { Tabs, Empty, CopyButton } from "./_ui";
+import { Tabs, Empty, CopyButton, Starters } from "./_ui";
+import { bus } from "@/kernel/bus";
 import { useSpans } from "@/kernel/spans";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
@@ -141,8 +142,7 @@ export default function Observatory({}: AppProps) {
             <Empty
               icon="observatory"
               title="No spans recorded"
-              body="Apps that emit tracing publish a `span` event on the OS bus and it appears here. Nothing is sent anywhere — the analysis below runs locally, with no extra model calls."
-            />
+              body="Apps that emit tracing publish a `span` event on the OS bus and it appears here. Nothing is sent anywhere — the analysis below runs locally, with no extra model calls." action={<Starters items={[{ label: "Ask something in Chat", icon: "chat", run: () => bus.emit("app:open", { appId: "chat" }) }, { label: "Run an Agent Loop", icon: "loop", run: () => bus.emit("app:open", { appId: "loop" }) }]} />} />
           ) : (
             <div className="flex flex-wrap gap-3">
               <div className="min-w-0 flex-1">
@@ -192,7 +192,7 @@ export default function Observatory({}: AppProps) {
                       {selected.costUsd !== undefined && <div>cost: {costLabel({ costUsd: selected.costUsd, priceKnown: !selected.priceUnknown })}</div>}
                       {selected.tokensIn !== undefined && <div>tokens: {selected.tokensIn} in / {selected.tokensOut ?? 0} out{selected.estimated ? " (estimate)" : ""}</div>}
                     </div>
-                    {selected.error && <div className="mt-2 text-[11px] text-[var(--danger)]">{selected.error}</div>}
+                    {selected.error && <div className="mt-2 text-[11px] text-[var(--os-danger)]">{selected.error}</div>}
                     {selected.text && (
                       <>
                         <div className="mt-2 flex justify-end"><CopyButton text={selected.text} /></div>

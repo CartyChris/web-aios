@@ -686,7 +686,7 @@ export function PetLayer() {
         onClick={speak}
         onDoubleClick={() => s.set("petPos", { x: 6 + Math.random() * 84, y: 14 + Math.random() * 62 })}
         className="block cursor-pointer transition-transform hover:scale-110 active:scale-95"
-        style={{ color: "var(--accent)" }}
+        style={{ color: "var(--accent-ink)" }}
         title={`${s.petName || sp.name} — click to talk, double-click to send it somewhere else`}
         aria-label={`${s.petName || sp.name}, desktop pet. Click to talk.`}
       >

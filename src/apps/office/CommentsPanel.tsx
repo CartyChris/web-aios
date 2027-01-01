@@ -29,7 +29,7 @@ export function CommentsPanel({ comments, draft, active, error, onAdd, onCancel,
         <span className="flex-1 font-medium">Comments</span>
         <button className="os-btn !px-1.5 !py-0.5" onClick={onClose} aria-label="Close comments" title="Close comments"><Icon name="close" size={11} /></button>
       </div>
-      {error && <p className="text-[11px] text-[var(--danger)]" role="alert">{error}</p>}
+      {error && <p className="text-[11px] text-[var(--os-danger)]" role="alert">{error}</p>}
       {draft !== null && (
         <form className="grid gap-1.5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <p className="line-clamp-2 border-l-2 border-[var(--accent)] pl-1.5 text-[11px] text-[var(--muted)]">{draft}</p>

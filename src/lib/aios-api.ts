@@ -5,17 +5,16 @@ import { useWM } from "@/kernel/wm";
 import { useVFS } from "@/kernel/vfs";
 import { useUserApps } from "@/kernel/userapps";
 import { useCustomWidgets } from "@/kernel/widgets";
-import { useUpdates } from "@/kernel/updates";
 import { useCustomThemes } from "@/kernel/customthemes";
 import { useScenes } from "@/kernel/scenes";
 import { useJobs } from "@/kernel/jobs";
-import { useTriggers } from "@/kernel/triggers";
 import { APPS, getApp } from "@/kernel/registry";
 import { bus } from "@/kernel/bus";
-import { useMcp } from "./mcp";
 import { useEggs } from "./easter";
-import { ask } from "./useAI";
+// A type only: the model transport loads with the first call.
+import type { ask as Ask } from "./useAI";
 import { PROVIDERS } from "./providers";
+import type { TriggerSpec } from "./harness/types";
 
 /* ────────────────────────────────────────────────────────────────────────────
    window.__aios — the external control surface.
@@ -50,7 +49,7 @@ export interface AiosApi {
   apps: typeof APPS;
   getApp: typeof getApp;
   bus: typeof bus;
-  ask: typeof ask;
+  ask: typeof Ask;
   providers: typeof PROVIDERS;
   /** Open an app by id. Returns the window id, or null if there is no such app. */
   open: (appId: string, args?: Record<string, unknown>) => string | null;
@@ -70,20 +69,19 @@ declare global {
   interface Window { __aios?: AiosApi }
 }
 
-const STORES = {
+/** `mcp`, `triggers` and `updates` join a moment after the first screen (lib/late-stores.ts). */
+const STORES: Record<string, { getState: () => unknown }> = {
   settings: useSettings,
   wm: useWM,
   vfs: useVFS,
   userApps: useUserApps,
   widgets: useCustomWidgets,
-  mcp: useMcp,
   eggs: useEggs,
-  triggers: useTriggers,
-  updates: useUpdates,
   customThemes: useCustomThemes,
   scenes: useScenes,
   jobs: useJobs,
-} as const;
+};
+export const addAiosStores = (more: typeof STORES): void => { Object.assign(STORES, more); };
 
 function snapshot(): Record<string, unknown> {
   const s = useSettings.getState();
@@ -105,8 +103,8 @@ function snapshot(): Record<string, unknown> {
     // Layer 1 at a glance. `armed` is the one field worth seeing without
     // opening the app: a disarmed OS starts no runs and spends nothing.
     triggers: (() => {
-      const t = useTriggers.getState();
-      return {
+      const t = STORES.triggers?.getState() as { armed: boolean; triggers: TriggerSpec[]; attempts: unknown[] } | undefined;
+      return t && {
         armed: t.armed,
         count: t.triggers.length,
         neverFired: t.triggers.filter((x) => x.firedCount === 0).map((x) => x.id),
@@ -141,11 +139,11 @@ export function installAiosApi(version = "3.0.0") {
   const existing = window.__aios;
   const api: AiosApi = {
     version,
-    stores: STORES as unknown as AiosApi["stores"],
+    stores: STORES,
     apps: APPS,
     getApp,
     bus,
-    ask,
+    ask: async (opts) => (await import("./useAI")).ask(opts),
     providers: PROVIDERS,
     open: (appId, args) => {
       const app = getApp(appId);

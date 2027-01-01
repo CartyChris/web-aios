@@ -505,14 +505,7 @@ export const TARGET_GROUPS: Array<{ id: Target["group"]; label: string; hint: st
  *  Chosen over JSON deliberately: asking a model to JSON-escape hundreds of
  *  lines of code reliably produces broken escapes, whereas a line-based
  *  delimiter survives any content. */
-export const FILE_FORMAT = `Return every file using this exact format, and nothing else:
-
-=== path/to/file.ext ===
-<the complete file contents>
-=== another/file.ext ===
-<the complete file contents>
-
-Rules: no prose before, between or after. No markdown fences. Paths are relative with forward slashes. Write each file in full — never abbreviate with "..." or "rest unchanged".`;
+export { FILE_FORMAT } from "./file-format";
 
 /** Files that are known by name and have no extension. */
 const BARE_FILES = /^(Makefile|Dockerfile|Containerfile|LICENSE|LICENCE|NOTICE|README|CHANGELOG|AUTHORS|CODEOWNERS|Procfile|Gemfile|Rakefile|Podfile|Brewfile|Justfile|Caddyfile|Jenkinsfile|Vagrantfile|gradlew|mvnw)$/i;

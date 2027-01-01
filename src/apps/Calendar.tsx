@@ -102,7 +102,7 @@ export default function Calendar({ args, win }: AppProps) {
             {days.map((d) => {
               const list = on(d), today = dayKey(d) === dayKey(now), room = small ? 3 : 3;
               return (
-                <div key={d.getTime()} className={cn("relative min-h-0 overflow-hidden border-l border-t border-[var(--border)] p-1", d.getMonth() !== at.getMonth() && "opacity-45")} style={dayKey(d) === dayKey(at) ? { background: "color-mix(in srgb, var(--accent) 8%, transparent)" } : undefined}>
+                <div key={d.getTime()} className={cn("relative min-h-0 overflow-hidden border-l border-t border-[var(--border)] p-1", d.getMonth() !== at.getMonth() && "cal-other")} style={dayKey(d) === dayKey(at) ? { background: "color-mix(in srgb, var(--accent) 8%, transparent)" } : undefined}>
                   <button className="absolute inset-0" aria-label={`${d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}, ${list.length} ${list.length === 1 ? "event" : "events"}`} onClick={() => { setAt(d); if (small) setView("day"); }} onDoubleClick={() => setEdit(draft(d))} />
                   <span className={cn("pointer-events-none relative inline-grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] tabular-nums", today && "bg-[var(--accent)] font-bold text-[var(--on-accent)]")}>{d.getDate()}</span>
                   {small ? <div className="pointer-events-none relative flex flex-wrap gap-0.5">{list.slice(0, 5).map((o, i) => <span key={i} className="h-1.5 w-1.5 rounded-full" style={{ background: color(o) }} />)}</div> : <>
@@ -153,7 +153,7 @@ function Editor({ ev, onSave, onClose, onDelete }: { ev: Event; onSave: (e: Even
         <label className="flex items-center gap-2"><input type="checkbox" checked={e.allDay} onChange={(x) => put({ allDay: x.target.checked })} /> All day</label>
         <label className="grid grid-cols-[52px_1fr] items-center gap-2">Starts<input className="os-input !py-1" type={e.allDay ? "date" : "datetime-local"} value={iso(e.start)} onChange={(x) => when("start", x.target.value)} /></label>
         <label className="grid grid-cols-[52px_1fr] items-center gap-2">Ends<input className="os-input !py-1" type={e.allDay ? "date" : "datetime-local"} value={iso(e.end)} onChange={(x) => when("end", x.target.value)} /></label>
-        {wrong && <p className="text-[var(--danger)]">It ends before it starts.</p>}
+        {wrong && <p className="text-[var(--os-danger)]">It ends before it starts.</p>}
         <select className="os-input !py-1" aria-label="Repeat" value={detailed ? "kept" : e.repeat} onChange={(x) => { if (x.target.value !== "kept") put({ repeat: x.target.value as Repeat, rule: undefined, tz: undefined }); }}>{detailed && <option value="kept">{repeatText(e, shortDate)}</option>}{REPEATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         {detailed && <p className="text-[11px] text-[var(--muted)]">{repeatText(e, shortDate)}.{!fits(e) && " The start is not one of these dates, so the first one after it comes first."}</p>}
         <select className="os-input !py-1" aria-label="Reminder" value={String(e.remind)} onChange={(x) => put({ remind: x.target.value === "null" ? null : Number(x.target.value) })}>{[...REMIND, ...(REMIND.some(([v]) => v === e.remind) ? [] : [[e.remind, `${e.remind} minutes before`] as [number, string]])].map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>)}</select>

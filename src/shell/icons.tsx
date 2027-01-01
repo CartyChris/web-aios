@@ -213,6 +213,9 @@ export const ICONS: Record<string, React.ReactNode> = {
   app: <><rect x="4" y="4" width="16" height="16" rx="3.4" /></>,
 };
 
+/** An app's own colour, for its glyph: darker on a light theme, where yellow and cyan were all but invisible. */
+export const tint = (accent?: string) => `color-mix(in srgb, ${accent ?? "var(--accent)"} var(--os-tint), black)`;
+
 export type IconName = keyof typeof ICONS | string;
 
 export interface IconProps {

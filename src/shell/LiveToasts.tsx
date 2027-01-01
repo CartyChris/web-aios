@@ -8,6 +8,8 @@ import type { Notification } from "@/kernel/types";
 import { cn } from "@/lib/cn";
 import { relTime } from "@/lib/format";
 import { Icon } from "./icons";
+import { useSettings } from "@/kernel/settings";
+import { useChatFace } from "./aios-chat-part";
 
 /* Live notifications: what is running right now, and what just happened.
 
@@ -18,6 +20,12 @@ import { Icon } from "./icons";
    the window the work belongs to. */
 
 const TOAST_MS = 6000;
+
+/** AIOS Chat's own runs: with its panel open they are on screen already, question and all. */
+const fromChat = (jobs: readonly Job[], id: string | undefined, title = "") => /^AIOS Chat( |:)/.test(jobs.find((j) => j.id === id)?.title ?? title);
+
+/** A line of a model's answer without its Markdown signs, for the places that show one line of it. */
+const plain = (s: string) => s.replace(/```\w*|[*_`#>|]{1,3}(?=\S)|(?<=\S)[*_`|]{1,3}|\|?\s*:?-{3,}:?\s*\|?/g, " ").replace(/[ \t]+/g, " ").trim();
 
 let recorderInstalled = false;
 
@@ -105,9 +113,9 @@ export function JobRow({ job, onNavigate }: { job: Job; onNavigate?: () => void 
           <div className="truncate text-[12px] font-medium">{job.title}</div>
           {/* A question is shown whole, line by line: Approve sits under it, and a web address
               cut off at the edge would be approved unseen. */}
-          {job.detail && <div className={cn("text-[11px] text-[var(--muted)]", job.status === "blocked" ? "max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>{job.detail}</div>}
-          {job.status === "blocked" && <div className="text-[11px] text-[var(--warn)]">Waiting for you</div>}
-          {job.status === "timeout" && <div className="text-[11px] text-[var(--warn)]">Timed out waiting for you</div>}
+          {job.detail && <div className={cn("text-[11px] text-[var(--muted)]", job.status === "blocked" ? "max-h-40 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>{job.status === "done" ? plain(job.detail) : job.detail}</div>}
+          {job.status === "blocked" && <div className="text-[11px] text-[var(--os-warn)]">Waiting for you</div>}
+          {job.status === "timeout" && <div className="text-[11px] text-[var(--os-warn)]">Timed out waiting for you</div>}
           {job.status === "running" && job.progress !== undefined && <ProgressBar value={job.progress} />}
         </button>
         {!isActive(job) && (
@@ -174,7 +182,9 @@ export function LiveToasts({ compact }: { compact?: boolean }) {
 
   useEffect(() => installJobRecorder(), []);
 
-  const fresh = notifications.filter((n) => n.ts >= since && !hidden.has(n.id)).slice(0, 3);
+  const dnd = useSettings((s) => s.dnd);
+  const chatOpen = useChatFace((s) => s.open);
+  const fresh = notifications.filter((n) => n.ts >= since && !hidden.has(n.id) && !(dnd && !n.jobId) && !(chatOpen && n.jobId && fromChat(jobs, n.jobId, n.title))).slice(0, 3);
   const freshKey = fresh.map((n) => n.id).join(",");
 
   useEffect(() => {
@@ -185,7 +195,9 @@ export function LiveToasts({ compact }: { compact?: boolean }) {
   }, [freshKey]);
 
   // Blocked and timed-out jobs must stay visible: they need an answer.
-  const live = jobs.filter((j) => j.status !== "done" || (j.endedAt ?? 0) > since).slice(0, 4);
+  const live = jobs.filter((j) => j.status !== "done" || (j.endedAt ?? 0) > since)
+    .filter((j) => !(chatOpen && fromChat(jobs, j.id)) && !(dnd && j.status !== "blocked" && j.status !== "timeout"))
+    .slice(0, 4);
   if (live.length === 0 && fresh.length === 0) return null;
 
   const hide = (id: string) => setHidden((h) => new Set([...h, id]));

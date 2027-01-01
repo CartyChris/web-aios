@@ -11,6 +11,13 @@ import { windowOrigin, glide } from "./motion";
 import type { AppManifest, WindowInstance } from "@/kernel/types";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { sharing } from "@/lib/snap";
+import { lazyPart } from "@/kernel/lazypart";
+import { offerRest } from "./snap-rest";
+import type { ComponentProps } from "react";
+import type { SnapMenu as SnapMenuFn } from "./SnapMenu";
+
+const SnapMenu = lazyPart<ComponentProps<typeof SnapMenuFn>>(() => import("./SnapMenu").then((m) => ({ default: m.SnapMenu })));
 
 const EDGES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
 type Edge = (typeof EDGES)[number];
@@ -38,6 +45,10 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
   // the pointer travels, so a plain click or double-click still behaves.
   const pendingRestore = useRef<{ x: number; y: number; ratio: number; offsetY: number } | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const [snapAt, setSnapAt] = useState<{ x: number; y: number } | null>(null);
+  const closeSnap = useCallback(() => setSnapAt(null), []);
+  const restTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(restTimer.current), []);
 
   const minW = app?.minSize?.w ?? 360;
   const minH = app?.minSize?.h ?? 220;
@@ -117,7 +128,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
         if (frameRef.current) frameRef.current.style.transform = "";
         settled.current = !snapHint;
         wm.move(win.id, d.x, d.y);
-        if (snapHint) wm.snap(win.id, snapHint);
+        if (snapHint) { wm.snap(win.id, snapHint); offerRest(win.id, snapGeometry(snapHint)); }
       }
       setSnapHint(null);
       try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* already released */ }
@@ -137,10 +148,39 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
       const target = e.currentTarget as HTMLElement;
       target.setPointerCapture(e.pointerId);
 
+      // Windows laid out against the edge that is pulled move with it, so a split stays a split.
+      // Alt leaves them alone.
+      const wmNow = useWM.getState();
+      const beside = edge.length === 1 && win.restore && !e.altKey
+        ? sharing(win, wmNow.windows.filter((w) => w.state === "normal" && w.restore && (w.pinned || w.workspace === wmNow.activeWorkspace)), edge as "n" | "s" | "e" | "w")
+          .map((id) => { const w = wmNow.windows.find((x) => x.id === id)!; const a = getApp(w.appId); return { w, el: document.querySelector<HTMLElement>(`[data-window-id="${CSS.escape(id)}"]`), minW: a?.minSize?.w ?? 360, minH: a?.minSize?.h ?? 220 }; })
+        : [];
+      const side = edge === "e" || edge === "w";
+      /** How far this edge may go before a window beside it gets too small. */
+      const room = Math.min(Infinity, ...beside.map((o) => (side ? o.w.w - o.minW : o.w.h - o.minH)));
+      const besideRect = (o: (typeof beside)[number], d: number) => ({
+        x: edge === "e" ? o.w.x + d : o.w.x, y: edge === "s" ? o.w.y + d : o.w.y,
+        w: side ? o.w.w - d : o.w.w, h: side ? o.w.h : o.w.h - d,
+      });
+      let pulled = 0;
+
       const onMove = (ev: PointerEvent) => {
         const dx = ev.clientX - start.mx;
         const dy = ev.clientY - start.my;
         let { x, y, w, h } = start;
+        if (beside.length) {
+          // One edge, two windows: neither may end up smaller than its app allows.
+          const grow = edge === "e" ? dx : edge === "w" ? -dx : edge === "s" ? dy : -dy;
+          pulled = Math.max((side ? minW - start.w : minH - start.h), Math.min(room, grow));
+          if (edge === "e") w = start.w + pulled;
+          else if (edge === "s") h = start.h + pulled;
+          else if (edge === "w") { w = start.w + pulled; x = start.x - pulled; }
+          else { h = start.h + pulled; y = start.y - pulled; }
+          for (const o of beside) { const r = besideRect(o, pulled); if (o.el) Object.assign(o.el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }); }
+          now = { x, y, w, h };
+          if (frame) Object.assign(frame.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+          return;
+        }
         if (edge.includes("e")) w = Math.max(minW, start.w + dx);
         if (edge.includes("s")) h = Math.max(minH, start.h + dy);
         if (edge.includes("w")) { w = Math.max(minW, start.w - dx); x = start.x + (start.w - w); }
@@ -154,12 +194,13 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
         target.removeEventListener("pointercancel", onUp);
         settled.current = true;
         wm.resize(win.id, now.w, now.h, now.x, now.y);
+        for (const o of beside) { const r = besideRect(o, pulled); wm.resize(o.w.id, r.w, r.h, r.x, r.y); }
       };
       target.addEventListener("pointermove", onMove);
       target.addEventListener("pointerup", onUp);
       target.addEventListener("pointercancel", onUp);
     },
-    [win.id, win.x, win.y, win.w, win.h, wm, minW, minH],
+    [win, wm, minW, minH],
   );
 
   // Maximized windows must track viewport changes, otherwise rotating a tablet
@@ -191,12 +232,22 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
 
   if (hidden || !app) return null;
 
+  /** Resting on the maximize button shows where else the window could go. */
+  const restOn = {
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      const r = e.currentTarget.getBoundingClientRect();
+      restTimer.current = setTimeout(() => setSnapAt({ x: r.left + r.width / 2, y: r.bottom + 6 }), 420);
+    },
+    onPointerLeave: () => clearTimeout(restTimer.current),
+  };
   const mac = titlebarStyle === "mac";
   const minimal = titlebarStyle === "minimal";
   const full = win.state === "maximized";
 
   return (
     <>
+      {snapAt && <SnapMenu windowId={win.id} at={snapAt} onClose={closeSnap} />}
       {snapHint && (
         <div
           className="pointer-events-none fixed z-[9998] rounded-[var(--radius)] border-2 border-[var(--accent)]"
@@ -254,7 +305,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
             <div className="flex items-center gap-0 pr-1" data-no-drag>
               <TrafficLight color="#ff5f57" title="Close" onClick={() => wm.close(win.id)} glyph="close" />
               <TrafficLight color="#febc2e" title="Minimize" onClick={() => wm.minimize(win.id)} glyph="minimize" />
-              <TrafficLight color="#28c840" title={full ? "Restore" : "Maximize"} onClick={() => wm.toggleMaximize(win.id)} glyph="maximize" />
+              <TrafficLight color="#28c840" title={full ? "Restore" : "Maximize"} onClick={() => { clearTimeout(restTimer.current); setSnapAt(null); wm.toggleMaximize(win.id); }} glyph="maximize" {...restOn} />
             </div>
           )}
           <Icon name={win.icon} size={14} className="opacity-90" />
@@ -264,7 +315,7 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
           {!mac && (
             <div className="flex items-center" data-no-drag>
               <ChromeBtn title="Minimize" onClick={() => wm.minimize(win.id)}><Icon name="minimize" size={11} /></ChromeBtn>
-              <ChromeBtn title={full ? "Restore" : "Maximize"} onClick={() => wm.toggleMaximize(win.id)}><Icon name="maximize" size={11} /></ChromeBtn>
+              <ChromeBtn title={full ? "Restore" : "Maximize"} onClick={() => { clearTimeout(restTimer.current); setSnapAt(null); wm.toggleMaximize(win.id); }} {...restOn}><Icon name="maximize" size={11} /></ChromeBtn>
               <ChromeBtn title="Close" onClick={() => wm.close(win.id)} danger><Icon name="close" size={11} /></ChromeBtn>
             </div>
           )}
@@ -303,9 +354,12 @@ export const WindowFrame = memo(function WindowFrame({ win }: { win: WindowInsta
   );
 });
 
-function TrafficLight({ color, title, onClick, glyph }: { color: string; title: string; onClick: () => void; glyph: string }) {
+type Rest = Pick<React.DOMAttributes<HTMLButtonElement>, "onPointerEnter" | "onPointerLeave">;
+
+function TrafficLight({ color, title, onClick, glyph, ...rest }: { color: string; title: string; onClick: () => void; glyph: string } & Rest) {
   return (
     <button
+      {...rest}
       title={title}
       aria-label={title}
       onClick={onClick}
@@ -320,9 +374,10 @@ function TrafficLight({ color, title, onClick, glyph }: { color: string; title: 
   );
 }
 
-function ChromeBtn({ children, onClick, title, danger }: { children: React.ReactNode; onClick: () => void; title: string; danger?: boolean }) {
+function ChromeBtn({ children, onClick, title, danger, ...rest }: { children: React.ReactNode; onClick: () => void; title: string; danger?: boolean } & Rest) {
   return (
     <button
+      {...rest}
       title={title}
       aria-label={title}
       onClick={onClick}

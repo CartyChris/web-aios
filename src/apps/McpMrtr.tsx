@@ -138,7 +138,7 @@ export function MrtrPanel({ pending, serverName, onDone }: {
                   <div className="grid gap-1.5 sm:grid-cols-2">
                     {(r.fields ?? []).map((f) => (
                       <label key={f.name} className="block">
-                        <span className="os-label mb-0.5 block">{f.title ?? f.name}{f.required && <span className="ml-1 text-[var(--accent)]">required</span>}</span>
+                        <span className="os-label mb-0.5 block">{f.title ?? f.name}{f.required && <span className="ml-1 text-[var(--accent-ink)]">required</span>}</span>
                         {f.type === "boolean" ? (
                           <input type="checkbox" checked={Boolean(values[r.key]?.[f.name] ?? f.default)} onChange={(e) => set(r.key, f.name, e.target.checked)} disabled={done} />
                         ) : f.options && f.options.length ? (
@@ -157,7 +157,7 @@ export function MrtrPanel({ pending, serverName, onDone }: {
                             style={{ fontSize: 16 }}
                           />
                         )}
-                        {errors[r.key]?.[f.name] && <span className="text-[10px] text-[var(--danger)]">{errors[r.key][f.name]}</span>}
+                        {errors[r.key]?.[f.name] && <span className="text-[10px] text-[var(--os-danger)]">{errors[r.key][f.name]}</span>}
                       </label>
                     ))}
                   </div>
@@ -182,7 +182,7 @@ export function MrtrPanel({ pending, serverName, onDone }: {
               {r.kind === "sampling" && (
                 <div>
                   {sampling[r.key]?.text && <pre className="mb-1 max-h-40 overflow-auto whitespace-pre-wrap text-[11px]">{sampling[r.key]!.text}</pre>}
-                  {sampling[r.key]?.error && <p className="mb-1 text-[11px] text-[var(--danger)]">{sampling[r.key]!.error}</p>}
+                  {sampling[r.key]?.error && <p className="mb-1 text-[11px] text-[var(--os-danger)]">{sampling[r.key]!.error}</p>}
                   {!done && (
                     <button className="os-btn !py-0.5 text-[11px]" onClick={() => void runSampling(r)} disabled={sampling[r.key]?.busy}>
                       <Icon name="spark" size={11} /> {sampling[r.key]?.busy ? "Asking your model…" : `Answer with ${model}`}

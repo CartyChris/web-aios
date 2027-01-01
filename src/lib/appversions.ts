@@ -1,4 +1,5 @@
-import { FILE_FORMAT, type ProjectFile } from "./scaffold";
+import { FILE_FORMAT } from "./file-format";
+import type { ProjectFile } from "./scaffold";
 
 /* ────────────────────────────────────────────────────────────────────────────
    Version history for apps the user built.

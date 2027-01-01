@@ -298,7 +298,7 @@ export function FileBar({ icon, name, savedAt, onRename, files, current, onOpen,
           {menu === "export" && pop(exports)}
         </div>
       </div>
-      {err && <div className="basis-full text-[11px] text-[var(--danger)]" role="alert">{err}</div>}
+      {err && <div className="basis-full text-[11px] text-[var(--os-danger)]" role="alert">{err}</div>}
     </div>
   );
 }
@@ -336,14 +336,14 @@ export function AiPanel({ title, actions, placeholder, onFree, busy, error, part
         {actions.map((a) => <button key={a.id} className="os-btn !py-0.5 text-[11px]" disabled={busy || a.disabled} onClick={a.run}>{a.label}</button>)}
       </div>
       <form className="flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onFree(text.trim()); } }}>
-        <textarea className="os-input min-h-[64px] text-[12px]" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (text.trim()) onFree(text.trim()); } }} />
+        <textarea className="os-input min-h-[92px] shrink-0 resize-y text-[12px]" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (text.trim()) onFree(text.trim()); } }} />
         <div className="flex gap-1">
           <button type="submit" className="os-btn !py-0.5 text-[11px]" data-variant="primary" disabled={busy || !text.trim()}>{busy ? "Working..." : "Ask"}</button>
           {busy && <button type="button" className="os-btn !py-0.5 text-[11px]" onClick={onStop}>Stop</button>}
         </div>
       </form>
       {busy && partial && <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded bg-white/5 p-1.5 text-[11px] text-[var(--muted)]" aria-live="polite">{partial.slice(-1500)}</div>}
-      {error && <div className="text-[11px] text-[var(--danger)]" role="alert">{error}</div>}
+      {error && <div className="text-[11px] text-[var(--os-danger)]" role="alert">{error}</div>}
       {children}
     </aside>
   );

@@ -422,16 +422,17 @@ export default function Forge3D({ win, args }: AppProps) {
           <canvas ref={canvasRef} aria-label="3D scene" className="block h-full w-full touch-none" />
           {scene.entities.length === 0 && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center">
-              <div className="max-w-xs text-center">
-                <Icon name="cube3d" size={34} style={{ opacity: 0.35 }} />
-                <div className="mt-2 text-[13px] font-medium opacity-70">Nothing here yet</div>
+              {/* On a card: the sky behind it is as light as the text in most themes. */}
+              <div className="max-w-xs rounded-[var(--radius)] border border-[var(--border)] px-5 py-4 text-center" style={{ background: "color-mix(in srgb, var(--panel-solid) 88%, transparent)" }}>
+                <Icon name="cube3d" size={34} style={{ color: "var(--accent-ink)" }} />
+                <div className="mt-2 text-[13px] font-medium">Nothing here yet</div>
                 <div className="mt-1 text-[11.5px] text-[var(--muted)]">
                   Describe a place, a prop or a character on the right and it gets built here.
                 </div>
               </div>
             </div>
           )}
-          <div className="pointer-events-none absolute bottom-2 left-2 rounded px-2 py-1 text-[10px] text-[var(--muted)]" style={{ background: "color-mix(in srgb, var(--bg) 62%, transparent)" }}>
+          <div className="pointer-events-none absolute bottom-2 left-2 rounded px-2 py-1 text-[10px] text-[var(--muted)]" style={{ background: "color-mix(in srgb, var(--bg) 90%, transparent)" }}>
             drag orbit · right-drag pan · scroll zoom · click to select · Ctrl+Z undo
           </div>
           {exporting && (
@@ -692,7 +693,7 @@ Say what is actually visible and what is wrong with it. Be specific and concrete
 
       <div className="rounded-lg border border-[var(--border)] p-2">
         <div className="mb-1 flex items-center gap-1.5">
-          <Icon name="eye" size={12} style={{ color: "var(--accent)" }} />
+          <Icon name="eye" size={12} style={{ color: "var(--accent-ink)" }} />
           <span className="text-[12px] font-medium">Let it look</span>
         </div>
         <p className="mb-2 text-[10.5px] leading-relaxed text-[var(--muted)]">
@@ -851,7 +852,7 @@ function ScenePanel({ scene, sel, setSel, entity, patch, assets, spawn, ops }: {
         <div className="grid grid-cols-3 gap-1.5">
           {assets.assets.slice(0, 12).map((a) => (
             <button key={a.id} onClick={() => spawn(a.id)} className="rounded-lg border border-[var(--border)] p-1.5 text-center hover:bg-white/5" title={`Place ${a.name}`}>
-              <Icon name={a.icon || "assets"} size={15} style={{ color: "var(--accent)" }} />
+              <Icon name={a.icon || "assets"} size={15} style={{ color: "var(--accent-ink)" }} />
               <div className="truncate text-[9.5px]">{a.name}</div>
             </button>
           ))}

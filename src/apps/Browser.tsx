@@ -770,7 +770,7 @@ export default function Browser({ args, win }: AppProps) {
         />
         <button className="os-btn !py-1 text-[11px]" onClick={() => void go(tab.id, tab.draft)} disabled={Boolean(busy)}>Go</button>
         <button
-          className={cn("os-btn !px-1.5 !py-1 text-[11px]", bookmarked && "!border-[var(--accent)] !text-[var(--accent)]")}
+          className={cn("os-btn !px-1.5 !py-1 text-[11px]", bookmarked && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
           onClick={() => current && data.toggleBookmark(current.url, current.title ?? "")}
           disabled={!current}
           aria-pressed={bookmarked}
@@ -1043,7 +1043,7 @@ export default function Browser({ args, win }: AppProps) {
                 press Stop, close this window, or after 15 minutes).
               </p>
               <ol className="list-decimal space-y-0.5 pl-5 text-[var(--muted)]">
-                <li>Create a free account and an API key at <a className="text-[var(--accent)] underline" href={CLOUD_SIGNUP} target="_blank" rel="noopener noreferrer">app.steel.dev</a>.</li>
+                <li>Create a free account and an API key at <a className="text-[var(--accent-ink)] underline" href={CLOUD_SIGNUP} target="_blank" rel="noopener noreferrer">app.steel.dev</a>.</li>
                 <li>Paste it below. It stays in this browser with your other keys and is sent only to this OS&apos;s server, which forwards it to Steel.</li>
               </ol>
               <div className="flex gap-1.5">
@@ -1085,7 +1085,7 @@ export default function Browser({ args, win }: AppProps) {
             <div className="mx-auto max-w-3xl">
               <h1 className="mb-1 text-xl font-medium">{reader.title}</h1>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <a href={reader.url} target="_blank" rel="noopener noreferrer" className="truncate text-[11px] text-[var(--accent)] underline">{reader.url}</a>
+                <a href={reader.url} target="_blank" rel="noopener noreferrer" className="truncate text-[11px] text-[var(--accent-ink)] underline">{reader.url}</a>
                 <CopyButton text={reader.text} label="Copy text" />
                 <span className="text-[10.5px] text-[var(--muted)]">{reader.text.length.toLocaleString()} characters</span>
               </div>

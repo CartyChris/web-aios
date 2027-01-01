@@ -8,7 +8,8 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync, chmodSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { BRIDGE_DAEMON_SOURCE, parseBridgeModel, transcriptPrompt } from "../.test-build/bridge-cli.js";
+import { parseBridgeModel, transcriptPrompt } from "../.test-build/bridge-cli.js";
+import { BRIDGE_DAEMON_SOURCE } from "../.test-build/bridge-daemon-source.js";
 
 const dir = mkdtempSync(join(tmpdir(), "bridge-test-"));
 const bin = join(dir, "bin");

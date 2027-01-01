@@ -88,6 +88,15 @@ export interface Settings {
 
   // ── Behaviour ───────────────────────────────────────────────────────────
   snapEnabled: boolean;
+  /** After a window is snapped to a side, offer the others for the space beside it. */
+  snapAssist: boolean;
+  /** Do not disturb: notifications go to the bell menu without popping up. What waits for an answer still shows. */
+  dnd: boolean;
+  /** The themes the light/dark switch goes between: the last one used of each kind. */
+  darkTheme: string;
+  lightTheme: string;
+  /** Light or dark as the device is set. Choosing a theme of the other kind by hand switches it off. */
+  followSystemTheme: boolean;
   focusFollowsMouse: boolean;
   confirmClose: boolean;
   startupApps: string[];
@@ -149,6 +158,13 @@ export interface AISettings {
   temperature: number;
   maxTokens: number;
   systemPrompt: string;
+  /** Asked in this order when the model above does not answer. Empty until someone fills it: what
+   *  is asked goes to these providers too. */
+  backups: Array<{ provider: string; model: string }>;
+  /** Whether what is in the Memory Vault goes along with a question, in every app that speaks as the assistant. */
+  useMemories: boolean;
+  /** Where an agent without tools looks before it starts: web, files, memories. Empty: nowhere. */
+  lookFirst: string[];
   streaming: boolean;
   /** Hard ceiling so a runaway swarm cannot silently burn a budget. */
   budgetUsd: number;
@@ -169,6 +185,7 @@ export const DEFAULT_KEYBINDS: Record<string, string> = {
   "window.maximize": "mod+up",
   "window.minimize": "mod+down",
   "window.cycle": "mod+`",
+  "window.overview": "mod+shift+e",
   "window.snapLeft": "mod+alt+left",
   "window.snapRight": "mod+alt+right",
   "window.tile": "mod+shift+t",
@@ -177,6 +194,7 @@ export const DEFAULT_KEYBINDS: Record<string, string> = {
   "shell.settings": "mod+,",
   "shell.showDesktop": "mod+shift+d",
   "shell.shortcuts": "mod+/",
+  "shell.quickSettings": "mod+shift+y",
 };
 
 const DEFAULTS: Settings = {
@@ -220,8 +238,9 @@ const DEFAULTS: Settings = {
   // Placed clear of the desktop icon column on the left edge, which is 96px
   // wide — widgets defaulting to x:24 landed directly on top of it.
   widgets: [
-    { id: "wg_clock", kind: "clock", x: 124, y: 62, w: 250, h: 130 },
-    { id: "wg_sys", kind: "system", x: 124, y: 208, w: 250, h: 160 },
+    { id: "wg_clock", kind: "clock", x: 124, y: 62, w: 290, h: 130 },
+    { id: "wg_today", kind: "today", x: 124, y: 208, w: 290, h: 170 },
+    { id: "wg_ask", kind: "ask", x: 124, y: 394, w: 290, h: 58 },
   ],
   showWidgets: true,
   titlebarStyle: "mac",
@@ -244,6 +263,11 @@ const DEFAULTS: Settings = {
   greeting: true,
   funMode: true,
   snapEnabled: true,
+  snapAssist: true,
+  dnd: false,
+  darkTheme: "aurora",
+  lightTheme: "paper",
+  followSystemTheme: false,
   focusFollowsMouse: false,
   confirmClose: false,
   startupApps: [],
@@ -267,6 +291,9 @@ const DEFAULTS: Settings = {
     budgetUsd: 10,
     spentUsd: 0,
     webAccess: true,
+    backups: [],
+    useMemories: false,
+    lookFirst: [],
   },
 };
 

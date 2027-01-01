@@ -52,10 +52,18 @@ const chain = (p) => { const out = []; for (let f = p; f; f = graph.get(f)) out.
 test("the graph walk sees the shell (sanity: it can find what IS imported)", () => {
   assert.ok(graph.size > 40, `only ${graph.size} modules`);
   assert.ok([...graph.keys()].some((f) => f.endsWith("src/kernel/wm.ts")));
-  assert.ok([...graph.keys()].some((f) => f.endsWith("src/lib/harness-triggers.ts")), "the trigger runner itself stays at boot");
+  assert.ok([...graph.keys()].some((f) => f.endsWith("src/lib/late-start.ts")), "what starts the trigger runner is there at boot, and keeps what happens until it runs");
 });
 
 const MUST_BE_LAZY = [
+  ["src/lib/harness-triggers.ts", "the trigger runner (loaded a moment after the first screen by lib/late-start.ts)"],
+  ["src/lib/useAI.ts", "the model transport (loaded with the first question)"],
+  ["src/lib/bridge-daemon-source.ts", "the text of the Bridge daemon (only the Bridge app shows it)"],
+  ["src/lib/aios-agent.ts", "the assistant's tools and prompt"],
+  ["src/shell/webmcp.ts", "the tools for a browser's own agent (loaded where there is one)"],
+  ["src/shell/ModelPicker.tsx", "the model picker (opens on a press)"],
+  ["src/lib/mcp.ts", "the MCP client"],
+  ["src/lib/sysupdate.ts", "the updates from a model"],
   ["src/lib/harness-runtime.ts", "the harness runtime (loaded when a trigger fires)"],
   ["src/lib/harness/loop.ts", "the harness loop"],
   ["src/lib/harness/tools.ts", "the harness tools"],

@@ -312,3 +312,25 @@ test("layout: the global min-width reset is in the base layer, so min-w-* utilit
   assert.match(css, /@layer base \{\s*\* \{ box-sizing: border-box; min-width: 0; \}\s*\}/);
   assert.equal((css.match(/^\* \{[^}]*min-width/gm) ?? []).length, 0, "an unlayered * { min-width } beats every utility");
 });
+
+test("contrast: the colours of source code clear 4.5:1 on every built-in theme", () => {
+  const src = read("src/kernel/themes.ts");
+  const block = src.slice(src.indexOf("export const THEMES"), src.indexOf("/* Wallpapers"));
+  const C = '"(#[0-9a-fA-F]{3,6})"', re = new RegExp(`^\\s*t\\(\\s*"([a-z0-9]+)",\\s*"[^"]*",\\s*(true|false),\\s*${C},\\s*${C},\\s*"[^"]*",\\s*${C},\\s*${C},\\s*${C},\\s*${C},\\s*${C}`, "gm");
+  const themes = [...block.matchAll(re)].map((m) => ({ id: m[1], dark: m[2] === "true", bg: m[3], panel: m[5], text: m[6], accent: m[8], accent2: m[9] }));
+  assert.ok(themes.length >= 50, `parsed ${themes.length} themes`);
+  const root = blocks(":root").find((b) => /--warn:\s*#/.test(b)), light = blocks(':root[data-scheme="light"]')[0];
+  const status = (name, dark) => { const fill = hexRgb(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]+)`).exec(root)[1]); return dark ? fill : mix(fill, [0, 0, 0], Number(new RegExp(`--os-${name}:[^;]*?(\\d+)%`).exec(light)[1])); };
+  const bad = [];
+  let seen = 0;
+  for (const m of css.matchAll(/(\.tk-[a-z](?:, \.tk-[a-z])*) \{ color: color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, var\(--text\)\)/g)) {
+    seen++;
+    for (const t of themes) {
+      const hue = m[2] === "accent" || m[2] === "accent2" ? hexRgb(t[m[2]]) : status(m[2].replace("os-", ""), t.dark);
+      const fg = mix(hue, hexRgb(t.text), Number(m[3]));
+      for (const g of [t.bg, t.panel]) { const r = ratio(fg, hexRgb(g)); if (r < 4.5) bad.push(`${m[1]} on ${t.id}: ${r.toFixed(2)}`); }
+    }
+  }
+  assert.equal(seen, 5, "the rules for source code were all found");
+  assert.deepEqual(bad, []);
+});

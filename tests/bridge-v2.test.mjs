@@ -8,9 +8,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
-import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { BRIDGE_DAEMON_SOURCE } from "../.test-build/bridge-daemon-source.js";
 import { isPrivateAddress } from "../.test-build/ssrf.js";
@@ -27,7 +27,7 @@ const listen = (srv) => new Promise((r) => srv.listen(0, "127.0.0.1", () => r(sr
 
 async function startDaemon(port, extraEnv) {
   const p = spawn(process.execPath, ["--import", join(dir, "dns.mjs"), join(dir, "daemon.mjs")], {
-    env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: dir, SHELL: "/bin/sh", WEB_AIOS_BRIDGE_PORTS: String(port), WEB_AIOS_BRIDGE_TOKEN: TOKEN, WEB_AIOS_BRIDGE_ROOT: join(dir, "ws"), ...extraEnv },
+    env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, SHELL: "/bin/sh", WEB_AIOS_BRIDGE_PORTS: String(port), WEB_AIOS_BRIDGE_TOKEN: TOKEN, WEB_AIOS_BRIDGE_ROOT: join(dir, "ws"), ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"],
   });
   procs.push(p);
@@ -43,6 +43,8 @@ async function startDaemon(port, extraEnv) {
 let bannerA = "";
 before(async () => {
   mkdirSync(bin);
+  // Node by a link, not by its folder: a real claude lives beside it on a Mac with Homebrew.
+  symlinkSync(process.execPath, join(bin, "node"));
   // A terminal agent that says whether it got a real terminal and which arguments.
   writeFileSync(join(bin, "kimi"), '#!/bin/sh\nif [ -t 0 ]; then t=true; else t=false; fi\necho "tty=$t argv=$*"\nsleep 0.3\n');
   chmodSync(join(bin, "kimi"), 0o755);

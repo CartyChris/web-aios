@@ -8,7 +8,11 @@ import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
-import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner } from "./_ui";
+import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner, Starters } from "./_ui";
+import { useSettings } from "@/kernel/settings";
+import { bus } from "@/kernel/bus";
+import { LookFirst } from "./_look";
+import { foundLine, readLooks } from "@/lib/gather";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { useJobs } from "@/kernel/jobs";
@@ -49,6 +53,8 @@ export interface Stage {
 export interface Plan {
   id: string;
   goal: string;
+  /** What was looked up before planning: every stage reads it. */
+  material?: string;
   stages: Stage[];
   createdAt: number;
   updatedAt: number;
@@ -57,7 +63,7 @@ export interface Plan {
 interface DeepWorkState {
   plans: Plan[];
   activeId: string | null;
-  newPlan: (goal: string) => string;
+  newPlan: (goal: string, material?: string) => string;
   removePlan: (id: string) => void;
   setActive: (id: string) => void;
   setStages: (planId: string, stages: Stage[]) => void;
@@ -87,10 +93,10 @@ export const useDeepWork = create<DeepWorkState>()(
       interrupted: 0,
       clearInterrupted: () => set({ interrupted: 0 }),
 
-      newPlan: (goal) => {
+      newPlan: (goal, material) => {
         const id = uid("plan");
         set((s) => ({
-          plans: [{ id, goal, stages: [], createdAt: Date.now(), updatedAt: Date.now() }, ...s.plans],
+          plans: [{ id, goal, ...(material ? { material } : {}), stages: [], createdAt: Date.now(), updatedAt: Date.now() }, ...s.plans],
           activeId: id,
         }));
         return id;
@@ -227,10 +233,19 @@ export default function DeepWork({}: AppProps) {
     setBusy("Planning…");
     setError(null);
     try {
-      const res = await ask({ messages: [{ role: "user", content: g }], system: PLAN_PROMPT, maxTokens: 2200 });
+      const looks = readLooks(useSettings.getState().ai.lookFirst);
+      let material = "";
+      if (looks.length) {
+        setBusy("Looking things up…");
+        const found = await (await import("@/kernel/gather")).gather(g, looks);
+        material = found.text;
+        bus.emit("notify", { title: foundLine(found), kind: "info" });
+        setBusy("Planning…");
+      }
+      const res = await ask({ messages: [{ role: "user", content: material ? `${g}\n\n---\n${material}\n---` : g }], system: PLAN_PROMPT, maxTokens: 2200 });
       const parsed = extractArray(res.text);
       if (!parsed) throw new Error("The model did not return parseable JSON. Try again, or write the stages by hand.");
-      const planId = dw.newPlan(g);
+      const planId = dw.newPlan(g, material);
       dw.setStages(
         planId,
         parsed.map((raw, i) => ({
@@ -279,7 +294,7 @@ export default function DeepWork({}: AppProps) {
         const res = await ask({
           messages: [{
             role: "user",
-            content: `Overall goal: ${plan.goal}\n\n${prior ? `Completed stages:\n${prior}\n\n` : ""}Current stage: ${stage.title}\nIntent: ${stage.intent}\n\nThis stage must satisfy:\n${gateText || "(no gates defined)"}\n\nProduce the stage's output.`,
+            content: `Overall goal: ${plan.goal}\n\n${plan.material ? `---\n${plan.material}\n---\n\n` : ""}${prior ? `Completed stages:\n${prior}\n\n` : ""}Current stage: ${stage.title}\nIntent: ${stage.intent}\n\nThis stage must satisfy:\n${gateText || "(no gates defined)"}\n\nProduce the stage's output.`,
           }],
           system: "You execute one stage of a plan. Produce the actual artifact this stage calls for — not a description of it. At the end, state plainly for each gate whether the work satisfies it and what the observable evidence is. If a gate cannot be satisfied, say so rather than claiming success.",
           maxTokens: STAGE_MAX_TOKENS,
@@ -383,6 +398,7 @@ export default function DeepWork({}: AppProps) {
             rows={3}
             className="os-input mb-1.5 resize-none text-[12px]"
           />
+          <LookFirst className="mb-1.5" />
           <button className="os-btn w-full !py-1 text-[11px]" data-variant="primary" onClick={generate} disabled={!goal.trim() || !!busy}>
             {busy === "Planning…" ? "Planning…" : "Generate plan"}
           </button>
@@ -414,8 +430,7 @@ export default function DeepWork({}: AppProps) {
           <Empty
             icon="deepwork"
             title="No plan open"
-            body="Describe a goal on the left and generate a stage plan. Each stage carries gates that hold an expectation — a stage cannot be marked verified without one being checked."
-          />
+            body="Describe a goal on the left and generate a stage plan. Each stage carries gates that hold an expectation — a stage cannot be marked verified without one being checked." action={<Starters items={["Launch a small website for a local business", "Prepare a talk of 20 minutes", "Move a project to a new framework"].map((g) => ({ label: g, run: () => setGoal(g) }))} />} />
         ) : (
           <>
             <Tabs tabs={[{ id: "plan", label: "Stages", icon: "gate" }, { id: "report", label: "Report", icon: "report" }]} active={tab} onChange={setTab} />
@@ -443,7 +458,7 @@ export default function DeepWork({}: AppProps) {
                 <button className="os-btn !py-1 text-[11px]" onClick={() => download(`plan-${plan.id}.md`, exportMd(), "text/markdown")}>Export</button>
               </div>
               {dw.interrupted > 0 && (
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--warn)]">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--os-warn)]">
                   <Icon name="warning" size={11} />
                   {dw.interrupted} stage{dw.interrupted === 1 ? " was" : "s were"} interrupted by a reload and reset to pending. Resume redoes {dw.interrupted === 1 ? "it" : "them"}.
                   <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={() => dw.clearInterrupted()}>Dismiss</button>
@@ -523,7 +538,7 @@ function StageCard({ index, stage, planId, busy, onRun }: { index: number; stage
               <button className="os-btn !px-2 !py-0 text-[10px]" onClick={() => dw.addGate(planId, stage.id)}>+ Gate</button>
             </div>
             {stage.gates.length === 0 && (
-              <div className="text-[11px] text-[var(--warn)]">
+              <div className="text-[11px] text-[var(--os-warn)]">
                 No gates. This stage cannot be verified — add a check that could fail, or say plainly that its output is unverified.
               </div>
             )}

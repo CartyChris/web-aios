@@ -61,6 +61,12 @@ A real desktop metaphor in the browser, not a dashboard that looks like one:
 - **An assistant that knows your day** — it can read and change the calendar, tasks and
   memories. Each change is asked about first, and can be undone. After it has read something
   private, an address or search it made up is shown to you before it goes out.
+- **A model that fails is not the end** — a busy model is asked again, and if it still does
+  not answer, the backups you chose are asked in turn and a notice says which one answered.
+  The budget is never stepped around.
+- **Agents that look first** — Agent Loop, Agent Swarm and Deep Work can read the web, your
+  files or your memories before they start, and say where a fact came from. In every AI app,
+  memories that fit a question can go along with it. All of it is off until you turn it on.
 - **Automations** — "every weekday at 8, look at my calendar and tasks and write me a plan".
   Six starters, a spending limit per run and per day, and one switch for all of them. They
   run only while Web-AIOS is open; what was missed is offered, not run.
@@ -76,6 +82,9 @@ A real desktop metaphor in the browser, not a dashboard that looks like one:
 - **Whole backup and restore** — everything saved here in one file, with keys taken out.
   Restore all of it or only parts, and undo the restore. GitHub projects opened in Code
   Studio are left out; Settings offers their changes instead.
+- **All windows at once** — Cmd/Ctrl+Shift+E shows every window and desktop, live. Snap from the
+  green button, resize two snapped windows by the edge they share, and rest the mouse on a dock
+  icon to see that app's windows. Quick settings has light and dark, do not disturb and more.
 - **17 selectable OS profiles** — Web-AIOS, WebOS All-Out, GenAI-OS, NovaOS, Aurora
   Mycelium, Mac OS Platinum, Aqua, Sequoia, Windows 95, Vista Aero, Windows 11 Fluent,
   Ubuntu Yaru, Tokyo Night, CRT Phosphor, Swiss Paper, Amiga Workbench, Night City.
@@ -400,10 +409,10 @@ or a cached proxied page would be actively wrong.
 | Command | What it proves |
 | --- | --- |
 | `npm run check` | the integrity gate described above, in under a second |
-| `npm test` | the gate, then about 2,500 unit tests over the pure modules, the server routes and the bridge |
+| `npm test` | the gate, then about 2,650 unit tests over the pure modules, the server routes and the bridge |
 | `npm run typecheck` | TypeScript strict. On a fresh clone, run `npx next typegen` first |
 | `npm run lint` | ESLint with the React Compiler rules |
-| `npm run build && npm run e2e` | a production build, then every app opened in Chrome at desktop and iPhone size, plus checks of what a person does in the AI apps, the desktop, the office suite, Code Studio and Automations |
+| `npm run build && npm run e2e` | a production build, then every app opened in Chrome at desktop and iPhone size, plus checks of what a person does in the AI apps, the desktop, the office suite, Code Studio and Automations, and the contrast of every word on a dark and a light theme |
 
 `npm run e2e -- e2e/office.e2e.mjs` runs one file. It needs Chrome on the machine and no key:
 anything that calls a model talks to a scripted stand-in (`scripts/stub-model.mjs`). GitHub

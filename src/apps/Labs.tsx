@@ -5,7 +5,7 @@ import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download } from "@/lib/format";
-import { Markdown, CopyButton, ErrorNote, Empty, Spinner } from "./_ui";
+import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { relTime } from "@/lib/format";
@@ -202,7 +202,7 @@ export default function Labs({}: AppProps) {
             className={cn("mb-1 block w-full rounded-[calc(var(--radius)*0.6)] px-2 py-2 text-left", lab?.id === l.id ? "bg-[var(--accent)]/16 ring-1 ring-[var(--accent)]/40" : "hover:bg-white/6")}
           >
             <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
-              <Icon name={l.icon} size={13} style={{ color: "var(--accent)" }} />{l.name}
+              <Icon name={l.icon} size={13} style={{ color: "var(--accent-ink)" }} />{l.name}
             </div>
             <div className="mt-0.5 text-[10px] leading-snug text-[var(--muted)]">{l.blurb}</div>
           </button>
@@ -211,7 +211,7 @@ export default function Labs({}: AppProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {!lab ? (
-          <Empty icon="labs" title="Pick a lab" body="Each lab asks the model for a specific, auditable artifact — a blueprint, a test matrix, a rollback plan — rather than an essay about one." />
+          <Empty icon="labs" title="Pick a lab" body="Each lab asks the model for a specific, auditable artifact — a blueprint, a test matrix, a rollback plan — rather than an essay about one." action={<Starters items={LABS.map((l) => ({ label: l.name, icon: l.icon, run: () => setLab(l) }))} />} />
         ) : (
           <>
             <div className="shrink-0 border-b border-[var(--border)] p-2.5">

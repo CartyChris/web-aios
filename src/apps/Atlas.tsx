@@ -430,9 +430,9 @@ Requirements:
                     <span className="text-[10px] text-[var(--muted)]">{relTime(s.fetchedAt)}</span>
                     <button className="os-btn !px-2 !py-0.5 text-[11px]" onClick={() => edit(openId, (m) => ({ sources: m.sources.filter((y) => y.id !== s.id) }))} aria-label={`Remove source ${s.id}`}><Icon name="close" size={11} /></button>
                   </div>
-                  <a href={webUrl(s.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-[var(--accent)] underline">{s.url}</a>
+                  <a href={webUrl(s.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-[var(--accent-ink)] underline">{s.url}</a>
                   {s.error ? (
-                    <div className="mt-1 text-[11px] text-[var(--danger)]">Failed: {s.error}</div>
+                    <div className="mt-1 text-[11px] text-[var(--os-danger)]">Failed: {s.error}</div>
                   ) : (
                     <div className="mt-1 text-[11px] text-[var(--muted)]">{s.bytes.toLocaleString()} chars extracted{s.text.length < s.bytes ? `, first ${s.text.length.toLocaleString()} kept` : ""} · {s.text.slice(0, 180).replace(/\s+/g, " ")}…</div>
                   )}
@@ -488,7 +488,7 @@ Requirements:
                   <div className="min-w-0 flex-1">
                     <div className="text-[12.5px] leading-relaxed">{c.text}</div>
                     <div className="mt-1 flex flex-wrap gap-1">
-                      {c.sourceIds.length === 0 && <span className="text-[10px] text-[var(--danger)]">no supporting source</span>}
+                      {c.sourceIds.length === 0 && <span className="text-[10px] text-[var(--os-danger)]">no supporting source</span>}
                       {c.sourceIds.map((sid) => {
                         const src = sources.find((s) => s.id === sid);
                         return (
@@ -537,7 +537,7 @@ function TrustBadge({ trust }: { trust: Source["trust"] }) {
 function ConfidenceBadge({ confidence }: { confidence: Claim["confidence"] }) {
   const map: Record<Claim["confidence"], { glyph: string; color: string; title: string }> = {
     corroborated: { glyph: "doubleCheck", color: "var(--os-ok)", title: "Two or more independent sources" },
-    "single-source": { glyph: "half", color: "var(--accent)", title: "Exactly one source" },
+    "single-source": { glyph: "half", color: "var(--accent-ink)", title: "Exactly one source" },
     uncorroborated: { glyph: "circle", color: "var(--muted)", title: "No source attributed" },
     contested: { glyph: "warning", color: "var(--os-warn)", title: "Another claim contradicts this one" },
   };

@@ -205,7 +205,7 @@ export default function McpHub({}: AppProps) {
             <div className="mb-2.5 flex flex-wrap gap-1.5">
               <button
                 onClick={() => setHostFilter("all")}
-                className={cn("os-chip !py-0.5 text-[10px]", hostFilter === "all" && "!border-[var(--accent)] !text-[var(--accent)]")}
+                className={cn("os-chip !py-0.5 text-[10px]", hostFilter === "all" && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
               >
                 All {MCP_DIRECTORY.length}
               </button>
@@ -213,7 +213,7 @@ export default function McpHub({}: AppProps) {
                 <button
                   key={h}
                   onClick={() => setHostFilter(h)}
-                  className={cn("os-chip !py-0.5 text-[10px]", hostFilter === h && "!border-[var(--accent)] !text-[var(--accent)]")}
+                  className={cn("os-chip !py-0.5 text-[10px]", hostFilter === h && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                 >
                   {HOST_LABEL[h]}
                 </button>
@@ -257,7 +257,7 @@ export default function McpHub({}: AppProps) {
                         <p className="mt-0.5 font-mono text-[10px] text-[var(--muted)]">{entry.url}</p>
                         {entry.requires && (
                           <p className="mt-1 text-[10.5px] leading-snug text-[var(--muted)]">
-                            <span className="opacity-70">Needs: </span>{entry.requires}
+                            <span className="opacity-90">Needs: </span>{entry.requires}
                           </p>
                         )}
                         {entry.needsToken && (
@@ -424,7 +424,7 @@ function ToolInput({ field, value, error, onChange, onEnter }: {
   const text = typeof value === "string" ? value : "";
   const shared = { className: "os-input w-full text-[11.5px]", "aria-label": name, "aria-invalid": Boolean(error), "aria-required": required };
   const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter") onEnter(); };
-  const mark = required && <span className="ml-1 text-[var(--accent)]">required</span>;
+  const mark = required && <span className="ml-1 text-[var(--accent-ink)]">required</span>;
   return (
     <div className={cn("min-w-0", kind === "json" && "sm:col-span-2")}>
       {kind === "boolean" ? (

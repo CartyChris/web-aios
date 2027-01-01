@@ -366,7 +366,7 @@ export default function Terminal({}: AppProps) {
         </div>
       )}
       <div className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-2.5 py-2">
-        <span className="shrink-0 text-[var(--accent)]">{search ? "search:" : `${cwd} $`}</span>
+        <span className="shrink-0 text-[var(--accent-ink)]">{search ? "search:" : `${cwd} $`}</span>
         <input
           ref={inputRef}
           value={input}

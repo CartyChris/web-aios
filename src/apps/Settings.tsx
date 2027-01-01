@@ -14,7 +14,7 @@ import { APPS } from "@/kernel/registry";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
 import { bytes } from "@/lib/format";
-import { Tabs, Slider, Field, ErrorNote, Spinner } from "./_ui";
+import { Tabs, Slider, Field, ErrorNote, Spinner, Toggle } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { findConflicts, actionLabel, searchSettings, type SettingEntry } from "@/lib/keyhelp";
@@ -39,6 +39,8 @@ const SETTINGS_INDEX: SettingEntry[] = [
   E("ai", "Model", "model id gpt claude llm"),
   E("ai", "Temperature", "creativity randomness sampling"),
   E("ai", "Max tokens per reply", "length output limit tokens"),
+  E("ai", "Assistants may use my memories", "memory vault remember personal context"),
+  E("ai", "Backup models", "fallback fail busy overloaded offline second model retry"),
   E("ai", "Budget cap", "budget spend cost limit usd dollars money"),
   E("ai", "Estimated spend", "cost spent usage money"),
   E("ai", "Default system prompt", "persona instructions system prompt"),
@@ -162,7 +164,7 @@ export default function Settings({ args }: AppProps) {
         <ErrorNote error={error} onDismiss={() => setError(null)} />
 
         {tab === "providers" && (
-          <div className="max-w-3xl">
+          <div className="mx-auto max-w-3xl">
             <div className="os-card mb-3" style={{ borderColor: "var(--accent)" }}>
               <div className="mb-1 font-medium text-[13px]">Where your keys go</div>
               <p className="text-[12px] leading-relaxed text-[var(--muted)]">
@@ -193,7 +195,7 @@ export default function Settings({ args }: AppProps) {
                       {p.local && <span className="os-chip !text-[11px]">local · no key needed</span>}
                       {hasKey && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--ok)" }}>key set</span>}
                       <div className="flex-1" />
-                      {p.docs && <a href={p.docs} target="_blank" rel="noopener noreferrer" className="os-tap min-h-8 text-[11px] text-[var(--accent)] underline">get a key ↗</a>}
+                      {p.docs && <a href={p.docs} target="_blank" rel="noopener noreferrer" className="os-tap min-h-8 text-[11px] text-[var(--accent-ink)] underline">get a key ↗</a>}
                     </div>
 
                     {!p.local && (
@@ -242,7 +244,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "ai" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <Field label="Model" hint="Any model id the provider accepts — the list is a convenience, not a limit.">
               <div className="flex gap-1.5">
                 <input value={s.ai.model} onChange={(e) => s.setAI("model", e.target.value)} list="settings-models" className="os-input flex-1" />
@@ -254,6 +256,9 @@ export default function Settings({ args }: AppProps) {
             <OnDeviceSetup />
             <GgufSetup />
             {loadingModels && <div className="mt-1"><Spinner label="Querying provider…" /></div>}
+
+            <div className="mt-4"><Toggle label="Assistants may use my memories" hint="What you keep in Memory Vault that fits the question goes along with it, to the provider you ask. Chat, Notes and every other app that answers in the assistant's voice. AIOS Chat looks things up there by itself." checked={Boolean(s.ai.useMemories)} onChange={(v) => s.setAI("useMemories", v)} /></div>
+            <Backups />
 
             <div className="mt-4">
               <Slider label="Temperature" value={s.ai.temperature} min={0} max={2} step={0.05} onChange={(v) => s.setAI("temperature", v)} format={(v) => v.toFixed(2)} />
@@ -285,7 +290,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "keys" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <p className="mb-3 text-[12px] text-[var(--muted)]">
               Click a shortcut, then press the keys you want. <kbd className="rounded bg-white/10 px-1">mod</kbd> is ⌘ on
               a Mac and Ctrl elsewhere. Escape cancels.
@@ -320,7 +325,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "screen" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <div className="os-card mb-3">
               <div className="mb-1.5 font-medium text-[13px]">On a phone, show</div>
               <p className="mb-2 text-[12px] text-[var(--muted)]">
@@ -357,7 +362,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "privacy" && (
-          <div className="max-w-2xl">
+          <div className="mx-auto max-w-2xl">
             <div className="os-card mb-3">
               <div className="mb-1.5 font-medium text-[13px]">What leaves this browser</div>
               <ul className="space-y-1.5 text-[12px] leading-relaxed text-[var(--muted)]">
@@ -411,7 +416,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "storage" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <div className="os-card mb-3">
               <div className="mb-1 flex items-baseline justify-between">
                 <span className="os-label">Filesystem</span>
@@ -456,7 +461,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "about" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <div className="mb-1 text-2xl font-light">Web-AIOS</div>
             <div className="mb-4 text-[12px] text-[var(--muted)]">A fully customizable AI/Agent desktop for the web.</div>
             <div className="os-card mb-3 space-y-1 text-[12px]">
@@ -480,6 +485,35 @@ export default function Settings({ args }: AppProps) {
         )}
       </div>
       {sheet && <ShortcutSheet onClose={() => setSheet(false)} />}
+    </div>
+  );
+}
+
+/** The models to ask when the chosen one does not answer. */
+function Backups() {
+  const list = useSettings((s) => s.ai.backups) ?? [], setAI = useSettings((s) => s.setAI), lists = useModelCatalog((s) => s.lists);
+  const put = (next: typeof list) => setAI("backups", next);
+  const change = (i: number, b: Partial<(typeof list)[number]>) => put(list.map((x, k) => (k === i ? { ...x, ...b } : x)));
+  const add = () => { const p = PROVIDERS.find((x) => !list.some((b) => b.provider === x.id) && x.id !== useSettings.getState().ai.provider) ?? PROVIDERS[0]; put([...list, { provider: p.id, model: modelsFor(p.id, lists)[0]?.id ?? "" }]); };
+  return (
+    <div className="mt-4" data-backups>
+      <Field label="Backup models" hint="When your model is busy, out of credit or gone, these are asked in order, and you are told which one answered. What you ask then goes to that provider, so add only ones you trust with it.">
+        <div className="grid gap-1.5">
+          {list.map((b, i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <span className="w-4 shrink-0 text-center text-[11px] tabular-nums text-[var(--os-muted)]">{i + 1}</span>
+              <select className="os-input !w-auto min-w-0 flex-1 !py-1 text-[12px]" aria-label={`Provider of backup ${i + 1}`} value={b.provider} onChange={(e) => change(i, { provider: e.target.value, model: modelsFor(e.target.value, lists)[0]?.id ?? "" })}>
+                {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <input className="os-input min-w-0 flex-1 !py-1 text-[12px]" aria-label={`Model of backup ${i + 1}`} value={b.model} list={`backup-models-${i}`} onChange={(e) => change(i, { model: e.target.value })} />
+              <datalist id={`backup-models-${i}`}>{modelsFor(b.provider, lists).map((m) => <option key={m.id} value={m.id} />)}</datalist>
+              <button className="os-btn !px-1.5 !py-1" aria-label={`Ask backup ${i + 1} earlier`} disabled={i === 0} onClick={() => put(list.map((x, k) => (k === i - 1 ? list[i] : k === i ? list[i - 1] : x)))}><Icon name="arrowUp" size={12} /></button>
+              <button className="os-btn !px-1.5 !py-1" aria-label={`Remove backup ${i + 1}`} onClick={() => put(list.filter((_, k) => k !== i))}><Icon name="close" size={12} /></button>
+            </div>
+          ))}
+          {list.length < 4 && <button className="os-btn justify-self-start !py-1 text-[12px]" onClick={add}><Icon name="plus" size={12} />Add a backup</button>}
+        </div>
+      </Field>
     </div>
   );
 }

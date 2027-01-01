@@ -30,7 +30,7 @@ export function RingLayer() {
     <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--os-top,48px)+10px)] z-[9600] grid justify-items-center gap-2 px-3" role="alertdialog" aria-label="Ringing">
       {ringing.map((r) => (
         <div key={r.id} className="ring-card glass pointer-events-auto flex w-full max-w-sm items-center gap-3 p-3" style={{ borderRadius: "var(--radius)", background: "var(--panel-solid)", borderColor: "var(--accent)" }}>
-          <span className="ring-bell text-[var(--accent)]"><Icon name="bell" size={22} /></span>
+          <span className="ring-bell text-[var(--accent-ink)]"><Icon name="bell" size={22} /></span>
           <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-semibold">{r.title}</div><div className="text-[11.5px] text-[var(--muted)]">{r.body}</div></div>
           {r.snooze && <button className="os-btn !py-1 text-[12px]" onClick={() => snooze(r)}>5 minutes</button>}
           <button className="os-btn !py-1 text-[12px]" data-variant="primary" onClick={() => dismiss(r.id)}>Stop</button>

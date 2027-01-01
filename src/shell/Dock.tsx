@@ -1,12 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useWM } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { JobMark } from "./JobMark";
 import { useViewport } from "@/lib/useViewport";
+import { useJobs } from "@/kernel/jobs";
+import { badges, type Badge } from "@/lib/job-badges";
+import { DockPeek } from "./lazy-parts";
+import type { PeekAt } from "./DockPeek";
 
 /** Below this width the minimized-windows tray is folded into the dock:
  *  drawn separately above it, it read as a second, smaller dock on phones. */
@@ -22,8 +27,27 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
   const barRef = useRef<HTMLDivElement>(null);
   const vp = useViewport();
   const narrow = vp.w < NARROW_DOCK;
+  const jobs = useJobs((s) => s.jobs), marks = badges(jobs);
+
+  // The windows of an app, listed when the mouse rests on its icon.
+  const [list, setList] = useState<PeekAt | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stay = useCallback(() => clearTimeout(timer.current), []);
+  const closeList = useCallback(() => { clearTimeout(timer.current); setList(null); }, []);
+  const leaveList = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(() => setList(null), 220); }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   if (dockPosition === "hidden") return null;
+  /** Worth a list: more than the one window you can already see. */
+  const many = (id: string) => {
+    const of = wm.windows.filter((w) => w.appId === id);
+    return of.length > 1 || of.some((w) => w.state === "minimized" || (!w.pinned && w.workspace !== wm.activeWorkspace));
+  };
+  const listFor = (id: string, name: string, el: HTMLElement, keys?: boolean) => {
+    const r = el.getBoundingClientRect(), bar = barRef.current?.getBoundingClientRect() ?? r, side = dockPosition;
+    const mid = Math.min(Math.max(r.x + r.width / 2, 155), vp.w - 155);
+    setList({ appId: id, name, side, keys, x: side === "left" ? bar.right + 8 : side === "right" ? bar.left - 8 : mid, y: side === "bottom" ? bar.top - 8 : side === "top" ? bar.bottom + 8 : r.y + r.height / 2 });
+  };
   const minimized = narrow ? wm.windows.filter((w) => w.state === "minimized" && (w.pinned || w.workspace === wm.activeWorkspace)) : [];
 
   const vertical = dockPosition === "left" || dockPosition === "right";
@@ -33,7 +57,8 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
   const running = new Set(
     wm.windows.filter((w) => w.pinned || w.workspace === wm.activeWorkspace).map((w) => w.appId),
   );
-  const hiddenAway = dockAutohide && !peek;
+  // Something that waits for an answer is worth showing the dock for.
+  const hiddenAway = dockAutohide && !peek && ![...marks.values()].some((b) => b.needs);
 
   // Magnification follows the pointer itself, not "which icon is hovered", and is written
   // straight to the elements: a re-render of the dock per pointer move is what made it steppy.
@@ -115,6 +140,7 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
               icon={app.icon}
               accent={app.accent}
               running={running.has(id)}
+              badge={marks.get(id)}
               active={wm.windows.some((w) => w.appId === id && w.id === wm.focused)}
               // A dot per workspace this app is open on, so "it is running,
               // just not here" is visible rather than puzzling.
@@ -124,14 +150,23 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
               showLabel={dockLabels}
               vertical={vertical}
               data-app-id={id}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "mouse" || e.buttons) return;
+                clearTimeout(timer.current);
+                const el = e.currentTarget, wait = list ? 60 : 380;
+                timer.current = setTimeout(() => (many(id) ? listFor(id, app.name, el) : setList(null)), wait);
+              }}
+              onPointerLeave={leaveList}
+              onKeyDown={(e) => { if (e.key === (dockPosition === "top" ? "ArrowDown" : "ArrowUp") && many(id)) { e.preventDefault(); listFor(id, app.name, e.currentTarget, true); } }}
               draggable
-              onDragStart={() => (dragIndex.current = i)}
+              onDragStart={() => { dragIndex.current = i; closeList(); }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {
                 if (dragIndex.current !== null && dragIndex.current !== i) reorderDock(dragIndex.current, i);
                 dragIndex.current = null;
               }}
               onClick={() => {
+                closeList();
                 // Only windows you can actually SEE from here. Filtering on
                 // appId alone restored a window sitting on another workspace,
                 // so the tile lit up and nothing appeared — the same mistake
@@ -177,6 +212,7 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
           </>
         )}
       </div>
+      {list && <DockPeek at={list} onClose={closeList} onStay={stay} onLeave={leaveList} />}
     </div>
   );
 }
@@ -189,17 +225,18 @@ interface DockButtonProps extends React.HTMLAttributes<HTMLButtonElement> {
   active: boolean;
   /** Open on another workspace, not this one. */
   elsewhere?: boolean;
+  badge?: Badge;
   showLabel: boolean;
   vertical: boolean;
   draggable?: boolean;
 }
 
-function DockButton({ label, icon, accent, running, active, elsewhere, showLabel, vertical, ...rest }: DockButtonProps) {
+function DockButton({ label, icon, accent, running, active, elsewhere, badge, showLabel, vertical, ...rest }: DockButtonProps) {
   return (
     <button
       {...rest}
       title={label}
-      aria-label={label}
+      aria-label={badge?.needs ? `${label}, ${badge.needs} waiting for you` : badge?.busy ? `${label}, working` : label}
       className="group relative grid shrink-0 place-items-center rounded-[var(--os-icon-radius,calc(var(--radius)*0.8))] transition-transform active:brightness-125"
       style={{
         width: "var(--dock-size)",
@@ -214,6 +251,7 @@ function DockButton({ label, icon, accent, running, active, elsewhere, showLabel
       }}
     >
       <Icon name={icon} size={24} style={{ width: "calc(var(--dock-size) * 0.46)", height: "calc(var(--dock-size) * 0.46)" }} />
+      <JobMark badge={badge} />
       {showLabel && <span className="mt-0.5 max-w-full truncate px-1 text-[11px] text-[var(--muted)]">{label}</span>}
       {running && (
         <span

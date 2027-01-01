@@ -204,7 +204,7 @@ export default function Base({ args, win }: AppProps) {
                           )}
                         </td>
                       ))}
-                      <td className="border border-[var(--border)] text-center"><button className="text-[10px] text-[var(--muted)] hover:text-[var(--danger)]" onClick={() => setTable(tIndex, { ...table, rows: table.rows.filter((_, k) => k !== i) }, "delete row")} aria-label={`Delete row ${i + 1}`}>x</button></td>
+                      <td className="border border-[var(--border)] text-center"><button className="text-[10px] text-[var(--muted)] hover:text-[var(--os-danger)]" onClick={() => setTable(tIndex, { ...table, rows: table.rows.filter((_, k) => k !== i) }, "delete row")} aria-label={`Delete row ${i + 1}`}>x</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -224,7 +224,7 @@ export default function Base({ args, win }: AppProps) {
                 {result && (["bar", "line"] as const).map((k) => <TB key={k} label={`Show result as a ${k} chart`} text={k === "bar" ? "Bar chart" : "Line chart"} className="!min-h-[28px]" active={chart === k} onClick={() => setChart(chart === k ? null : k)} />)}
                 <span className="self-center text-[10.5px] text-[var(--muted)]">SELECT only. Ctrl+Enter runs.</span>
               </div>
-              {qerr && <p className="text-[12px] text-[var(--danger)]" role="alert">{qerr}</p>}
+              {qerr && <p className="text-[12px] text-[var(--os-danger)]" role="alert">{qerr}</p>}
               {drawn && ("error" in drawn ? <p className="text-[12px] text-[var(--muted)]" role="status">{drawn.error}</p> : (
                 <div className="mb-2" data-base-chart>
                   <PanelView panel={drawn.panel} />

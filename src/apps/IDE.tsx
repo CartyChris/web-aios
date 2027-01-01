@@ -7,7 +7,9 @@ import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download, relTime, uid } from "@/lib/format";
-import { ErrorNote, Empty, Spinner, CopyButton, Markdown } from "./_ui";
+import { ErrorNote, Empty, Spinner, CopyButton, Markdown, Starters } from "./_ui";
+import { freeName } from "@/lib/import-file";
+import { CodeArea } from "./_code";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { registerContextTarget } from "@/kernel/ctxmenu";
@@ -33,6 +35,40 @@ import {
    ──────────────────────────────────────────────────────────────────────────── */
 
 interface Snapshot { id: string; path: string; content: string; label: string; ts: number }
+
+const SAMPLES: { label: string; icon: string; file: string; pane?: "preview" | "console"; text: string }[] = [
+  {
+    label: "Web page", icon: "browser", file: "page.html", pane: "preview",
+    text: `<!doctype html>
+<meta charset="utf-8">
+<title>Hello</title>
+<style>
+  body { font: 18px/1.5 system-ui; display: grid; place-items: center; min-height: 100vh; margin: 0; background: #0f172a; color: #e2e8f0; }
+  button { font: inherit; padding: 10px 18px; border: 0; border-radius: 10px; background: #38bdf8; color: #06202e; cursor: pointer; }
+</style>
+<main>
+  <h1>Hello</h1>
+  <button id="b">Pressed 0 times</button>
+</main>
+<script>
+  let n = 0;
+  const b = document.getElementById("b");
+  b.onclick = () => { b.textContent = "Pressed " + ++n + (n === 1 ? " time" : " times"); };
+</script>
+`,
+  },
+  {
+    label: "Script", icon: "play", file: "script.js", pane: "console",
+    text: `// Press Run, or Ctrl+Enter.
+const primes = [];
+for (let n = 2; primes.length < 20; n++) {
+  if (primes.every((p) => n % p)) primes.push(n);
+}
+console.log(primes.join(", "));
+`,
+  },
+  { label: "Markdown", icon: "notes", file: "readme.md", pane: "preview", text: "# Title\n\nWrite on the left and read it on the right.\n\n- [ ] First thing\n" },
+];
 
 interface RunLine { level: string; text: string }
 
@@ -374,6 +410,13 @@ function FileStudio({ win, args, onProject }: AppProps & { onProject: () => void
     } finally { setBusy(false); }
   }, [active, instruction, draft, busy, snapshot]);
 
+  const sample = (x: (typeof SAMPLES)[number]) => {
+    const p = freeName(Object.keys(vfs.nodes), `/code/${x.file}`);
+    vfs.write(p, x.text, { appId: "ide" });
+    openFile(p);
+    if (x.pane) setPane(x.pane);
+  };
+
   const switchTo = (p: string) => { flush(); setActive(p); setDraft(vfs.read(p)?.content ?? ""); setFindOpen(false); };
   const closeTab = (p: string) => {
     if (active === p) flush();
@@ -452,7 +495,7 @@ function FileStudio({ win, args, onProject }: AppProps & { onProject: () => void
         </div>
 
         {!active ? (
-          <Empty icon="app" title="No file open" body="Pick a file on the left, or create one. Everything written here lands in the OS filesystem and is visible to Files, Notes and the Terminal." />
+          <Empty icon="ide" title="No file open" body="Open a file from the list, or start one here. Everything is kept in Files, where Notes and the Terminal see it too." action={<Starters items={[...SAMPLES.map((x) => ({ label: x.label, icon: x.icon, run: () => sample(x) })), { label: "Open from GitHub", icon: "link", run: onProject }]} />} />
         ) : (
           <>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
@@ -539,31 +582,24 @@ function FileStudio({ win, args, onProject }: AppProps & { onProject: () => void
 
             <div className={cn("min-h-0 flex-1", pane !== "none" && "grid grid-cols-1 lg:grid-cols-2")}>
               <div ref={editorRef} className="flex min-h-0 flex-col">
-                <textarea
+                <CodeArea
                   ref={taRef}
+                  path={active}
                   value={draft}
+                  line={cursor.line}
                   aria-label={`Editing ${active}`}
-                  onChange={(e) => { setDraft(e.target.value); updateCursor(e.currentTarget); }}
+                  onText={(t, el) => { setDraft(t); updateCursor(el); }}
                   onSelect={(e) => updateCursor(e.currentTarget)}
                   onKeyDown={(e) => {
                     const mod = e.metaKey || e.ctrlKey;
-                    // Tab must indent, not escape the editor.
-                    if (e.key === "Tab") {
-                      e.preventDefault();
-                      const el = e.currentTarget;
-                      const { selectionStart: a, selectionEnd: b } = el;
-                      const next = draft.slice(0, a) + "  " + draft.slice(b);
-                      setDraft(next);
-                      requestAnimationFrame(() => el.setSelectionRange(a + 2, a + 2));
-                    } else if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+                    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
                     else if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); openFind(); }
                     else if (mod && e.key.toLowerCase() === "h") { e.preventDefault(); openFind(); }
                     else if (mod && e.key.toLowerCase() === "g") { e.preventDefault(); goToLine(); }
                     else if (e.shiftKey && e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); format(); }
                     else if (mod && e.key === "Enter" && canRun) { e.preventDefault(); run(); }
                   }}
-                  spellCheck={false}
-                  className="min-h-0 flex-1 resize-none bg-transparent p-2.5 font-[family-name:var(--font-mono)] text-[12px] leading-[1.55] outline-none"
+                  className="min-h-0 flex-1"
                   placeholder="// start typing"
                 />
                 <div className="shrink-0 border-t border-[var(--border)] p-2">

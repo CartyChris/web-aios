@@ -59,6 +59,8 @@ export interface AgentLoopOptions {
   judge?: LoopModel & { plansFirst?: boolean; finalPass?: boolean };
   /** What "done" means, given to every judge. Defaults to the objective. */
   definitionOfDone?: string;
+  /** What was looked up beforehand: planners, producers and judges all read it. */
+  material?: string;
   /** Stop as soon as the judges pass a result. Off runs every round, each one
    *  improving on the last passing version. Default true. */
   stopOnPass?: boolean;
@@ -99,7 +101,9 @@ const isAbort = (e: unknown) => (e as Error)?.name === "AbortError";
 const isBudget = (e: unknown) => /budget of \$/i.test((e as Error)?.message ?? "");
 
 export async function runAgentLoop(opts: AgentLoopOptions): Promise<LoopResult> {
-  const { objective, maxIters, priceCapUsd, signal } = opts;
+  const { maxIters, priceCapUsd, signal } = opts;
+  const material = opts.material?.trim() ? `\n\n---\n${opts.material.trim()}\n---` : "";
+  const objective = opts.objective + material;
   const emit = (e: LoopEvent) => opts.onEvent?.(e);
   const ai = useSettings.getState().ai;
   const producer: LoopModel = { provider: ai.provider, model: ai.model };
@@ -115,7 +119,7 @@ export async function runAgentLoop(opts: AgentLoopOptions): Promise<LoopResult> 
   const iterations: LoopIteration[] = [...(opts.resume?.iterations ?? [])];
   const learnings: string[] = iterations.map((i) => i.learning);
   const stopOnPass = opts.stopOnPass !== false;
-  const dod = opts.definitionOfDone?.trim() || objective;
+  const dod = opts.definitionOfDone?.trim() || opts.objective;
   let pendingVotes: JudgeVote[] | undefined;
   let pendingDefects: Defect[] | undefined;
   let pendingBar: string | undefined;

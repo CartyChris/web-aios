@@ -24,7 +24,7 @@ export function OnDeviceSetup() {
           downloadOnDeviceModel(setProgress).then(() => setStatus("available")).catch((e) => { setError(e instanceof Error ? e.message : String(e)); void onDeviceStatus().then(setStatus); });
         }}>Download on-device model</button>
       )}
-      {error && <div className="mt-1 text-[var(--danger)]">{error}</div>}
+      {error && <div className="mt-1 text-[var(--os-danger)]">{error}</div>}
     </div>
   );
 }

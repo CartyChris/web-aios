@@ -16,7 +16,8 @@ import { ModelRefreshButton } from "@/shell/ModelRefresh";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { costLabel } from "@/lib/ai-cost";
-import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider } from "./_ui";
+import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider, Starters } from "./_ui";
+import { LookFirst } from "./_look";
 import { cn } from "@/lib/cn";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -162,6 +163,7 @@ export default function Loop({ win }: AppProps) {
           className="os-input mb-2 resize-y text-[11.5px]"
           aria-label="Definition of done"
         />
+        <LookFirst className="mb-2" />
         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
           <label className="flex items-center gap-1.5" title="If the judges pass a result before the last round, stop there. Off runs every round, each improving on the last passing version.">
             <input type="checkbox" checked={prefs.stopOnPass} onChange={(e) => prefs.set({ stopOnPass: e.target.checked })} /> Stop when the definition of done is met
@@ -262,8 +264,7 @@ export default function Loop({ win }: AppProps) {
           <Empty
             icon="loop"
             title="No run yet"
-            body="Each iteration plans one step, carries it out, then hands the result to a separate verifier that sees only the objective and the output. A failed verification becomes context for the next attempt — the loop cannot mark its own homework. Every run ends with a result, labelled with how far to trust it."
-          />
+            body="Each iteration plans one step, carries it out, then hands the result to a separate verifier that sees only the objective and the output. A failed verification becomes context for the next attempt — the loop cannot mark its own homework. Every run ends with a result, labelled with how far to trust it." action={<Starters items={[{ o: "Write a one-page HTML tip calculator with a dark theme", d: "One file, no errors in the console, splits a bill between 1 and 12 people" }, { o: "Write a product page for a reusable water bottle", d: "Under 250 words, three benefits, one clear call to action, no superlatives" }, { o: "Write a JavaScript function that parses ISO 8601 durations, with tests", d: "Handles weeks, fractions and invalid input; every test passes" }].map((x) => ({ label: x.o, run: () => { setObjective(x.o); setDod(x.d); } }))} />} />
         )}
 
         {result && src && (

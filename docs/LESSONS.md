@@ -199,3 +199,15 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - DO add each new pure module to `include` in tsconfig.test.json, or its tests have nothing to import.
 - KNOW that a reload breaks off requests with "Failed to fetch" while the page's code still runs. `ask()` holds such a failure for 2.5 s after `beforeunload` or `pagehide` (`holdIfLeaving`, src/lib/leaving.ts), so a run that was cut off is not saved as failed. Await it in any other fetch whose failure is saved.
 - DO decide about backups for each new saved store: in the catalogue, or in `NEVER` with a reason. A test fails otherwise.
+
+## Measuring, lazy parts and light themes (2027-01-01)
+
+- DO compare speed only between two builds started on the same machine, in turns. Two CI runs of the same code differed by 18%, which was more than the change being measured.
+- KNOW that less JavaScript in the first download makes a slow connection faster and leaves a fast one alone. Say which.
+- DO run `npm test` before a commit and read its whole output. A pipe into `tail` hides the gate's own failure.
+- DO record a new setting, app, shortcut or saved store with `node scripts/inventory.mjs --write`. Never to get rid of a name that went missing: that is the failure the file is for.
+- DO use `--accent-ink` for words in the accent colour and `--accent` for borders, fills and icons. On a light theme the plain accent is too faint at 11px.
+- DON'T draw a popover inside `.glass` with `position: fixed`. A backdrop filter makes its box the one that fixed children are placed in.
+- KNOW that a key pressed with nothing focused has `window` as its target, and `contains()` throws on it. Check `instanceof Node` first.
+- DO ask what the private-data gate learned from a turn before cutting it from a conversation: that private data was read, and which addresses the agent made up (`standIn` in aios-thread.ts). Dropping the second let a file the agent wrote turn its own address into one of the person's.
+- DO give a new shell part to `lazy-parts.tsx`. Three tests follow every static import from the first screen and fail on a heavy one.

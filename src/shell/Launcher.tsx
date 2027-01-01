@@ -8,7 +8,7 @@ import { bus } from "@/kernel/bus";
 import { registerContextTarget, type TargetContext } from "@/kernel/ctxmenu";
 import { cn } from "@/lib/cn";
 import { isGridKey, moveGridIndex, rankApps } from "@/lib/shellnav";
-import { Icon } from "@/shell/icons";
+import { Icon, tint } from "@/shell/icons";
 
 /** Mounted only while open (see Desktop), so its state is fresh on every
  *  invocation and no reset effect is needed. */
@@ -160,7 +160,7 @@ export function Launcher({ onClose }: { onClose: () => void }) {
             </span>
             <div
               className="grid h-14 w-14 place-items-center rounded-[calc(var(--radius)*0.9)]"
-              style={{ background: `color-mix(in srgb, ${app.accent ?? "var(--accent)"} 22%, transparent)`, border: `1px solid ${app.accent ?? "var(--accent)"}`, color: app.accent ?? "var(--accent)" }}
+              style={{ background: `color-mix(in srgb, ${app.accent ?? "var(--accent)"} 22%, transparent)`, border: `1px solid ${app.accent ?? "var(--accent)"}`, color: tint(app.accent) }}
             >
               <Icon name={app.icon} size={26} />
             </div>

@@ -71,3 +71,18 @@ test("greeting follows the local hour", () => {
   assert.equal(greeting(21), "Good evening");
   assert.equal(greeting(2), "Still up");
 });
+
+test("what the Calendar has left for today is in the brief, and what is on or about to start comes first", () => {
+  const ev = (id, from, to, o = {}) => ({ id, title: id, start: NOW + from * H, end: NOW + to * H, allDay: false, ...o });
+  const b = buildBrief({ ...base, events: [ev("over", -3, -2), ev("on", -0.5, 0.5), ev("soon", 0.5, 1), ev("later", 3, 4), ev("day", -14, 10, { allDay: true }), ev("tomorrow", 9, 10)] });
+  const ids = b.items.filter((i) => i.id.startsWith("event:")).map((i) => [i.title, i.urgency]);
+  assert.deepEqual(ids, [["on", 2], ["soon", 2], ["later", 1], ["day", 1]]);
+  assert.match(b.items[0].detail, /On now, 30 min left/);
+  assert.match(b.items.find((i) => i.title === "later").detail, /Starts in 3 h/);
+  assert.match(briefText(b), /soon: Starts in 30 min/);
+});
+
+test("the system's own files are not what the person was working on", () => {
+  const files = ["/dsh/skills/verify.md", "/harness/r1.json", "/notes/a.md"].map((path) => ({ path, kind: "file", updatedAt: NOW - H, size: 1 }));
+  assert.deepEqual(buildBrief({ ...base, files }).items.filter((i) => i.id.startsWith("file:")).map((i) => i.title), ["a.md"]);
+});

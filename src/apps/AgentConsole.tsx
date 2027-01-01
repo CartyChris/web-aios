@@ -11,7 +11,7 @@ import { bus } from "@/kernel/bus";
 import { useWM } from "@/kernel/wm";
 import { Icon } from "@/shell/icons";
 import { cn } from "@/lib/cn";
-import { Empty, ErrorNote } from "./_ui";
+import { Empty, ErrorNote, Starters } from "./_ui";
 import { TermView, bridgePtyBackend } from "./_term";
 import { useViewport } from "@/lib/useViewport";
 
@@ -201,7 +201,7 @@ export default function AgentConsole({ win, args }: AppProps) {
           {backend && activeSession ? (
             <TermView key={active ?? ""} backend={backend} fontSize={prefs.fontSize} />
           ) : (
-            <Empty icon="agents" title="Start an agent or a shell" body="Pick one on the left. It runs on your computer in the working folder you chose, and keeps running if you close this window." />
+            <Empty icon="agents" title="Start an agent or a shell" body="Pick one on the left. It runs on your computer in the working folder you chose, and keeps running if you close this window." action={<Starters items={[{ label: "Open a shell", icon: "terminal", primary: true, run: () => void start("shell") }, ...KNOWN.filter((a) => found.has(a.id)).map((a) => ({ label: a.name, run: () => void start(a.id) }))]} />} />
           )}
         </div>
       </section>

@@ -146,7 +146,7 @@ async function runOne(id: HarnessId, task: string, d: RouterRunDeps): Promise<Ha
   if (id === "aios_chat") {
     if (aiosChatBusy()) throw new Error("AIOS Chat is already running a prompt.");
     const from = aiosChatLastId();
-    await runAiosAgent(task);
+    await runAiosAgent(task, undefined, undefined, undefined, { fresh: true });
     const msgs = aiosChatSince(from).filter((m) => m.role !== "user");
     const err = msgs.find((m) => m.role === "error");
     return { id, ok: !err, text: msgs.map((m) => `[${m.role}] ${m.text}`).join("\n") || "(no reply)" };
