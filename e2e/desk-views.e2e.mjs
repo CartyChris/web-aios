@@ -89,7 +89,10 @@ test("resting on maximize offers places, the other half is offered, and a shared
   assert.equal(of("files").x + of("files").w, 1440);
 
   const edge = of("files").x, y = of("notes").y + 300;
+  // The windows glide to their halves. The edge can be taken once it is where the store has it.
+  await p.until("the shared edge to be under the hand", (x, yy) => getComputedStyle(document.elementFromPoint(x, yy)).cursor === "e-resize" || getComputedStyle(document.elementFromPoint(x, yy)).cursor === "w-resize", [edge - 1, y]);
   await p.drag(edge - 1, y, edge + 160, y);
+  await p.until("the edge to move", (was) => window.__aios.stores.wm.getState().windows.find((w) => w.appId === "notes").w !== was, [edge]);
   await p.pause(200);
   ({ windows } = await wm(p));
   assert.ok(Math.abs(Math.abs(of("notes").w - edge) - 161) < 4, `the edge followed the hand: ${of("notes").w}`);
