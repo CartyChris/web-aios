@@ -247,7 +247,7 @@ export default function ForYou({ win }: AppProps) {
         </button>
       </div>
       {interests.length === 0 ? (
-        <Empty icon="sparkles" title="Nothing yet" body="Search, build, write and read around the OS for a while — suggestions get better the more there is to go on." action={<Starters items={[{ label: "Write a note", icon: "notes", run: () => bus.emit("app:open", { appId: "notes" }) }, { label: "Look something up", icon: "search", run: () => bus.emit("app:open", { appId: "browser" }) }, { label: "Build a widget", icon: "widgets", run: () => bus.emit("app:open", { appId: "widget-builder" }) }]} />} />
+        <Empty icon="sparkles" title="Nothing yet" body="Search, build, write and read around the OS for a while — suggestions get better the more there is to go on." action={<Starters items={[{ label: "Write a note", icon: "notes", run: () => bus.emit("app:open", { appId: "notes" }) }, { label: "Look something up", icon: "search", run: () => bus.emit("app:open", { appId: "browser" }) }, { label: "Build a widget", icon: "widgets", run: () => bus.emit("app:open", { appId: "personalize", args: { tab: "widgets", newWidget: true } }) }]} />} />
       ) : (
         <div className="mb-1.5 flex flex-wrap gap-1">
           {interests.map((i) => (

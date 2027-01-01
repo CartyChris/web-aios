@@ -9,14 +9,18 @@ import { getApp } from "@/kernel/registry";
 import { bytes } from "@/lib/format";
 import { Icon } from "./icons";
 import { cn } from "@/lib/cn";
+import { lazyPart } from "@/kernel/lazypart";
 import { useCustomWidgets, widgetDocument } from "@/kernel/widgets";
 import { resolveTokens } from "@/kernel/settings";
 
 // Loaded only when one is on the desktop: the data widget carries the whole
 // service catalogue (lib/services.ts), which most desktops never need.
 const NewsWidget = lazy(() => import("./widgets/NewsWidget").then((m) => ({ default: m.NewsWidget })));
-const TodayWidget = lazy(() => import("./today").then((m) => ({ default: m.TodayWidget })));
-const AskWidget = lazy(() => import("./today").then((m) => ({ default: m.AskWidget })));
+const TodayWidget = lazyPart<object>(() => import("./today").then((m) => ({ default: m.TodayWidget })));
+const AskWidget = lazyPart<object>(() => import("./today").then((m) => ({ default: m.AskWidget })));
+// On the first screen by default, so asked for with the first code and not after it. Not `lazy`:
+// React holds a Suspense reveal back for 300 ms (kernel/lazypart.tsx), and this was the last thing to appear.
+if (typeof window !== "undefined") { void TodayWidget.preload().catch(() => {}); void AskWidget.preload().catch(() => {}); }
 const DataWidget = lazy(() => import("./widgets/DataWidget").then((m) => ({ default: m.DataWidget })));
 
 export const WIDGET_KINDS = [
@@ -123,8 +127,8 @@ function WidgetBody({ id, kind, customId, config }: { id: string; kind: string; 
   switch (kind) {
     case "news": return <Suspense fallback={null}><NewsWidget config={config} onConfig={onConfig} /></Suspense>;
     case "data": return <Suspense fallback={null}><DataWidget config={config} onConfig={onConfig} /></Suspense>;
-    case "today": return <Suspense fallback={null}><TodayWidget /></Suspense>;
-    case "ask": return <Suspense fallback={null}><AskWidget /></Suspense>;
+    case "today": return <TodayWidget />;
+    case "ask": return <AskWidget />;
     case "clock": return <ClockWidget />;
     case "calendar": return <CalendarWidget />;
     case "system": return <SystemWidget />;

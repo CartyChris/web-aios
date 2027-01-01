@@ -169,6 +169,7 @@ was exported with baked into \`:root\` — override those to restyle it.
           <span className="font-medium text-[13px]">{editing ? `Refining "${editing.name}"` : "Describe a widget"}</span>
         </div>
         <textarea
+          data-widget-prompt
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate(undefined, editing?.html); }}

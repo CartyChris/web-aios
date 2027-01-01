@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { PetSprite } from "@/shell/pets";
 import { WidgetBuilder } from "./WidgetBuilder";
+import { useAsked } from "./_asked";
 import { exportTheme, importTheme } from "@/lib/theme-io";
 import type { Theme } from "@/kernel/themes";
 
@@ -33,10 +34,15 @@ import type { Theme } from "@/kernel/themes";
    ship an option for it.
    ──────────────────────────────────────────────────────────────────────────── */
 
-export default function Personalize({}: AppProps) {
+export default function Personalize({ win, args }: AppProps) {
   const s = useSettings();
   const custom = useCustomize();
   const [tab, setTab] = useState("profiles");
+  // "New AI widget..." on the desktop asks for its tab, and used to land on OS Profiles.
+  useAsked({ win, args }, useCallback((t: string, make: unknown) => {
+    setTab(t);
+    if (make) requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-window-id="${win.id}"] [data-widget-prompt], .app-surface [data-widget-prompt]`)?.focus()));
+  }, [win.id]), "tab", "newWidget");
   const [error, setError] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const themeFileRef = useRef<HTMLInputElement>(null);
