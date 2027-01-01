@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { mdBlocks } from "@/lib/markdown";
 import { Icon } from "@/shell/icons";
 
 /** Shared chrome for every app, so twenty modules look like one product
@@ -112,61 +113,68 @@ export function ErrorNote({ error, onDismiss }: { error: string | null; onDismis
   );
 }
 
-/** Minimal, dependency-free Markdown renderer.
+/** One block of an answer. Its HTML is a string, so a block that did not change is not touched. */
+const MdBlock = memo(function MdBlock({ html }: { html: string }) {
+  return <div className="os-md-block" dangerouslySetInnerHTML={{ __html: html }} />;
+});
+
+/** Markdown, drawn by lib/markdown.ts: tables, nested and task lists, callouts, formulas and code
+ *  with colours. The source is escaped before any tag is added, so model output cannot inject markup.
  *
- *  It escapes the source first and only then introduces tags, so model output
- *  can never inject markup into the OS. Shipping a full parser for what is
- *  mostly headings, lists, code and emphasis was not worth the bundle. */
-export function Markdown({ text, className }: { text: string; className?: string }) {
-  return <div className={cn("os-md text-[13px] leading-relaxed", className)} dangerouslySetInnerHTML={{ __html: mdToHtml(text) }} />;
+ *  An answer is drawn again with every word that arrives. Only the block it grows in is: the rest
+ *  keep their elements, so a selection or a scrolled table in them survives.
+ *
+ *  `onToggleTask` makes the task boxes real; it is given the box's place in the source. */
+export function Markdown({ text, className, onToggleTask }: { text: string; className?: string; onToggleTask?: (n: number) => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  const parts = useMemo(() => mdBlocks(text), [text]);
+  const live = Boolean(onToggleTask);
+
+  // Each code block gets a Copy button, and each box its switch. Added to the finished elements,
+  // because the HTML is the same whether or not somebody can press them.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    for (const pre of el.querySelectorAll<HTMLElement>(".os-pre:not(:has(> .os-copy))")) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "os-copy"; b.textContent = "Copy"; b.setAttribute("aria-label", "Copy this code");
+      pre.append(b);
+    }
+    for (const box of el.querySelectorAll<HTMLInputElement>("input[data-task]")) box.disabled = !live;
+  }, [parts, live]);
+
+  const onClick = (e: React.MouseEvent) => {
+    const at = e.target as HTMLElement;
+    const copy = at.closest<HTMLElement>(".os-copy");
+    if (copy) {
+      void copyText(copy.parentElement?.querySelector("code")?.textContent ?? "");
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy"; }, 1400);
+      return;
+    }
+    const box = at.closest<HTMLInputElement>("input[data-task]");
+    if (box && onToggleTask) onToggleTask(Number(box.dataset.task));
+  };
+
+  return (
+    <div ref={root} className={cn("os-md text-[13px] leading-relaxed", className)} onClick={onClick}>
+      {parts.map((html, i) => <MdBlock key={i} html={html} />)}
+    </div>
+  );
 }
 
-// Sentinel used to park fenced code while the rest of the document is
-// transformed. Chosen so it cannot collide with real prose.
-const FENCE = "@@WAIOS_CODE@@";
-
-export function mdToHtml(src: string): string {
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const blocks: string[] = [];
-
-  // Pull fenced code out first so its contents are never treated as markup.
-  let text = src.replace(/```(\w*)\n?([\s\S]*?)```/g, (_m, lang: string, code: string) => {
-    blocks.push(`<pre class="os-pre" data-lang="${esc(lang)}"><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
-    return `${FENCE}${blocks.length - 1}${FENCE}`;
-  });
-
-  text = esc(text);
-  text = text
-    .replace(/^######\s+(.*)$/gm, "<h6>$1</h6>")
-    .replace(/^#####\s+(.*)$/gm, "<h5>$1</h5>")
-    .replace(/^####\s+(.*)$/gm, "<h4>$1</h4>")
-    .replace(/^###\s+(.*)$/gm, "<h3>$1</h3>")
-    .replace(/^##\s+(.*)$/gm, "<h2>$1</h2>")
-    .replace(/^#\s+(.*)$/gm, "<h1>$1</h1>")
-    .replace(/^\s*&gt;\s?(.*)$/gm, "<blockquote>$1</blockquote>")
-    .replace(/^\s*[-*]{3,}\s*$/gm, "<hr>")
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer nofollow">$1</a>');
-
-  // Group consecutive list items into a single list element.
-  text = text.replace(/(?:^[ \t]*[-*+][ \t]+.*$\n?)+/gm, (m) => {
-    const items = m.trim().split(/\n/).map((l) => `<li>${l.replace(/^[ \t]*[-*+][ \t]+/, "")}</li>`).join("");
-    return `<ul>${items}</ul>\n`;
-  });
-  text = text.replace(/(?:^[ \t]*\d+\.[ \t]+.*$\n?)+/gm, (m) => {
-    const items = m.trim().split(/\n/).map((l) => `<li>${l.replace(/^[ \t]*\d+\.[ \t]+/, "")}</li>`).join("");
-    return `<ol>${items}</ol>\n`;
-  });
-
-  text = text
-    .split(/\n{2,}/)
-    .map((p) => (/^\s*<(h\d|ul|ol|pre|blockquote|hr|table)/.test(p.trim()) || p.includes(FENCE) ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`))
-    .join("\n");
-
-  const restore = new RegExp(FENCE.replace(/[@]/g, "@") + "(\\d+)" + FENCE, "g");
-  return text.replace(restore, (_m, i) => blocks[Number(i)] ?? "");
+/** Puts text on the clipboard, also where the page is not allowed the Clipboard API (plain http). */
+export async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
 }
 
 /** Copy-to-clipboard with the confirmation the user actually needs. */
@@ -178,17 +186,7 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
     <button
       className={cn("os-btn !py-1 text-[11px]", className)}
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          // The Clipboard API needs a secure context; fall back to a selection copy.
-          const ta = document.createElement("textarea");
-          ta.value = text;
-          document.body.append(ta);
-          ta.select();
-          document.execCommand("copy");
-          ta.remove();
-        }
+        await copyText(text);
         setDone(true);
         timer.current = setTimeout(() => setDone(false), 1400);
       }}

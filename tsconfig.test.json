@@ -14,6 +14,8 @@
     ]
   },
   "include": [
+    "src/lib/highlight.ts",
+    "src/lib/markdown.ts",
     "src/lib/ai-transport.ts",
     "src/lib/ai-cost.ts",
     "src/lib/leaving.ts",
