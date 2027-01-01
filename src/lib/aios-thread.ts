@@ -8,14 +8,16 @@
    Two rules keep the private-data gate (lib/private-gate.ts) at least as strict
    as it was. An address the agent wrote itself stays in the carried call even
    when the rest of the argument is cut, so a later result that repeats it is
-   still known to be the agent's own. And when whole runs are dropped for
-   length after something private was read, a turn that says so takes their
-   place, so the next web address is still asked about.
+   still known to be the agent's own. And when whole runs or steps are dropped,
+   a turn takes their place that says whether something private was read in
+   them, so the next web address is still asked about, and that lists the
+   addresses the agent made up in them, so that reading one back from a file
+   does not make it the person's.
 
    PURE.
    ──────────────────────────────────────────────────────────────────────────── */
 
-import { CONTEXT_MARK, EARLIER_TURNS, FOLLOW_UP, clip, gateOf, parseAgentReply } from "./aios-agent";
+import { CONTEXT_MARK, EARLIER_TURNS, EARLIER_WRITES, MORE_ADDRESSES, FOLLOW_UP, clip, gateOf, parseAgentReply } from "./aios-agent";
 import { urlsIn } from "./private-gate";
 import type { ConvoTurn } from "./aios-resume";
 
@@ -27,6 +29,7 @@ export const THREAD_IDLE_MS = 12 * 3_600_000;
 const RESULT_CHARS = { newest: 3000, older: 500 };
 const ARG_CHARS = 400;
 const ATTACHED_CHARS = 2000;
+const ADDRESS_CHARS = 5000;
 
 const startsRun = (t: ConvoTurn, i: number) => i === 0 || (t.role === "user" && t.content.startsWith(FOLLOW_UP));
 
@@ -34,6 +37,26 @@ function runsOf(convo: ReadonlyArray<ConvoTurn>): ConvoTurn[][] {
   const runs: ConvoTurn[][] = [];
   convo.forEach((t, i) => { if (startsRun(t, i)) runs.push([t]); else runs.at(-1)?.push(t); });
   return runs;
+}
+
+/** What the gate must still know about a part that is dropped, as the end of the turn that stands for it. */
+function madeUpIn(part: ReadonlyArray<ConvoTurn>): string {
+  const gate = gateOf(part), list: string[] = [];
+  let room = ADDRESS_CHARS, all = !gate.wroteMore;
+  for (const u of gate.madeUp) { if (u.length + 1 > room) { all = false; continue; } list.push(u); room -= u.length + 1; }
+  return list.length || !all ? `\nAddresses you wrote there yourself, which did not come from the user: ${list.join(" ")}${all ? "" : ` ${MORE_ADDRESSES}`}` : "";
+}
+
+const standsFor = (t: ConvoTurn | undefined) => t?.role === "user" && (t.content.startsWith(EARLIER_TURNS) || t.content.startsWith(EARLIER_WRITES));
+
+/** The turn in place of a dropped start, or nothing when the gate need not know about it. */
+function standIn(dropped: ReadonlyArray<ConvoTurn>, sawPrivate: boolean): ConvoTurn[] {
+  const made = madeUpIn(dropped);
+  if (!sawPrivate && !made) return [];
+  return [
+    { role: "user", content: `${sawPrivate ? EARLIER_TURNS : EARLIER_WRITES}The start of this conversation is not shown here any more.${sawPrivate ? " The user's own data was read in it." : ""}${made}` },
+    { role: "assistant", content: '{"final":"Understood."}' },
+  ];
 }
 
 /** A long argument, cut, with every address that was in it. */
@@ -72,7 +95,7 @@ function condense(raw: ConvoTurn[], newest: boolean): ConvoTurn[] {
   const tail: ConvoTurn[] = [];
   for (let i = short.length - 1, chars = 0; i > 0 && tail.length < 40 && chars < MAX_CARRIED_CHARS / 2; i--) { tail.unshift(short[i]); chars += short[i].content.length; }
   while (tail.length > 1 && tail[0].role !== "assistant") tail.shift();
-  return [short[0], { role: "assistant", content: '{"final":"(Steps in between are not shown here any more.)"}' }, { role: "user", content: `${EARLIER_TURNS}Steps in between were cut. The user's own data may have been read in them.` }, ...tail];
+  return [short[0], { role: "assistant", content: '{"final":"(Steps in between are not shown here any more.)"}' }, { role: "user", content: `${EARLIER_TURNS}Steps in between were cut. The user's own data may have been read in them.${madeUpIn(raw)}` }, ...tail];
 }
 
 const sizeOf = (run: ConvoTurn[]) => run.reduce((n, t) => n + t.content.length, 0);
@@ -87,11 +110,8 @@ export function carry(convo: ReadonlyArray<ConvoTurn>): ConvoTurn[] {
     if (kept.length && (chars + sizeOf(run) > MAX_CARRIED_CHARS || turns + run.length > MAX_CARRIED_TURNS - 2)) break;
     kept.unshift(run); chars += sizeOf(run); turns += run.length; i--;
   }
-  const out = kept.flat();
-  if (i > 0 && gateOf(runs.slice(0, i).flat()).sawPrivate) {
-    out.unshift({ role: "user", content: `${EARLIER_TURNS}The start of this conversation is not shown here any more. The user's own data was read in it.` }, { role: "assistant", content: '{"final":"Understood."}' });
-  }
-  return out;
+  const dropped = runs.slice(0, i).flat();
+  return [...(i > 0 ? standIn(dropped, gateOf(dropped).sawPrivate) : []), ...kept.flat()];
 }
 
 /** The person's next message, as the turn that the model and the gate read. */
@@ -112,11 +132,15 @@ export function closed(convo: ReadonlyArray<ConvoTurn>, ending: string): ConvoTu
 
 /** The conversation without its last run, for asking the same thing again. */
 export function withoutLastRun(thread: ReadonlyArray<ConvoTurn>): ConvoTurn[] {
-  return runsOf(thread).slice(0, -1).flat();
+  const runs = runsOf(thread), lead = standsFor(runs[0]?.[0]) && runs.length > 1 ? runs[0] : [];
+  // What it read goes with it. What it wrote may be in a file by now, and stays the agent's own.
+  const first = standIn([...lead, ...(runs.at(-1) ?? [])], gateOf(lead).sawPrivate), rest = runs.slice(lead.length ? 1 : 0, -1).flat();
+  // The first message has no mark of its own. Behind another turn it needs one to still be the person's.
+  return first.length && rest[0] && !rest[0].content.startsWith(FOLLOW_UP) ? [...first, { role: "user", content: FOLLOW_UP + rest[0].content }, ...rest.slice(1)] : [...first, ...rest];
 }
 
 /** How many of the person's messages a thread remembers. */
-export const remembered = (thread: ReadonlyArray<ConvoTurn>): number => runsOf(thread).filter((r) => !r[0].content.startsWith(EARLIER_TURNS)).length;
+export const remembered = (thread: ReadonlyArray<ConvoTurn>): number => runsOf(thread).filter((r) => !standsFor(r[0])).length;
 
 /** A saved thread, or nothing: it comes from storage. */
 export function parseThread(v: unknown): ConvoTurn[] {

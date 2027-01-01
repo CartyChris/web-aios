@@ -209,4 +209,5 @@ session to learn. The long versions live in `docs/HANDOFF-MESSAGE.md` §2 to §5
 - DO use `--accent-ink` for words in the accent colour and `--accent` for borders, fills and icons. On a light theme the plain accent is too faint at 11px.
 - DON'T draw a popover inside `.glass` with `position: fixed`. A backdrop filter makes its box the one that fixed children are placed in.
 - KNOW that a key pressed with nothing focused has `window` as its target, and `contains()` throws on it. Check `instanceof Node` first.
+- DO ask what the private-data gate learned from a turn before cutting it from a conversation: that private data was read, and which addresses the agent made up (`standIn` in aios-thread.ts). Dropping the second let a file the agent wrote turn its own address into one of the person's.
 - DO give a new shell part to `lazy-parts.tsx`. Three tests follow every static import from the first screen and fail on a heavy one.

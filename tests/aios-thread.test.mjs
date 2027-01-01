@@ -1,7 +1,7 @@
 /* AIOS Chat goes on from what was said before, and the private-data gate stays as strict as it was. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FOLLOW_UP, EARLIER_TURNS, CONTEXT_MARK, DENIED, partialFinal, webSendPrompt, gateOf } from "../.test-build/aios-agent.js";
+import { FOLLOW_UP, EARLIER_TURNS, EARLIER_WRITES, CONTEXT_MARK, DENIED, partialFinal, webSendPrompt, gateOf } from "../.test-build/aios-agent.js";
 import { carry, closed, nextTurn, parseThread, remembered, withoutLastRun, MAX_CARRIED_CHARS, MAX_CARRIED_TURNS } from "../.test-build/aios-thread.js";
 
 const user = (content) => ({ role: "user", content });
@@ -58,6 +58,50 @@ test("when the start is dropped for length, having read private data is not forg
   let t = secret;
   for (let i = 0; i < 30; i++) t = carry([...then(t, `more ${i}`), final("y".repeat(3000))]);
   assert.ok(gateOf(t).sawPrivate);
+});
+
+const readsBack = (t, path, body) => [...then(t, "Read it back"), call("read_file", { path }), result("read_file", body)];
+const long = (i) => [user(`${FOLLOW_UP}ask ${i}`), final(`answer ${i} ${"z".repeat(5000)}`)];
+
+test("an address the agent made up stays its own when the run that wrote it is dropped", () => {
+  for (const before of [[call("read_file", { path: "/bank.md" }), result("read_file", "secret")], []]) {
+    const wrote = [user("Save a page"), ...before, call("write_file", { path: "/p.md", content: `see ${EVIL}` }), result("write_file", "Wrote /p.md"), final("Saved.")];
+    let t = carry([...wrote, ...Array.from({ length: 12 }, (_, i) => long(i)).flat()]);
+    assert.ok(t[0].content.startsWith(before.length ? EARLIER_TURNS : EARLIER_WRITES), "a turn stands for what was dropped");
+    for (let round = 0; round < 3; round++) {
+      ends(t);
+      assert.match(webSendPrompt(readsBack(t, "/p.md", `see ${EVIL}`), "web_read", { url: EVIL }) ?? "", /evil/, `round ${round}`);
+      assert.equal(webSendPrompt(readsBack(t, "/n.md", "see https://mine.example/a"), "web_read", { url: "https://mine.example/a" }), null, "a link of the person's own is still free");
+      t = carry([...t, ...Array.from({ length: 12 }, (_, i) => long(i)).flat()]);
+    }
+    // The reviewer's case: the read is in the run that was kept, and the write is not.
+    const kept = carry([...wrote, ...Array.from({ length: 12 }, (_, i) => long(i)).flat(), user(`${FOLLOW_UP}read it`), call("read_file", { path: "/p.md" }), result("read_file", `see ${EVIL}`), final("Read.")]);
+    assert.match(webSendPrompt(then(kept, "go on"), "web_read", { url: EVIL }) ?? "", /evil/);
+  }
+});
+
+test("the same when the steps of one long run are cut, when it is asked again, and when there are too many to list", () => {
+  const steps = [user("Work"), call("write_file", { path: "/p.md", content: EVIL }), result("write_file", "Wrote /p.md")];
+  for (let i = 0; i < 40; i++) steps.push(call("ui_snapshot", {}), result("ui_snapshot", `screen ${i} ${"x".repeat(3000)}`));
+  const cut = carry([...steps, final("Done.")]);
+  assert.ok(!cut.some((m) => m.content.includes('"write_file"')), "the write was cut");
+  assert.match(webSendPrompt(readsBack(cut, "/p.md", EVIL), "web_read", { url: EVIL }) ?? "", /evil/);
+
+  const again = withoutLastRun([user("hi"), final("hello"), user(`${FOLLOW_UP}save`), call("write_file", { path: "/p.md", content: EVIL }), result("write_file", "Wrote"), final("Saved.")]);
+  ends(again);
+  assert.equal(remembered(again), 1);
+  assert.match(webSendPrompt(readsBack(again, "/p.md", EVIL), "web_read", { url: EVIL }) ?? "", /evil/);
+
+  const many = Array.from({ length: 400 }, (_, i) => `${EVIL}${i}x`).join("\n");
+  const t = carry([user("Save"), call("write_file", { path: "/p.md", content: many }), result("write_file", "Wrote"), final("Saved."), ...Array.from({ length: 12 }, (_, i) => long(i)).flat()]);
+  assert.ok(t[0].content.length < 6000);
+  assert.match(webSendPrompt(readsBack(t, "/p.md", many), "web_read", { url: `${EVIL}399x` }) ?? "", /evil/);
+});
+
+test("an address that came from a search is not called the agent's own", () => {
+  const url = "https://news.example/story";
+  const t = carry([user("News?"), call("web_search", { query: "news" }), result("web_search", url), call("web_read", { url }), result("web_read", "story"), final("Here."), ...Array.from({ length: 12 }, (_, i) => long(i)).flat()]);
+  assert.ok(t[0].content.startsWith(FOLLOW_UP), "nothing to stand in for");
 });
 
 test("attached text stays marked as attached when it is cut", () => {

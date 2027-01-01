@@ -474,6 +474,10 @@ export const CONTEXT_MARK = "\n\nContents of ";
 export const FOLLOW_UP = "Next message from the user:\n";
 /** Stands for private things the agent read in a part of the conversation that was cut. */
 export const EARLIER_TURNS = "Result of earlier_turns:\n";
+/** The same, when nothing private was read in it: only the addresses that the agent made up there. */
+export const EARLIER_WRITES = "Result of earlier_writes:\n";
+/** Says in either of them that there were more such addresses than are listed. */
+export const MORE_ADDRESSES = "(and more that are not listed)";
 export const DENIED = "The user denied this action.";
 
 /** What a conversation has shown and sent so far. It is read from the conversation alone, so a
@@ -489,11 +493,17 @@ export function gateOf(convo: ReadonlyArray<{ role: string; content: unknown }>)
       if (step.kind === "tool") gate.saw(step.tool, last, null);
       return;
     }
-    if (t.startsWith(FOLLOW_UP) || (i === 0 && !t.startsWith(EARLIER_TURNS))) {
+    if (t.startsWith(FOLLOW_UP) || (i === 0 && !t.startsWith(EARLIER_TURNS) && !t.startsWith(EARLIER_WRITES))) {
       const asked = t.startsWith(FOLLOW_UP) ? t.slice(FOLLOW_UP.length) : t;
       const at = asked.indexOf(CONTEXT_MARK);
       gate.person(at < 0 ? asked : asked.slice(0, at));
       if (at >= 0) gate.attached(asked.slice(at));
+      last = {};
+      return;
+    }
+    if (t.startsWith(EARLIER_TURNS) || t.startsWith(EARLIER_WRITES)) {
+      gate.wrote(t, !t.includes(MORE_ADDRESSES));
+      if (t.startsWith(EARLIER_TURNS)) gate.saw("earlier_turns", {}, t);
       last = {};
       return;
     }
