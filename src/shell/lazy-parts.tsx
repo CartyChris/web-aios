@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, type ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { lazyPart, typeAhead } from "@/kernel/lazypart";
 import { whenIdle } from "@/kernel/idle";
 import { useSettings } from "@/kernel/settings";
+import { bus } from "@/kernel/bus";
 import { preloadAiosChat } from "./aios-chat-part";
 import { ModelPicker } from "./model-picker-part";
 // Types only: a type import is not a load, so these name the props without pulling the files in.
@@ -14,6 +15,7 @@ import type { Overview as OverviewFn } from "./Overview";
 import type { SwitcherHud as SwitcherHudFn } from "./SwitcherHud";
 import type { SnapRest as SnapRestFn } from "./SnapMenu";
 import type { QuickSettings as QuickSettingsFn } from "./QuickSettings";
+import type { PinPicker as PinPickerFn } from "./PinPicker";
 import type { TodayPanel as TodayPanelFn } from "./today";
 
 /* Parts of the shell that the first screen does not need. Each used to be imported by
@@ -54,6 +56,14 @@ export const QuickSettings = lazyPart<ComponentProps<typeof QuickSettingsFn>>(()
 export const TodayPanel = lazyPart<ComponentProps<typeof TodayPanelFn>>(() => import("./today").then((m) => ({ default: m.TodayPanel })));
 
 export const PhoneToday = lazyPart<object>(() => import("./today").then((m) => ({ default: m.PhoneToday })));
+
+const Pin = lazyPart<ComponentProps<typeof PinPickerFn>>(() => import("./PinPicker").then((m) => ({ default: m.PinPicker })));
+/** Fetched the first time it is asked for. That first request is handed to it; it hears later ones itself. */
+export function PinPicker() {
+  const [start, setStart] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => bus.on("desktop:pin-picker", (p) => { const at = (p ?? {}) as { x?: number; y?: number }; setStart((s) => s ?? { x: at.x ?? 80, y: at.y ?? 80 }); }), []);
+  return start ? <Pin start={start} /> : null;
+}
 
 export const CommandPalette = Palette;
 export const Launcher = LauncherPart;

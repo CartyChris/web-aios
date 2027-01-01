@@ -56,6 +56,12 @@ const LAZY = [
   ["src/shell/AiosChat.tsx", "the assistant (fetched on first use, or when the browser is idle)"],
   ["src/shell/AiosChatPanel.tsx", "the assistant's panel"],
   ["src/shell/ShortcutSheet.tsx", "the shortcut sheet (opens on a key press)"],
+  ["src/shell/ShaderWallpaper.tsx", "the shader wallpapers (fetched when one is chosen)"],
+  ["src/lib/wallpaper-shaders.ts", "the shaders"],
+  ["src/shell/PinPicker.tsx", "the pin picker (opens from a menu)"],
+  ["src/shell/Overview.tsx", "all windows at once (opens on a key press)"],
+  ["src/shell/QuickSettings.tsx", "quick settings (opens from the top bar)"],
+  ["src/shell/SnapMenu.tsx", "the snap menu"],
 ];
 for (const [file, what] of LAZY) {
   test(`startup does not statically import ${what}`, () => {

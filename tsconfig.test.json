@@ -73,6 +73,7 @@
     "src/lib/zones.ts",
     "src/lib/overview.ts",
     "src/lib/code-edit.ts",
+    "src/lib/shader-kinds.ts",
     "src/lib/job-badges.ts",
     "src/lib/ai-recover.ts",
     "src/lib/note-templates.ts",

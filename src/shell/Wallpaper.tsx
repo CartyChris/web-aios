@@ -1,10 +1,14 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { type ComponentProps, lazy, Suspense, useEffect, useRef } from "react";
 import { useSettings } from "@/kernel/settings";
-import { isShaderWallpaper } from "@/lib/wallpaper-shaders";
+import { isShaderWallpaper } from "@/lib/shader-kinds";
 import { pace, renderScale } from "@/lib/wallpaper-pace";
-import { ShaderWallpaper } from "./ShaderWallpaper";
+import type { ShaderWallpaper as ShaderWallpaperFn } from "./ShaderWallpaper";
+import { lazyPart } from "@/kernel/lazypart";
+
+/** The gradient under it is what shows for the moment its code takes. */
+const ShaderWallpaper = lazyPart<ComponentProps<typeof ShaderWallpaperFn>>(() => import("./ShaderWallpaper").then((m) => ({ default: m.ShaderWallpaper })));
 
 // Loaded only when chosen: ThreeUI brings three.js and its own stylesheet.
 const ThreeUIWallpaper = lazy(() => import("./ThreeUIWallpaper"));

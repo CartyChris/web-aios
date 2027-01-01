@@ -22,7 +22,6 @@ import { cn } from "@/lib/cn";
 import { Icon } from "./icons";
 import { CustomizeLayer } from "./CustomizeLayer";
 import { DesktopIcons } from "./DesktopIcons";
-import { PinPicker } from "./PinPicker";
 import { EGGS, useEggs, watchSequences } from "@/lib/easter";
 import { installAiosApi } from "@/lib/aios-api";
 import { startLate } from "@/lib/late-start";
@@ -39,7 +38,7 @@ import { installOperatorLink } from "@/kernel/operator-link";
 import { ScreenFitNotice } from "./ScreenFitNotice";
 import { MotionLayer } from "./MotionLayer";
 // Parts the first screen does not need load apart from it (see lazy-parts.tsx).
-import { Launcher, CommandPalette, ShortcutSheet, PetLayer, Overview, SwitcherHud, SnapRest, preloadShellParts } from "./lazy-parts";
+import { Launcher, CommandPalette, ShortcutSheet, PetLayer, Overview, SwitcherHud, SnapRest, PinPicker, preloadShellParts } from "./lazy-parts";
 
 export function Desktop() {
   const hydrated = useHydrated();

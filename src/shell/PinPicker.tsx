@@ -13,11 +13,11 @@ import { safeArea } from "@/kernel/viewport";
 /* Pin anything to the desktop: a built-in app, an app you built in Studio, or
  * a file. Opened from the desktop context menu, and it drops the icon where
  * you right-clicked rather than in some default corner. */
-export function PinPicker() {
+export function PinPicker({ start }: { start: { x: number; y: number } }) {
   const settings = useSettings();
   const vfs = useVFS();
   const userApps = useUserApps((s) => s.apps);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(start);
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<"apps" | "built" | "files">("apps");
 
