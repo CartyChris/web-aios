@@ -727,3 +727,41 @@ select.os-input:not([multiple], [size]) {
 /* Notifications and jobs say what happened with more than an icon colour. */
 .os-card[data-kind="error"], .os-card[data-status="error"] { border-color: color-mix(in srgb, var(--danger) 60%, var(--border)); }
 .os-card[data-kind="warn"], .os-card[data-status="blocked"], .os-card[data-status="timeout"] { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
+
+/* ── AIOS Chat ─────────────────────────────────────────────────────────────── */
+.aios-chat { left: 8px; right: 8px; top: calc(var(--os-top) + 4px); max-height: min(78vh, 680px, calc(100dvh - var(--os-top) - var(--sa-b) - 16px)); border-radius: var(--radius); box-shadow: var(--os-elev-3); animation: aios-chat-in 160ms ease-out; }
+@media (min-width: 640px) {
+  .aios-chat { left: auto; width: 440px; }
+  .aios-chat[data-wide] { width: min(760px, calc(100vw - 16px)); max-height: calc(100dvh - var(--os-top) - var(--sa-b) - 16px); height: calc(100dvh - var(--os-top) - var(--sa-b) - 90px); }
+}
+@keyframes aios-chat-in { from { opacity: 0; transform: translateY(-6px) scale(0.99); } }
+.motion-off .aios-chat { animation: none; }
+.aios-chat-model { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--os-muted); padding: 2px 6px; border-radius: calc(var(--radius) * 0.5); }
+.aios-chat-model:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.aios-chat-tool { place-items: center; min-width: 26px; min-height: 26px; color: var(--os-muted); border-radius: calc(var(--radius) * 0.5); }
+.aios-chat-tool:hover, .aios-chat-tool[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.aios-msg { font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.aios-msg .os-md { white-space: normal; }
+.aios-msg-user { align-self: flex-end; max-width: 88%; padding: 7px 11px; border-radius: calc(var(--radius) * 0.9); border-bottom-right-radius: 3px; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.aios-msg-assistant { padding: 8px 11px; border-radius: calc(var(--radius) * 0.9); border-bottom-left-radius: 3px; background: color-mix(in srgb, var(--text) 5%, transparent); border: 1px solid color-mix(in srgb, var(--text) 6%, transparent); }
+.aios-msg-tool { font-size: 11.5px; color: var(--os-muted); }
+.aios-msg-error { color: var(--danger); }
+.aios-msg-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; opacity: 0.75; }
+.aios-msg-acts:hover, .aios-msg-acts:focus-within { opacity: 1; }
+.aios-steps { font-size: 11px; color: var(--os-muted); }
+.aios-steps-head { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 22px; text-align: left; white-space: nowrap; }
+.aios-steps-head:hover { color: var(--text); }
+.aios-steps-body { margin: 3px 0 0 4px; padding-left: 10px; border-left: 1px solid var(--border); font-family: var(--font-mono); font-size: 11px; display: grid; gap: 4px; }
+.aios-steps-body > div { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow-y: auto; }
+.aios-topic { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--os-muted); margin: 6px 0; }
+.aios-topic::before, .aios-topic::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.aios-starter { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; text-align: left; font-size: 12px; line-height: 1.25; border: 1px solid var(--border); border-radius: calc(var(--radius) * 0.7); background: color-mix(in srgb, var(--text) 3%, transparent); }
+.aios-starter:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.aios-latest { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); background: var(--panel-solid); box-shadow: var(--os-elev-2); }
+.aios-send { min-height: 36px; min-width: 34px; display: grid; place-items: center; }
+.aios-dots { display: inline-flex; gap: 3px; }
+.aios-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: aios-dot 1.1s infinite ease-in-out; }
+.aios-dots i:nth-child(2) { animation-delay: 0.15s; } .aios-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes aios-dot { 0%, 70%, 100% { opacity: 0.25; } 35% { opacity: 1; } }
+.motion-off .aios-dots i { animation: none; opacity: 0.7; }
+@media (pointer: coarse) { .aios-chat-tool, .aios-chat-model, .aios-steps-head { min-height: var(--os-touch); } .aios-chat-tool { min-width: 36px; } .aios-send { min-height: var(--os-touch); min-width: 40px; } }

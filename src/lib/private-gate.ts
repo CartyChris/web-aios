@@ -41,7 +41,7 @@ const ONLY_AN_ADDRESS = /^[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:[/?#]\S*)?$/;
 const NUMBER = /^\d+(?:\.\d+){1,2}$/;
 
 /** The http(s) addresses written in a text, as written, without the punctuation around them. */
-function urlsIn(text: string): string[] {
+export function urlsIn(text: string): string[] {
   return (text.match(/https?:\/\/[^\s<>"'`|]+/gi) ?? []).map((u) => {
     let s = u;
     for (;;) {
@@ -88,6 +88,9 @@ export class PrivateGate {
   private asked = "";
   private written = "";
   private known = new Set<string>();
+
+  /** Has this agent read anything private so far? */
+  get sawPrivate(): boolean { return this.read; }
 
   private learn(address: string) { const h = hrefOf(address); if (h) this.known.add(h); }
 

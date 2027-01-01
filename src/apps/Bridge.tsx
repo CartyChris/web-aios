@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { bus } from "@/kernel/bus";
 import type { AppProps } from "@/kernel/types";
 import { download } from "@/lib/format";
-import { BRIDGE_DAEMON_SOURCE } from "@/lib/bridge-cli";
+import { BRIDGE_DAEMON_SOURCE } from "@/lib/bridge-daemon-source";
 import { useBridge, bridgeFetch, BRIDGE_VERSION } from "@/kernel/bridge";
 import { Tabs, ErrorNote, Empty, Spinner, CopyButton } from "./_ui";
 import { BridgeSync } from "./_bridgeSync";

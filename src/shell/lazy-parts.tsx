@@ -4,6 +4,8 @@ import { useEffect, type ComponentProps } from "react";
 import { lazyPart, typeAhead } from "@/kernel/lazypart";
 import { whenIdle } from "@/kernel/idle";
 import { useSettings } from "@/kernel/settings";
+import { preloadAiosChat } from "./aios-chat-part";
+import { ModelPicker } from "./model-picker-part";
 // Types only: a type import is not a load, so these name the props without pulling the files in.
 import type { CommandPalette as CommandPaletteFn } from "./CommandPalette";
 import type { Launcher as LauncherFn } from "./Launcher";
@@ -58,6 +60,6 @@ export function PetLayer() {
 export const PRELOAD_DELAY_MS = 4000;
 export function preloadShellParts(): () => void {
   let stop = () => {};
-  const t = setTimeout(() => { stop = whenIdle(() => { for (const p of [Palette, LauncherPart, Sheet]) void p.preload().catch(() => {}); }); }, PRELOAD_DELAY_MS);
+  const t = setTimeout(() => { stop = whenIdle(() => { for (const p of [Palette.preload, LauncherPart.preload, Sheet.preload, ModelPicker.preload, preloadAiosChat]) void p().catch(() => {}); }); }, PRELOAD_DELAY_MS);
   return () => { clearTimeout(t); stop(); };
 }

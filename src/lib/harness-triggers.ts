@@ -1,7 +1,6 @@
 "use client";
 
 import { bus } from "@/kernel/bus";
-import { useVFS } from "@/kernel/vfs";
 import { useHarness } from "@/kernel/harness";
 import { useTriggers, attemptFrom } from "@/kernel/triggers";
 import { useSettings } from "@/kernel/settings";
@@ -164,30 +163,28 @@ function tellAutomations(kind: "event" | "file", signal: string, payload: unknow
 /** Start listening. Idempotent: calling it twice does not double-subscribe,
  *  which in a React StrictMode double-mount would otherwise fire everything
  *  twice and make the dedupe ledger look like the bug. */
-export function startTriggerRuntime(): () => void {
+export function startTriggerRuntime(earlier: Array<{ event?: string; payload?: unknown }> = []): () => void {
   stopTriggerRuntime();
 
-  stopFns.push(
-    bus.on("*", (payload) => {
-      const wrapped = payload as { event?: string; payload?: unknown } | undefined;
-      const name = wrapped?.event;
-      // `span` fires on every model call inside a triggered run. Letting a
-      // trigger listen for it is a loop that funds itself.
-      if (!name || name === "span" || name.startsWith("trigger:")) return;
-      void dispatch("event", name, wrapped?.payload);
-      tellAutomations("event", name, wrapped?.payload);
-    }),
-  );
-
-  stopFns.push(
-    bus.on("vfs:write", (payload) => {
-      const { path, by } = (payload ?? {}) as { path?: string; by?: string };
-      if (typeof path !== "string") return;
-      void dispatch("file", path, payload);
-      // What an automation writes sets off no automation: two could keep each other going for ever.
-      if (!by?.startsWith("Automation: ")) tellAutomations("file", path, payload);
-    }),
-  );
+  const heard = (payload: unknown) => {
+    const wrapped = payload as { event?: string; payload?: unknown } | undefined;
+    const name = wrapped?.event;
+    // `span` fires on every model call inside a triggered run. Letting a
+    // trigger listen for it is a loop that funds itself.
+    if (!name || name === "span" || name.startsWith("trigger:")) return;
+    void dispatch("event", name, wrapped?.payload);
+    tellAutomations("event", name, wrapped?.payload);
+  };
+  const written = (payload: unknown) => {
+    const { path, by } = (payload ?? {}) as { path?: string; by?: string };
+    if (typeof path !== "string") return;
+    void dispatch("file", path, payload);
+    // What an automation writes sets off no automation: two could keep each other going for ever.
+    if (!by?.startsWith("Automation: ")) tellAutomations("file", path, payload);
+  };
+  stopFns.push(bus.on("*", heard), bus.on("vfs:write", written));
+  // What happened before this code was there (lib/late-start.ts).
+  for (const e of earlier) { if (e.event === "vfs:write") written(e.payload); heard(e); }
 
   pollTimer = setInterval(() => {
     void dispatch("schedule", "", {});
@@ -238,22 +235,3 @@ export function installTriggers() {
   });
 }
 
-/** The VFS does not publish writes, so nothing would ever reach a file
- *  trigger. Wrapping the store's write is how the signal gets onto the bus
- *  without every caller having to remember to emit one. */
-export function instrumentVfs() {
-  const store = useVFS.getState();
-  const original = store.write;
-  if ((original as { __instrumented?: boolean }).__instrumented) return;
-
-  const wrapped = ((path: string, content: string, meta?: Parameters<typeof original>[2]) => {
-    const node = original(path, content, meta);
-    // Harness receipts are themselves VFS writes. A file trigger watching
-    // /harness would fire on its own trace and never stop.
-    if (!path.startsWith("/harness/")) bus.emit("vfs:write", { path, appId: meta?.appId, ...(meta?.provenance && { by: meta.provenance.by }) });
-    return node;
-  }) as typeof original;
-  (wrapped as { __instrumented?: boolean }).__instrumented = true;
-
-  useVFS.setState({ write: wrapped });
-}

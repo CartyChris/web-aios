@@ -53,6 +53,8 @@ const LAZY = [
   ["src/kernel/pets.ts", "the pet catalogue"],
   ["src/shell/CommandPalette.tsx", "the command palette (opens on a key press)"],
   ["src/shell/Launcher.tsx", "the launcher (opens on a key press)"],
+  ["src/shell/AiosChat.tsx", "the assistant (fetched on first use, or when the browser is idle)"],
+  ["src/shell/AiosChatPanel.tsx", "the assistant's panel"],
   ["src/shell/ShortcutSheet.tsx", "the shortcut sheet (opens on a key press)"],
 ];
 for (const [file, what] of LAZY) {

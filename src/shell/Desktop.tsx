@@ -25,12 +25,13 @@ import { DesktopIcons } from "./DesktopIcons";
 import { PinPicker } from "./PinPicker";
 import { EGGS, useEggs, watchSequences } from "@/lib/easter";
 import { installAiosApi } from "@/lib/aios-api";
-import { installTriggers, startTriggerRuntime, instrumentVfs } from "@/lib/harness-triggers";
+import { startLate } from "@/lib/late-start";
+import { instrumentVfs } from "@/kernel/vfs-signals";
 import { installSpanRecorder } from "@/kernel/spans";
 import { installActivityRecorder } from "@/kernel/activity";
 import { receiveHandoff } from "@/kernel/scenes";
 import { installRewind } from "@/kernel/rewind";
-import { installWebMcp } from "./webmcp";
+import { startWebMcp } from "./webmcp-start";
 import { chordMatches } from "@/lib/keyhelp";
 import { installViewportFit } from "@/kernel/viewport";
 import { installBridgePairing } from "@/kernel/bridge";
@@ -81,19 +82,18 @@ export function Desktop() {
     installBridgePairing();
     installOperatorLink();
     installAiosApi();
-    installTriggers();
     // The span ring is the OS's, not Observatory's. A trace lost by closing a
     // window is exactly the trace you wanted afterwards.
     const stopSpans = installSpanRecorder(bus);
     // What the user deliberately does, kept in this browser, feeding For You.
     const stopActivity = installActivityRecorder();
     // Web-AIOS as tools for the browser's own agent, where WebMCP exists.
-    const stopWebMcp = installWebMcp();
+    const stopWebMcp = startWebMcp();
     // The VFS does not publish its writes, so a file trigger would otherwise
     // never receive a signal. Wrapping the store once at boot is what puts
     // them on the bus.
     instrumentVfs();
-    const stopTriggers = startTriggerRuntime();
+    const stopTriggers = startLate();
     const stopPreload = preloadShellParts();
     return () => { stopSpans(); stopActivity(); stopTriggers(); stopWebMcp(); stopPreload(); };
   }, []);
