@@ -112,7 +112,7 @@ export function YouTubeView({ tabId, url, nonce, hidden, onGo, onOpenNew, onTitl
               <div className="min-w-0">
                 <h1 className="text-base font-medium">{result.title}</h1>
                 {result.description && <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-[11.5px] text-[var(--muted)]">{result.description}</p>}
-                <a href={youtubeUrlFor({ kind: "channel", path: result.path })} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-[40px] items-center gap-1 text-[11.5px] text-[var(--accent)] underline">
+                <a href={youtubeUrlFor({ kind: "channel", path: result.path })} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-[40px] items-center gap-1 text-[11.5px] text-[var(--accent-ink)] underline">
                   <Icon name="external" size={11} /> Open channel on YouTube
                 </a>
               </div>
@@ -275,12 +275,12 @@ function WatchPage({ data, id: idProp, start, open }: { data: YtWatch | null; id
               ) : <span>{data.channel}</span>}
               {data.views && <span>{viewsLabel(data.views)}</span>}
               {data.seconds > 0 && <span>{lengthLabel(data.seconds)}</span>}
-              <a href={ytUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[40px] items-center gap-1 text-[var(--accent)] underline"><Icon name="external" size={11} /> Open on YouTube</a>
+              <a href={ytUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[40px] items-center gap-1 text-[var(--accent-ink)] underline"><Icon name="external" size={11} /> Open on YouTube</a>
             </div>
             {data.description && (
               <div className="os-card !p-2.5 text-[12px]">
                 <p className={cn("whitespace-pre-wrap break-words", !more && "line-clamp-3")}>{data.description}</p>
-                <button className="mt-1 inline-flex min-h-[40px] items-center text-[var(--accent)] underline" onClick={() => setMore((m) => !m)}>{more ? "Show less" : "Show more"}</button>
+                <button className="mt-1 inline-flex min-h-[40px] items-center text-[var(--accent-ink)] underline" onClick={() => setMore((m) => !m)}>{more ? "Show less" : "Show more"}</button>
               </div>
             )}
             <div className="os-card !p-2.5 text-[12px]">
@@ -293,7 +293,7 @@ function WatchPage({ data, id: idProp, start, open }: { data: YtWatch | null; id
                     <div data-yt-transcript className="mt-1 max-h-72 overflow-y-auto">
                       {data.cues.map((c, i) => (
                         <button key={i} className="flex min-h-8 w-full gap-2 rounded px-1 text-left hover:bg-white/6" onClick={() => seek(c.t)} aria-label={`Play from ${lengthLabel(c.t) || "0:00"}`}>
-                          <span className="w-12 shrink-0 tabular-nums text-[var(--accent)]">{lengthLabel(c.t) || "0:00"}</span>
+                          <span className="w-12 shrink-0 tabular-nums text-[var(--accent-ink)]">{lengthLabel(c.t) || "0:00"}</span>
                           <span className="min-w-0">{c.text}</span>
                         </button>
                       ))}

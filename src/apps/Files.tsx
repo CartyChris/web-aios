@@ -577,7 +577,7 @@ function EntryRow({ entry: e, grid, picked, active, renaming, dropping, onClick,
         dropping && "!ring-2 !ring-[var(--accent)]",
       )}
     >
-      <Icon name={icon} size={grid ? 26 : 14} className={e.kind === "dir" ? "text-[var(--accent)]" : "text-[var(--muted)]"} />
+      <Icon name={icon} size={grid ? 26 : 14} className={e.kind === "dir" ? "text-[var(--accent-ink)]" : "text-[var(--muted)]"} />
       {name}
       {prov && (
         <span className="os-chip shrink-0 !px-1 !py-0 !text-[9px]" title={`${provenanceLabel(prov)}. A local record, not a signature.`} data-provenance={prov.by}>
@@ -605,7 +605,7 @@ function FileList({ nodes, sel, onSelect, onOpen }: { nodes: VNode[]; sel: strin
         >
           <Icon name={iconFor(n)} size={14} className="text-[var(--muted)]" />
           <span className="min-w-0 flex-1 truncate text-[12px]">{n.name}</span>
-          {n.starred && <Icon name="star" size={10} className="text-[var(--accent)]" />}
+          {n.starred && <Icon name="star" size={10} className="text-[var(--accent-ink)]" />}
           {n.provenance && (
             <span className="os-chip shrink-0 !px-1 !py-0 !text-[9px]" title={`${provenanceLabel(n.provenance)}. A local record, not a signature.`} data-provenance={n.provenance.by}>
               AI{n.provenance.editedAt ? "+edit" : ""}

@@ -395,7 +395,7 @@ function BuildTab({ initialPrompt = "", windowId }: { initialPrompt?: string; wi
                   className={cn("os-card !p-2.5 text-left transition hover:-translate-y-0.5", prompt === t.prompt && "!border-[var(--accent)]")}
                 >
                   <div className="mb-1 flex items-center gap-1.5">
-                    <Icon name={t.icon} size={14} style={{ color: "var(--accent)" }} />
+                    <Icon name={t.icon} size={14} style={{ color: "var(--accent-ink)" }} />
                     <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{t.title}</span>
                   </div>
                   <div className="text-[10.5px] leading-snug text-[var(--muted)]">{t.blurb}</div>
@@ -660,7 +660,7 @@ function NoPreview({ reason, target }: { reason: string; target: string }) {
     <div className="min-h-0 flex-1 overflow-y-auto p-5">
       <div className="mx-auto max-w-lg">
         <div className="mb-2 flex items-center gap-2">
-          <Icon name={t.icon} size={18} style={{ color: "var(--accent)" }} />
+          <Icon name={t.icon} size={18} style={{ color: "var(--accent-ink)" }} />
           <span className="text-[14px] font-medium">{t.name}</span>
         </div>
         <p className="mb-3 text-[12.5px] leading-relaxed text-[var(--muted)]">{reason}</p>
@@ -1095,7 +1095,7 @@ function LibraryTab({ running, setRunning, onBuild }: { running: UserApp | null;
           {store.apps.map((a) => (
             <div key={a.id} className="os-card">
               <div className="mb-1.5 flex items-center gap-1.5">
-                <Icon name={a.icon || "app"} size={15} style={{ color: "var(--accent)" }} />
+                <Icon name={a.icon || "app"} size={15} style={{ color: "var(--accent-ink)" }} />
                 <input
                   value={a.name}
                   onChange={(e) => store.rename(a.id, e.target.value, a.icon)}
@@ -1206,7 +1206,7 @@ function RunningApp({ app, onBack, onUpdated }: { app: UserApp; onBack: () => vo
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
         <button className="os-btn !py-1 text-[11px]" onClick={onBack}>‹ Library</button>
-        <Icon name={app.icon || "app"} size={13} style={{ color: "var(--accent)" }} />
+        <Icon name={app.icon || "app"} size={13} style={{ color: "var(--accent-ink)" }} />
         <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{app.name}</span>
         <button className="os-btn !py-1 text-[11px]" onClick={rerun} aria-label="Restart the app" title="Restart"><Icon name="refresh" size={11} /></button>
         <button className="os-btn !py-1 text-[11px]" onClick={() => download(`${app.name.replace(/\s+/g, "-")}.html`, app.html, "text/html")}>

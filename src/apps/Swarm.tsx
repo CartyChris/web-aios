@@ -883,7 +883,7 @@ export default function Swarm({}: AppProps) {
                   return (
                     <button
                       key={other.id}
-                      className={cn("os-chip !px-1.5 !py-0 !text-[10px]", on && "!border-[var(--accent)] !text-[var(--accent)]")}
+                      className={cn("os-chip !px-1.5 !py-0 !text-[10px]", on && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                       title={on ? `Runs after ${other.name}, and is shown its output` : `Click to run after ${other.name}`}
                       onClick={() => setAgents((a) => a.map((x) => (x.id === agent.id
                         ? { ...x, dependsOn: on ? x.dependsOn.filter((d) => d !== other.id) : [...x.dependsOn, other.id] }
@@ -961,7 +961,7 @@ export default function Swarm({}: AppProps) {
                 <button
                   key={n}
                   onClick={() => setMaxTokensPerAgent(n)}
-                  className={cn("os-chip !px-1.5 !py-0 !text-[10px]", maxTokensPerAgent === n && "!border-[var(--accent)] !text-[var(--accent)]")}
+                  className={cn("os-chip !px-1.5 !py-0 !text-[10px]", maxTokensPerAgent === n && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                 >
                   {label}
                 </button>
@@ -1007,7 +1007,7 @@ export default function Swarm({}: AppProps) {
 function StatusDot({ status }: { status: AgentRun["status"] }) {
   const map: Record<AgentRun["status"], { color: string; label: string }> = {
     idle: { color: "var(--muted)", label: "waiting" },
-    running: { color: "var(--accent)", label: "running" },
+    running: { color: "var(--accent-ink)", label: "running" },
     done: { color: "var(--os-ok)", label: "done" },
     error: { color: "var(--os-danger)", label: "error" },
     skipped: { color: "var(--os-warn)", label: "skipped" },

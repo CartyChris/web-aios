@@ -288,7 +288,7 @@ export default function Tasks({ args, win }: AppProps) {
                           </span>
                         )}
                         {repeats(t) && <span className="text-[var(--muted)]">{repeats(t)}</span>}
-                        {t.tags.map((x) => <span key={x} className="text-[var(--accent)]">#{x}</span>)}
+                        {t.tags.map((x) => <span key={x} className="text-[var(--accent-ink)]">#{x}</span>)}
                         {prog.total > 0 && <span className="flex items-center gap-0.5 text-[var(--muted)]"><Icon name="check" size={9} />{prog.done}/{prog.total}</span>}
                       </div>
                     )}

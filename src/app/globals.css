@@ -17,6 +17,8 @@
   --muted: #9eb1ca;
   --accent: #67e8f9;
   --accent2: #8b5cf6;
+  /* The accent as words. On a light theme it is a step darker, so small text stays readable. */
+  --accent-ink: var(--accent);
   --danger: #fb7185;
   --warn: #fbbf24;
   --ok: #4ade80;
@@ -263,6 +265,10 @@ html, body {
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); background-clip: padding-box; }
 
 input, textarea, select, button { font: inherit; color: inherit; }
+:root[data-scheme="light"] { --accent-ink: color-mix(in srgb, var(--accent) 78%, var(--text)); }
+/* Days of the month before and after: quieter, and still readable. */
+.cal-other { color: var(--muted); }
+.cal-other button.truncate { opacity: 0.6; }
 input { accent-color: var(--accent); }
 :focus-visible { outline: var(--os-focus-ring); outline-offset: var(--os-focus-offset); }
 ::placeholder { color: var(--os-muted); opacity: 1; }

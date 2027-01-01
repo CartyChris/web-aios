@@ -609,7 +609,7 @@ export default function Intel({ args }: AppProps) {
                         <span>· {relTime(s.ts)}</span>
                         {s.updatedAt && <span title="A later pull changed this signal">· updated {agoText(s.updatedAt, now)}</span>}
                         {s.tags.map((t) => <span key={t} className="os-chip !px-1.5 !py-0 !text-[9px]">{t}</span>)}
-                        {s.url && <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] underline">source ↗</a>}
+                        {s.url && <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent-ink)] underline">source ↗</a>}
                       </div>
                     </div>
                     <button aria-label="Ask AI about this signal" className="shrink-0 p-0.5 text-[10px] opacity-60 hover:opacity-100" onClick={() => askAboutSignal(s)} title="Ask AI about this">
@@ -859,7 +859,7 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
           <span className="text-[var(--muted)]">no changes</span>
         ) : (
           <>
-            {diff.fresh.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]" style={{ color: "var(--accent)" }}>{diff.fresh.length} new</span>}
+            {diff.fresh.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]" style={{ color: "var(--accent-ink)" }}>{diff.fresh.length} new</span>}
             {diff.escalated.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]" style={{ color: "var(--os-warn)" }}>{diff.escalated.length} escalated</span>}
             {diff.deescalated.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]">{diff.deescalated.length} de-escalated</span>}
             {diff.gone.length > 0 && <span className="os-chip !px-1.5 !py-0 !text-[9.5px]">{diff.gone.length} gone</span>}

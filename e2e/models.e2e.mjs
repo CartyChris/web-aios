@@ -24,8 +24,7 @@ test("a backup model answers when the chosen one cannot, and says so", LIMIT, as
   const chat = await openApp(p, "chat");
   await ask(p, chat, "First question");
   await says(p, chat, /overloaded/);
-  const settings = await openApp(p, "settings");
-  await press(p, `${settings} [role="tab"]`, "AI");
+  const settings = await openApp(p, "settings", { tab: "ai" });
   await press(p, `${settings} [data-backups] button`, "Add a backup");
   await p.run(() => window.__aios.stores.settings.getState().setAI("backups", [{ provider: "lmstudio", model: "spare-model" }]));
   await p.until("the backup in its row", () => document.querySelector('[aria-label="Model of backup 1"]')?.value === "spare-model");

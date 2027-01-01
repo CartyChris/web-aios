@@ -120,7 +120,7 @@ export function AskWidget() {
   const send = (e: React.FormEvent) => { e.preventDefault(); const p = q.trim(); if (!p) return; setQ(""); bus.emit("aios-chat:ask", { prompt: p }); };
   return (
     <form className="flex h-full items-center gap-2" onSubmit={send}>
-      <Icon name="sparkles" size={16} style={{ color: "var(--accent)" }} />
+      <Icon name="sparkles" size={16} style={{ color: "var(--accent-ink)" }} />
       <input className="ask-widget" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask, or say what to do" aria-label="Ask AIOS Chat" />
       <button className="os-btn !px-2 !py-1" type="submit" disabled={!q.trim()} aria-label="Ask"><Icon name="play" size={12} /></button>
     </form>

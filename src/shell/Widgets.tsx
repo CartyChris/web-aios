@@ -197,7 +197,7 @@ function CalendarWidget() {
         {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => <div key={i} className="text-[var(--muted)]">{d}</div>)}
         {Array.from({ length: first }, (_, i) => <div key={`e${i}`} />)}
         {Array.from({ length: days }, (_, i) => (
-          <div key={i} className={i + 1 === now.getDate() ? "rounded bg-[var(--accent)] font-bold text-black" : ""}>{i + 1}</div>
+          <div key={i} className={i + 1 === now.getDate() ? "rounded bg-[var(--accent)] font-bold text-[var(--on-accent)]" : ""}>{i + 1}</div>
         ))}
       </div>
     </div>

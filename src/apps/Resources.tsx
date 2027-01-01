@@ -52,7 +52,7 @@ export default function Resources({}: AppProps) {
               {list.map((r) => (
                 <div key={r.id} className="os-card flex flex-col gap-1 !p-2.5" data-resource={r.id}>
                   <div className="flex items-center gap-1.5">
-                    <Icon name={DOMAINS.find((d) => d.id === r.domain)?.icon ?? "link"} size={13} style={{ color: "var(--accent)" }} />
+                    <Icon name={DOMAINS.find((d) => d.id === r.domain)?.icon ?? "link"} size={13} style={{ color: "var(--accent-ink)" }} />
                     <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{r.name}</span>
                   </div>
                   <p className="flex-1 text-[11.5px] leading-snug text-[var(--muted)]">{r.blurb}</p>

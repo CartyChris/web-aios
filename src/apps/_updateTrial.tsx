@@ -78,7 +78,7 @@ export function TrialBar() {
       style={{ borderRadius: "var(--radius)" }}
     >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <Icon name="sparkles" size={14} style={{ color: "var(--accent)" }} />
+        <Icon name="sparkles" size={14} style={{ color: "var(--accent-ink)" }} />
         <div className="min-w-0 flex-1 text-[12px]">
           <div className="truncate font-medium">Trying &ldquo;{trial.title}&rdquo;</div>
           <div className="text-[10.5px] text-[var(--muted)] tabular-nums">Keep these changes? Reverting in {secs}s</div>

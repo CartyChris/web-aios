@@ -573,7 +573,7 @@ function Mines({ onScore, best, table }: GameProps) {
               border: c.open ? "1px solid transparent" : "1px solid var(--border)",
             }}
           >
-            {c.open ? (c.mine ? <Icon name="warning" size={10} /> : c.n || "") : c.flag ? <Icon name="pin" size={10} style={{ color: "var(--accent)" }} /> : ""}
+            {c.open ? (c.mine ? <Icon name="warning" size={10} /> : c.n || "") : c.flag ? <Icon name="pin" size={10} style={{ color: "var(--accent-ink)" }} /> : ""}
           </button>
         )))}
       </div>
@@ -601,7 +601,7 @@ function Secrets() {
   return (
     <div className="h-full overflow-y-auto p-3">
       <div className="mb-3 flex items-center gap-2">
-        <Icon name="trophy" size={16} style={{ color: "var(--accent)" }} />
+        <Icon name="trophy" size={16} style={{ color: "var(--accent-ink)" }} />
         <span className="text-[13px] font-medium">{found} of {EGGS.length} found</span>
         <div className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-[var(--os-wash-3)]">
           <div className="h-full rounded-full transition-all" style={{ width: `${(found / EGGS.length) * 100}%`, background: "var(--accent)" }} />

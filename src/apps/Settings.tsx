@@ -195,7 +195,7 @@ export default function Settings({ args }: AppProps) {
                       {p.local && <span className="os-chip !text-[11px]">local · no key needed</span>}
                       {hasKey && <span className="os-chip !text-[11px]" style={{ borderColor: "var(--ok)" }}>key set</span>}
                       <div className="flex-1" />
-                      {p.docs && <a href={p.docs} target="_blank" rel="noopener noreferrer" className="os-tap min-h-8 text-[11px] text-[var(--accent)] underline">get a key ↗</a>}
+                      {p.docs && <a href={p.docs} target="_blank" rel="noopener noreferrer" className="os-tap min-h-8 text-[11px] text-[var(--accent-ink)] underline">get a key ↗</a>}
                     </div>
 
                     {!p.local && (

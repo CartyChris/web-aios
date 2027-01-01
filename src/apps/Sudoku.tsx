@@ -93,7 +93,7 @@ export default function Sudoku({ win }: AppProps) {
                 <button
                   key={i} onClick={() => { setAt(i); sfx("tap"); }} aria-pressed={i === at}
                   aria-label={`Row ${r + 1} column ${c + 1}, ${v || "empty"}${given ? ", given" : ""}${bad.has(i) ? ", clashes" : ""}`}
-                  className={cn("sudoku-cell relative grid place-items-center p-0 tabular-nums", given ? "font-semibold" : "text-[var(--accent)]", bad.has(i) && "!text-[var(--os-danger)]", done && "sudoku-done")}
+                  className={cn("sudoku-cell relative grid place-items-center p-0 tabular-nums", given ? "font-semibold" : "text-[var(--accent-ink)]", bad.has(i) && "!text-[var(--os-danger)]", done && "sudoku-done")}
                   style={{
                     fontSize: size / 9 * 0.52, animationDelay: `${(r + c) * 35}ms`,
                     borderRight: c === 8 ? 0 : `${c % 3 === 2 ? 2 : 1}px solid ${c % 3 === 2 ? "var(--muted)" : "var(--border)"}`, borderBottom: r === 8 ? 0 : `${r % 3 === 2 ? 2 : 1}px solid ${r % 3 === 2 ? "var(--muted)" : "var(--border)"}`,

@@ -142,7 +142,7 @@ export function sfx(name: keyof typeof SFX & string) {
 function CountUp({ n }: { n: number }) {
   const ref = useRef<HTMLSpanElement>(null), was = useRef(n);
   useEffect(() => {
-    if (n > was.current && motionOn()) ref.current?.animate([{ transform: "scale(1.45)", color: "var(--accent)" }, { transform: "none" }], { duration: 240, easing: "ease-out" });
+    if (n > was.current && motionOn()) ref.current?.animate([{ transform: "scale(1.45)", color: "var(--accent-ink)" }, { transform: "none" }], { duration: 240, easing: "ease-out" });
     was.current = n;
   }, [n]);
   return <span ref={ref} className="inline-block">{n}</span>;
@@ -166,7 +166,7 @@ export function Board({ title, score, best, status, onRestart, children, footer,
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
         {score !== undefined && <span className="os-chip tabular-nums">score <CountUp n={score} /></span>}
         {best !== undefined && <span className="os-chip tabular-nums">best {best}</span>}
-        {status && <span className="os-chip !border-[var(--accent)] !text-[var(--accent)]">{status}</span>}
+        {status && <span className="os-chip !border-[var(--accent)] !text-[var(--accent-ink)]">{status}</span>}
         <div className="flex-1" />
         {extra}
         {score !== undefined && (

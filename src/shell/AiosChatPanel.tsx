@@ -210,7 +210,7 @@ function ChatWindow() {
       className="aios-chat glass fixed z-[9850] flex select-text flex-col"
     >
       <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-3 py-2">
-        <Icon name="agents" size={14} style={{ color: "var(--accent)" }} />
+        <Icon name="agents" size={14} style={{ color: "var(--accent-ink)" }} />
         <span className="font-semibold">AIOS Chat</span>
         <button className="aios-chat-model" onClick={() => setPicking(true)} title={`${model}. Click to change`} aria-label={`Model: ${model}. Change`}>{model}</button>
         <div className="flex-1" />
@@ -248,7 +248,7 @@ function ChatWindow() {
             <div className="mt-3 grid grid-cols-2 gap-1.5">
               {STARTERS.map((s) => (
                 <button key={s.label} className="aios-starter" onClick={() => submit(s.ask)} disabled={busy}>
-                  <Icon name={s.icon} size={14} style={{ color: "var(--accent)" }} /> <span>{s.label}</span>
+                  <Icon name={s.icon} size={14} style={{ color: "var(--accent-ink)" }} /> <span>{s.label}</span>
                 </button>
               ))}
             </div>

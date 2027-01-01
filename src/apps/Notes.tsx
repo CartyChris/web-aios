@@ -232,7 +232,7 @@ export default function Notes({ win, args }: AppProps) {
                 n.path === path ? "bg-[var(--accent)]/16 ring-1 ring-[var(--accent)]/40" : "hover:bg-white/6")}
             >
               <div className="flex items-center gap-1">
-                {n.starred && <Icon name="pin" size={10} className="shrink-0 text-[var(--accent)]" />}
+                {n.starred && <Icon name="pin" size={10} className="shrink-0 text-[var(--accent-ink)]" />}
                 <span className="min-w-0 flex-1 truncate text-[12px]">{n.name.replace(/\.md$/, "")}</span>
                 <button
                   className="text-[10px] opacity-0 group-hover:opacity-60 hover:!opacity-100 focus:opacity-100"

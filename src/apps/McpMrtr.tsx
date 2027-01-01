@@ -138,7 +138,7 @@ export function MrtrPanel({ pending, serverName, onDone }: {
                   <div className="grid gap-1.5 sm:grid-cols-2">
                     {(r.fields ?? []).map((f) => (
                       <label key={f.name} className="block">
-                        <span className="os-label mb-0.5 block">{f.title ?? f.name}{f.required && <span className="ml-1 text-[var(--accent)]">required</span>}</span>
+                        <span className="os-label mb-0.5 block">{f.title ?? f.name}{f.required && <span className="ml-1 text-[var(--accent-ink)]">required</span>}</span>
                         {f.type === "boolean" ? (
                           <input type="checkbox" checked={Boolean(values[r.key]?.[f.name] ?? f.default)} onChange={(e) => set(r.key, f.name, e.target.checked)} disabled={done} />
                         ) : f.options && f.options.length ? (

@@ -186,7 +186,7 @@ export default function Personalize({ win, args }: AppProps) {
                   <button
                     key={k}
                     onClick={() => setThemeKind(k)}
-                    className={cn("os-chip !px-1.5 !py-0 !text-[10px]", themeKind === k && "!border-[var(--accent)] !text-[var(--accent)]")}
+                    className={cn("os-chip !px-1.5 !py-0 !text-[10px]", themeKind === k && "!border-[var(--accent)] !text-[var(--accent-ink)]")}
                   >
                     {k}
                   </button>
@@ -546,7 +546,7 @@ export default function Personalize({ win, args }: AppProps) {
                         className={cn("os-card !p-1.5 text-center", s.pet === x.id && s.petVisible && "!border-[var(--accent)] ring-1 ring-[var(--accent)]")}
                         title={x.blurb}
                       >
-                        <div className="flex justify-center" style={{ color: "var(--accent)" }}>
+                        <div className="flex justify-center" style={{ color: "var(--accent-ink)" }}>
                           <PetSprite species={x} detail={s.petDetail as "basic" | "detailed" | "expressive"} size={52} />
                         </div>
                         <div className="truncate text-[10.5px]">{x.name}</div>
@@ -560,7 +560,7 @@ export default function Personalize({ win, args }: AppProps) {
             <div className="lg:sticky lg:top-0 lg:self-start">
               {s.petVisible && getSpecies(s.pet) && (
                 <div className="os-card mb-3 text-center">
-                  <div className="mb-1 flex justify-center" style={{ color: "var(--accent)" }}>
+                  <div className="mb-1 flex justify-center" style={{ color: "var(--accent-ink)" }}>
                     <PetSprite species={getSpecies(s.pet)!} detail={s.petDetail as "basic" | "detailed" | "expressive"} size={110} mood="happy" />
                   </div>
                   <div className="text-[13px] font-medium">{s.petName || getSpecies(s.pet)!.name}</div>
@@ -832,7 +832,7 @@ function PetMaker() {
             {custom.map((x) => (
               <div key={x.id} className="os-card relative !p-1.5 text-center" title={x.blurb}>
                 <button className="w-full" onClick={() => { useSettings.getState().set("pet", x.id); useSettings.getState().set("petVisible", true); }}>
-                  <div className="flex justify-center" style={{ color: "var(--accent)" }}><PetSprite species={x} detail="expressive" size={52} /></div>
+                  <div className="flex justify-center" style={{ color: "var(--accent-ink)" }}><PetSprite species={x} detail="expressive" size={52} /></div>
                   <div className="truncate text-[10.5px]">{x.name}</div>
                 </button>
                 <button className="absolute right-1 top-1 opacity-50 hover:opacity-100" aria-label={`Delete ${x.name}`} title="Delete"

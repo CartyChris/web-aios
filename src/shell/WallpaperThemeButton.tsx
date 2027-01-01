@@ -56,7 +56,7 @@ export function WallpaperThemeButton() {
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
         <button className="os-btn !py-1 text-[11px]" data-variant="primary" onClick={() => void derive()}>Theme from wallpaper</button>
         {(["auto", "dark", "light"] as const).map((k) => (
-          <button key={k} className={`os-chip !py-0 !text-[11px] ${prefer === k ? "!border-[var(--accent)] !text-[var(--accent)]" : ""}`}
+          <button key={k} className={`os-chip !py-0 !text-[11px] ${prefer === k ? "!border-[var(--accent)] !text-[var(--accent-ink)]" : ""}`}
             onClick={() => { setPrefer(k); if (preview) void derive(k); }}>{k}</button>
         ))}
         {applied && <button className="os-btn !py-1 text-[11px]" onClick={revert}>Revert</button>}

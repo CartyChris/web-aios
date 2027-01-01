@@ -323,8 +323,8 @@ function Tree({ paths, repo, changes, active, onOpen, onNew }: { paths: string[]
             onClick={() => (r.dir ? toggle(r.path) : onOpen(r.path))}
           >
             <Icon name={r.dir ? (shown.has(r.path) ? "chevronDown" : "chevronRight") : "file"} size={11} className="shrink-0 opacity-60" />
-            <span className={cn("min-w-0 flex-1 truncate", mark && "text-[var(--accent)]")}>{r.name}</span>
-            {mark && <span aria-hidden className="shrink-0 text-[10px] text-[var(--accent)]">{r.dir ? "*" : mark}</span>}
+            <span className={cn("min-w-0 flex-1 truncate", mark && "text-[var(--accent-ink)]")}>{r.name}</span>
+            {mark && <span aria-hidden className="shrink-0 text-[10px] text-[var(--accent-ink)]">{r.dir ? "*" : mark}</span>}
           </button>
         );
       })}

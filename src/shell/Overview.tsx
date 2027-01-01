@@ -100,7 +100,7 @@ export function Overview({ onClose }: { onClose: () => void }) {
 
       {!shown.length && (
         <div className="overview-none">
-          <Icon name="layout" size={26} style={{ color: "var(--accent)" }} />
+          <Icon name="layout" size={26} style={{ color: "var(--accent-ink)" }} />
           <div className="mt-2 text-[14px] font-medium">No windows on desktop {wm.activeWorkspace}</div>
           <div className="mt-1 text-[12.5px] text-[var(--os-muted)]">{away.length ? "The minimized ones are below." : "Open an app from the dock, or pick another desktop above."}</div>
         </div>

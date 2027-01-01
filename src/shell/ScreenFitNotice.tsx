@@ -33,7 +33,7 @@ export function ScreenFitNotice({ top }: { top: string }) {
   return (
     <div className="glass fixed left-2 right-2 z-[9890] mx-auto max-w-md p-3 shadow-2xl sm:left-auto sm:right-3" style={{ top, borderRadius: "var(--radius)" }} role="status" data-screen-fit-notice>
       <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold">
-        <Icon name="monitor" size={14} style={{ color: "var(--accent)" }} />
+        <Icon name="monitor" size={14} style={{ color: "var(--accent-ink)" }} />
         Empty band at the bottom?
       </div>
       <p className="mb-2 text-[12px] leading-relaxed text-[var(--muted)]">

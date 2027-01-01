@@ -376,7 +376,7 @@ export default function ForYou({ win }: AppProps) {
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-1">
-                <button className="os-chip !py-0 !text-[10px]" aria-pressed={rating?.dir === 1} style={rating?.dir === 1 ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined} onClick={() => rate(s, 1)}>
+                <button className="os-chip !py-0 !text-[10px]" aria-pressed={rating?.dir === 1} style={rating?.dir === 1 ? { borderColor: "var(--accent)", color: "var(--accent-ink)" } : undefined} onClick={() => rate(s, 1)}>
                   <Icon name="plus" size={10} /> More like this
                 </button>
                 <button className="os-chip !py-0 !text-[10px]" onClick={() => rate(s, -1)}>

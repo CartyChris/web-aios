@@ -286,7 +286,7 @@ export function MobileShell() {
             <button onClick={() => setPalette(true)} aria-label="Command palette">
               <span
                 className="relative grid place-items-center rounded-[var(--os-icon-radius,22%)]"
-                style={{ width: 52, height: 52, background: "color-mix(in srgb, var(--accent) 24%, var(--panel-solid))", border: "1px solid var(--border)", color: "var(--accent)" }}
+                style={{ width: 52, height: 52, background: "color-mix(in srgb, var(--accent) 24%, var(--panel-solid))", border: "1px solid var(--border)", color: "var(--accent-ink)" }}
               >
                 <Icon name="launcher" size={24} />
               </span>
@@ -357,7 +357,7 @@ export function MobileShell() {
           dialog over everything: it used to be in the way of the first app anyone opened. */}
       {!settings.phoneTipSeen && view === "home" && (
         <aside className="phone-tip glass" aria-labelledby="phone-tip-title">
-          <Icon name="monitor" size={18} style={{ color: "var(--accent)" }} className="mt-0.5 shrink-0" />
+          <Icon name="monitor" size={18} style={{ color: "var(--accent-ink)" }} className="mt-0.5 shrink-0" />
           <div className="min-w-0 flex-1">
             <div id="phone-tip-title" className="text-[13.5px] font-semibold">Want the full desktop?</div>
             <p className="mt-0.5 text-[12.5px] leading-snug text-[var(--os-muted)]">Turn your phone on its side, or switch now.</p>

@@ -66,7 +66,7 @@ export function SnapRest({ windowId, free, onClose }: { windowId: string; free: 
       <div ref={ref} className="snap-rest-list">
         {others.map((w) => (
           <button key={w.id} className="snap-rest-item glass" onClick={() => { useWM.getState().restore(w.id); useWM.getState().place(w.id, free); onClose(); }}>
-            <Icon name={w.icon} size={22} style={{ color: "var(--accent)" }} /><span className="truncate">{w.title}</span>
+            <Icon name={w.icon} size={22} style={{ color: "var(--accent-ink)" }} /><span className="truncate">{w.title}</span>
           </button>
         ))}
       </div>

@@ -544,7 +544,7 @@ export default function Chat({ args, win }: AppProps) {
                 )}
               >
                 <div className="flex items-center gap-1">
-                  {t.pinned && <Icon name="pin" size={9} className="shrink-0 text-[var(--accent)]" />}
+                  {t.pinned && <Icon name="pin" size={9} className="shrink-0 text-[var(--accent-ink)]" />}
                   {t.parentId && <Icon name="layers" size={9} className="shrink-0 text-[var(--muted)]" />}
                   <span className="min-w-0 flex-1 truncate text-[12px]">{t.title}</span>
                   <button

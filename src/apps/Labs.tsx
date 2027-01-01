@@ -202,7 +202,7 @@ export default function Labs({}: AppProps) {
             className={cn("mb-1 block w-full rounded-[calc(var(--radius)*0.6)] px-2 py-2 text-left", lab?.id === l.id ? "bg-[var(--accent)]/16 ring-1 ring-[var(--accent)]/40" : "hover:bg-white/6")}
           >
             <div className="flex items-center gap-1.5 text-[12.5px] font-medium">
-              <Icon name={l.icon} size={13} style={{ color: "var(--accent)" }} />{l.name}
+              <Icon name={l.icon} size={13} style={{ color: "var(--accent-ink)" }} />{l.name}
             </div>
             <div className="mt-0.5 text-[10px] leading-snug text-[var(--muted)]">{l.blurb}</div>
           </button>

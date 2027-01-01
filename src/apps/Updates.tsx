@@ -187,7 +187,7 @@ function Preview({ proposal, setProposal, include, setInclude }: {
     return (
       <div className="os-card !p-3">
         <div className="mb-1 flex items-center gap-1.5 text-[13px] font-medium">
-          <Icon name="check" size={14} style={{ color: "var(--accent)" }} /> Applied
+          <Icon name="check" size={14} style={{ color: "var(--accent-ink)" }} /> Applied
         </div>
         <p className="text-[11.5px] text-[var(--muted)]">
           &ldquo;{applied}&rdquo; is live. Every part of it is listed under History, where one click puts it back.
@@ -210,7 +210,7 @@ function Preview({ proposal, setProposal, include, setInclude }: {
         <div key={w.name + i} className="mb-2 rounded border border-[var(--border)] p-2">
           <label className="flex items-center gap-1.5 text-[12px]">
             <input type="checkbox" checked={include.widgets[i] !== false} onChange={() => toggle("widgets", i)} />
-            <Icon name="widgets" size={12} style={{ color: "var(--accent)" }} />
+            <Icon name="widgets" size={12} style={{ color: "var(--accent-ink)" }} />
             <b>{w.name}</b>
             <span className="text-[10.5px] text-[var(--muted)]">{w.w}x{w.h} · {w.html.length} chars</span>
           </label>
@@ -237,7 +237,7 @@ function Preview({ proposal, setProposal, include, setInclude }: {
                 <span className="min-w-0 flex-1 truncate">{def?.label ?? t.key}</span>
                 <span className="text-[var(--muted)]">{fmt(before[t.key])}</span>
                 <Icon name="chevronRight" size={10} />
-                <span style={{ color: "var(--accent)" }}>{fmt(t.value)}</span>
+                <span style={{ color: "var(--accent-ink)" }}>{fmt(t.value)}</span>
                 {unchanged && <span className="text-[9.5px] text-[var(--muted)]">(already)</span>}
               </label>
             );
@@ -285,7 +285,7 @@ function ThemeCard({ theme, on, onToggle, onEdit }: {
     <div className="mb-2 rounded border border-[var(--border)] p-2">
       <label className="mb-1.5 flex items-center gap-1.5 text-[12px]">
         <input type="checkbox" checked={on} onChange={onToggle} />
-        <Icon name="personalize" size={12} style={{ color: "var(--accent)" }} />
+        <Icon name="personalize" size={12} style={{ color: "var(--accent-ink)" }} />
         <b>{theme.name}</b>
         <span className="text-[10.5px] text-[var(--muted)]">{theme.dark ? "dark" : "light"}</span>
       </label>

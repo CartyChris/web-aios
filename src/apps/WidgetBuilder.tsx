@@ -165,7 +165,7 @@ was exported with baked into \`:root\` — override those to restyle it.
 
       <div className="os-card mb-3">
         <div className="mb-1.5 flex items-center gap-2">
-          <Icon name="spark" size={14} className="text-[var(--accent)]" />
+          <Icon name="spark" size={14} className="text-[var(--accent-ink)]" />
           <span className="font-medium text-[13px]">{editing ? `Refining "${editing.name}"` : "Describe a widget"}</span>
         </div>
         <textarea
@@ -275,7 +275,7 @@ was exported with baked into \`:root\` — override those to restyle it.
           {store.widgets.map((w) => (
             <div key={w.id} className="os-card">
               <div className="mb-1.5 flex items-center gap-1.5">
-                <Icon name="widgets" size={13} className="text-[var(--accent)]" />
+                <Icon name="widgets" size={13} className="text-[var(--accent-ink)]" />
                 <input
                   value={w.name}
                   onChange={(e) => store.update(w.id, { name: e.target.value })}

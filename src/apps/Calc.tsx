@@ -115,13 +115,13 @@ export default function Calc({}: AppProps) {
           className="os-input mb-1 text-right font-[family-name:var(--font-mono)] text-[20px]"
           style={{ fontSize: 20 }}
         />
-        <div className="mb-2 h-6 text-right tabular-nums text-[15px] text-[var(--accent)]">{result}</div>
+        <div className="mb-2 h-6 text-right tabular-nums text-[15px] text-[var(--accent-ink)]">{result}</div>
         <div className="grid grid-cols-4 gap-1.5">
           {keys.flat().map((k) => (
             <button
               key={k}
               onClick={() => press(k)}
-              className={cn("os-btn !py-3 text-[15px]", k === "=" && "!bg-[var(--accent)] !text-black")}
+              className={cn("os-btn !py-3 text-[15px]", k === "=" && "!bg-[var(--accent)] !text-[var(--on-accent)]")}
             >
               {k}
             </button>
@@ -160,7 +160,7 @@ function Converter({ onUse }: { onUse: (v: string) => void }) {
         <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From unit" className="os-input !w-auto !py-1 text-[11px]">
           {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
-        <div className="os-input flex items-center justify-end !py-1 text-[13px] tabular-nums text-[var(--accent)]" aria-live="polite" data-testid="calc-convert-out">{out || (r.ok ? "" : r.reason)}</div>
+        <div className="os-input flex items-center justify-end !py-1 text-[13px] tabular-nums text-[var(--accent-ink)]" aria-live="polite" data-testid="calc-convert-out">{out || (r.ok ? "" : r.reason)}</div>
         <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="To unit" className="os-input !w-auto !py-1 text-[11px]">
           {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>

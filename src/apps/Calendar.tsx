@@ -102,7 +102,7 @@ export default function Calendar({ args, win }: AppProps) {
             {days.map((d) => {
               const list = on(d), today = dayKey(d) === dayKey(now), room = small ? 3 : 3;
               return (
-                <div key={d.getTime()} className={cn("relative min-h-0 overflow-hidden border-l border-t border-[var(--border)] p-1", d.getMonth() !== at.getMonth() && "opacity-45")} style={dayKey(d) === dayKey(at) ? { background: "color-mix(in srgb, var(--accent) 8%, transparent)" } : undefined}>
+                <div key={d.getTime()} className={cn("relative min-h-0 overflow-hidden border-l border-t border-[var(--border)] p-1", d.getMonth() !== at.getMonth() && "cal-other")} style={dayKey(d) === dayKey(at) ? { background: "color-mix(in srgb, var(--accent) 8%, transparent)" } : undefined}>
                   <button className="absolute inset-0" aria-label={`${d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}, ${list.length} ${list.length === 1 ? "event" : "events"}`} onClick={() => { setAt(d); if (small) setView("day"); }} onDoubleClick={() => setEdit(draft(d))} />
                   <span className={cn("pointer-events-none relative inline-grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] tabular-nums", today && "bg-[var(--accent)] font-bold text-[var(--on-accent)]")}>{d.getDate()}</span>
                   {small ? <div className="pointer-events-none relative flex flex-wrap gap-0.5">{list.slice(0, 5).map((o, i) => <span key={i} className="h-1.5 w-1.5 rounded-full" style={{ background: color(o) }} />)}</div> : <>

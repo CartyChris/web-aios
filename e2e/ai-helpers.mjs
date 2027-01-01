@@ -106,13 +106,13 @@ export const chooseModel = (p, model) => p.run((url) => {
 }, model.url);
 
 /** Open an app, or bring forward the window it already has. Returns the window's selector. */
-export async function openApp(p, appId) {
-  const id = await p.run((app) => {
+export async function openApp(p, appId, args) {
+  const id = await p.run((app, given) => {
     const wm = window.__aios.stores.wm.getState();
     const have = wm.windows.find((w) => w.appId === app);
     if (have) { wm.focus(have.id); return have.id; }
-    return window.__aios.open(app);
-  }, appId);
+    return window.__aios.open(app, given ?? undefined);
+  }, appId, args ?? null);
   const win = `[data-window-id="${id}"]`;
   await p.until(`${appId} to draw`, (s) => document.querySelectorAll(`${s} .app-surface button`).length > 0, [win]);
   return win;

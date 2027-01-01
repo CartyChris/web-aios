@@ -90,7 +90,7 @@ export function NewsWidget({ config, onConfig }: { config?: Record<string, unkno
   return (
     <div className="flex h-full flex-col text-[11px]">
       <div className="mb-1 flex items-center gap-1.5">
-        <Icon name="report" size={12} style={{ color: "var(--accent)" }} />
+        <Icon name="report" size={12} style={{ color: "var(--accent-ink)" }} />
         <span className="min-w-0 flex-1 truncate font-medium">{custom ? new URL(custom).hostname : source?.name}</span>
         <button className="opacity-60 hover:opacity-100" title="Refresh" aria-label="Refresh" onClick={() => { setBusy(true); setReload((n) => n + 1); }}>
           <Icon name="refresh" size={11} className={busy ? "animate-spin" : undefined} />
