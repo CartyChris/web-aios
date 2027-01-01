@@ -202,7 +202,7 @@ function FileRows({ title, paths, notes, action, danger, busy, onAction, compare
             </button>
           )}
           <button
-            className={cn("os-chip !py-0 !text-[10px]", danger && "!text-[var(--danger)]")}
+            className={cn("os-chip !py-0 !text-[10px]", danger && "!text-[var(--os-danger)]")}
             disabled={busy} onClick={() => onAction(p)} data-restore-file={p}
           >{action}</button>
         </div>

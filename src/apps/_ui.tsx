@@ -82,13 +82,26 @@ export function Toggle({ label, checked, onChange, hint }: { label: string; chec
 
 export function Empty({ icon, title, body, action }: { icon: string; title: string; body?: string; action?: React.ReactNode }) {
   return (
-    <div className="grid h-full place-items-center p-8 text-center">
-      <div>
-        <div className="mb-3 flex justify-center opacity-45"><Icon name={icon} size={40} /></div>
-        <div className="mb-1 font-medium">{title}</div>
-        {body && <div className="mx-auto mb-4 max-w-sm text-[12px] text-[var(--muted)]">{body}</div>}
+    <div className="grid h-full place-items-center p-6 text-center">
+      <div className="max-w-md">
+        <div className="empty-art"><Icon name={icon} size={28} /></div>
+        <div className="mb-1 text-[14px] font-semibold">{title}</div>
+        {body && <div className="mx-auto mb-4 max-w-sm text-[12px] leading-relaxed text-[var(--os-muted)]">{body}</div>}
         {action}
       </div>
+    </div>
+  );
+}
+
+/** What to do on an empty screen: each one does the thing, or writes it in the box ready to send. */
+export function Starters({ items, label = "Start with" }: { items: { label: string; icon?: string; primary?: boolean; run: () => void }[]; label?: string }) {
+  return (
+    <div className="flex flex-wrap justify-center gap-1.5" role="group" aria-label={label}>
+      {items.map((i) => (
+        <button key={i.label} type="button" className="os-btn starter" data-variant={i.primary ? "primary" : undefined} onClick={i.run}>
+          {i.icon && <Icon name={i.icon} size={12} />}{i.label}
+        </button>
+      ))}
     </div>
   );
 }

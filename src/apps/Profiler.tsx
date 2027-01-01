@@ -141,7 +141,7 @@ export default function Profiler({}: AppProps) {
             className={cn("os-btn !py-1 text-[11px]", view === s.id && "!border-[var(--accent)] !bg-[var(--accent)]/16")}
           >
             <Icon name={s.icon} size={11} className="mr-1 inline-block align-[-1px]" />{s.name}
-            {results[s.id] && <Icon name="check" size={10} className="ml-1 inline-block align-[-1px] text-[var(--ok)]" />}
+            {results[s.id] && <Icon name="check" size={10} className="ml-1 inline-block align-[-1px] text-[var(--os-ok)]" />}
             {running === s.id && <span className="ml-1">…</span>}
           </button>
         ))}

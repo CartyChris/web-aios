@@ -421,7 +421,7 @@ export default function Sheets({ args, win }: AppProps) {
         aria-colindex={c + 1}
         aria-selected={inSel}
         data-cell={a}
-        className={cn("shrink-0 overflow-hidden whitespace-nowrap border-b border-r border-[var(--border)]/60 px-1 text-[12px] leading-[21px]", !held && "relative", inSel && !isAnchor && !held && "bg-[var(--accent)]/12", isAnchor && "outline outline-2 -outline-offset-2 outline-[var(--accent)]", isErr(v) && "text-[var(--danger)]")}
+        className={cn("shrink-0 overflow-hidden whitespace-nowrap border-b border-r border-[var(--border)]/60 px-1 text-[12px] leading-[21px]", !held && "relative", inSel && !isAnchor && !held && "bg-[var(--accent)]/12", isAnchor && "outline outline-2 -outline-offset-2 outline-[var(--accent)]", isErr(v) && "text-[var(--os-danger)]")}
         style={{
           width: colW(c), textAlign: fm?.align ?? (typeof v === "number" ? "right" : "left"), fontWeight: fm?.b ? 700 : undefined, fontStyle: fm?.i ? "italic" : undefined, ...stick(c), ...(bg ? { backgroundColor: bg } : {}),
           // On a fill, text with no colour of its own is dark, whatever the desktop's theme.

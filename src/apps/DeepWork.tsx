@@ -8,7 +8,7 @@ import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
-import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner } from "./_ui";
+import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { useJobs } from "@/kernel/jobs";
@@ -414,8 +414,7 @@ export default function DeepWork({}: AppProps) {
           <Empty
             icon="deepwork"
             title="No plan open"
-            body="Describe a goal on the left and generate a stage plan. Each stage carries gates that hold an expectation — a stage cannot be marked verified without one being checked."
-          />
+            body="Describe a goal on the left and generate a stage plan. Each stage carries gates that hold an expectation — a stage cannot be marked verified without one being checked." action={<Starters items={["Launch a small website for a local business", "Prepare a talk of 20 minutes", "Move a project to a new framework"].map((g) => ({ label: g, run: () => setGoal(g) }))} />} />
         ) : (
           <>
             <Tabs tabs={[{ id: "plan", label: "Stages", icon: "gate" }, { id: "report", label: "Report", icon: "report" }]} active={tab} onChange={setTab} />
@@ -443,7 +442,7 @@ export default function DeepWork({}: AppProps) {
                 <button className="os-btn !py-1 text-[11px]" onClick={() => download(`plan-${plan.id}.md`, exportMd(), "text/markdown")}>Export</button>
               </div>
               {dw.interrupted > 0 && (
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--warn)]">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--os-warn)]">
                   <Icon name="warning" size={11} />
                   {dw.interrupted} stage{dw.interrupted === 1 ? " was" : "s were"} interrupted by a reload and reset to pending. Resume redoes {dw.interrupted === 1 ? "it" : "them"}.
                   <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={() => dw.clearInterrupted()}>Dismiss</button>
@@ -523,7 +522,7 @@ function StageCard({ index, stage, planId, busy, onRun }: { index: number; stage
               <button className="os-btn !px-2 !py-0 text-[10px]" onClick={() => dw.addGate(planId, stage.id)}>+ Gate</button>
             </div>
             {stage.gates.length === 0 && (
-              <div className="text-[11px] text-[var(--warn)]">
+              <div className="text-[11px] text-[var(--os-warn)]">
                 No gates. This stage cannot be verified — add a check that could fail, or say plainly that its output is unverified.
               </div>
             )}

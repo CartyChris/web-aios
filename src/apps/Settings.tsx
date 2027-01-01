@@ -162,7 +162,7 @@ export default function Settings({ args }: AppProps) {
         <ErrorNote error={error} onDismiss={() => setError(null)} />
 
         {tab === "providers" && (
-          <div className="max-w-3xl">
+          <div className="mx-auto max-w-3xl">
             <div className="os-card mb-3" style={{ borderColor: "var(--accent)" }}>
               <div className="mb-1 font-medium text-[13px]">Where your keys go</div>
               <p className="text-[12px] leading-relaxed text-[var(--muted)]">
@@ -242,7 +242,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "ai" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <Field label="Model" hint="Any model id the provider accepts — the list is a convenience, not a limit.">
               <div className="flex gap-1.5">
                 <input value={s.ai.model} onChange={(e) => s.setAI("model", e.target.value)} list="settings-models" className="os-input flex-1" />
@@ -285,7 +285,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "keys" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <p className="mb-3 text-[12px] text-[var(--muted)]">
               Click a shortcut, then press the keys you want. <kbd className="rounded bg-white/10 px-1">mod</kbd> is ⌘ on
               a Mac and Ctrl elsewhere. Escape cancels.
@@ -320,7 +320,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "screen" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <div className="os-card mb-3">
               <div className="mb-1.5 font-medium text-[13px]">On a phone, show</div>
               <p className="mb-2 text-[12px] text-[var(--muted)]">
@@ -357,7 +357,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "privacy" && (
-          <div className="max-w-2xl">
+          <div className="mx-auto max-w-2xl">
             <div className="os-card mb-3">
               <div className="mb-1.5 font-medium text-[13px]">What leaves this browser</div>
               <ul className="space-y-1.5 text-[12px] leading-relaxed text-[var(--muted)]">
@@ -411,7 +411,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "storage" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <div className="os-card mb-3">
               <div className="mb-1 flex items-baseline justify-between">
                 <span className="os-label">Filesystem</span>
@@ -456,7 +456,7 @@ export default function Settings({ args }: AppProps) {
         )}
 
         {tab === "about" && (
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl">
             <div className="mb-1 text-2xl font-light">Web-AIOS</div>
             <div className="mb-4 text-[12px] text-[var(--muted)]">A fully customizable AI/Agent desktop for the web.</div>
             <div className="os-card mb-3 space-y-1 text-[12px]">

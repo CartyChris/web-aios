@@ -15,6 +15,8 @@ import { resolveTokens } from "@/kernel/settings";
 // Loaded only when one is on the desktop: the data widget carries the whole
 // service catalogue (lib/services.ts), which most desktops never need.
 const NewsWidget = lazy(() => import("./widgets/NewsWidget").then((m) => ({ default: m.NewsWidget })));
+const TodayWidget = lazy(() => import("./today").then((m) => ({ default: m.TodayWidget })));
+const AskWidget = lazy(() => import("./today").then((m) => ({ default: m.AskWidget })));
 const DataWidget = lazy(() => import("./widgets/DataWidget").then((m) => ({ default: m.DataWidget })));
 
 export const WIDGET_KINDS = [
@@ -27,6 +29,8 @@ export const WIDGET_KINDS = [
   { id: "storage", name: "Storage", icon: "storage" },
   { id: "news", name: "News", icon: "report", w: 320, h: 280 },
   { id: "data", name: "Live data", icon: "signals", w: 300, h: 240 },
+  { id: "today", name: "Today", icon: "calendar", w: 290, h: 170 },
+  { id: "ask", name: "Ask", icon: "sparkles", w: 290, h: 58 },
 ] as const;
 
 export function WidgetLayer() {
@@ -119,6 +123,8 @@ function WidgetBody({ id, kind, customId, config }: { id: string; kind: string; 
   switch (kind) {
     case "news": return <Suspense fallback={null}><NewsWidget config={config} onConfig={onConfig} /></Suspense>;
     case "data": return <Suspense fallback={null}><DataWidget config={config} onConfig={onConfig} /></Suspense>;
+    case "today": return <Suspense fallback={null}><TodayWidget /></Suspense>;
+    case "ask": return <Suspense fallback={null}><AskWidget /></Suspense>;
     case "clock": return <ClockWidget />;
     case "calendar": return <CalendarWidget />;
     case "system": return <SystemWidget />;

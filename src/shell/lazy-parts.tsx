@@ -10,6 +10,11 @@ import { ModelPicker } from "./model-picker-part";
 import type { CommandPalette as CommandPaletteFn } from "./CommandPalette";
 import type { Launcher as LauncherFn } from "./Launcher";
 import type { ShortcutSheet as ShortcutSheetFn } from "./ShortcutSheet";
+import type { Overview as OverviewFn } from "./Overview";
+import type { SwitcherHud as SwitcherHudFn } from "./SwitcherHud";
+import type { SnapRest as SnapRestFn } from "./SnapMenu";
+import type { QuickSettings as QuickSettingsFn } from "./QuickSettings";
+import type { TodayPanel as TodayPanelFn } from "./today";
 
 /* Parts of the shell that the first screen does not need. Each used to be imported by
    Desktop.tsx and MobileShell.tsx, so its bytes were part of what a phone downloads
@@ -42,6 +47,12 @@ const LauncherPart = lazyPart<ComponentProps<typeof LauncherFn>>(() => import(".
 const Sheet = lazyPart<ComponentProps<typeof ShortcutSheetFn>>(() => import("./ShortcutSheet").then((m) => ({ default: m.ShortcutSheet })));
 const Pets = lazyPart<object>(() => import("./pets").then((m) => ({ default: m.PetLayer })));
 
+export const Overview = lazyPart<ComponentProps<typeof OverviewFn>>(() => import("./Overview").then((m) => ({ default: m.Overview })));
+export const SwitcherHud = lazyPart<ComponentProps<typeof SwitcherHudFn>>(() => import("./SwitcherHud").then((m) => ({ default: m.SwitcherHud })));
+export const SnapRest = lazyPart<ComponentProps<typeof SnapRestFn>>(() => import("./SnapMenu").then((m) => ({ default: m.SnapRest })));
+export const QuickSettings = lazyPart<ComponentProps<typeof QuickSettingsFn>>(() => import("./QuickSettings").then((m) => ({ default: m.QuickSettings })));
+export const TodayPanel = lazyPart<ComponentProps<typeof TodayPanelFn>>(() => import("./today").then((m) => ({ default: m.TodayPanel })));
+
 export const CommandPalette = Palette;
 export const Launcher = LauncherPart;
 export const ShortcutSheet = Sheet;
@@ -60,6 +71,6 @@ export function PetLayer() {
 export const PRELOAD_DELAY_MS = 4000;
 export function preloadShellParts(): () => void {
   let stop = () => {};
-  const t = setTimeout(() => { stop = whenIdle(() => { for (const p of [Palette.preload, LauncherPart.preload, Sheet.preload, ModelPicker.preload, preloadAiosChat]) void p().catch(() => {}); }); }, PRELOAD_DELAY_MS);
+  const t = setTimeout(() => { stop = whenIdle(() => { for (const p of [Palette.preload, LauncherPart.preload, Sheet.preload, ModelPicker.preload, Overview.preload, SwitcherHud.preload, QuickSettings.preload, TodayPanel.preload, preloadAiosChat]) void p().catch(() => {}); }); }, PRELOAD_DELAY_MS);
   return () => { clearTimeout(t); stop(); };
 }

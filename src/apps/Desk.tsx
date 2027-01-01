@@ -13,6 +13,8 @@ import { focusStats } from "@/lib/focusstats";
 import { buildBrief, briefText, type DeskAction } from "@/lib/desk";
 import { buildTimeline, queryTimeline, type TimelineEntry } from "@/lib/timeline";
 import { useActivity } from "@/kernel/activity";
+import { useAlarms } from "@/kernel/alarms";
+import { occurrences, type Event } from "@/lib/recur";
 import { useFocus } from "./Focus";
 import { Icon } from "@/shell/icons";
 import { PanelView } from "@/shell/PanelView";
@@ -26,6 +28,13 @@ import { useDeskPins } from "@/kernel/deskpins";
 
 const doneIds = (columns: readonly Column[]) => { const id = doneColumn(columns); return id ? [id] : []; };
 
+/** What the Calendar app has for the local day that `now` is in. */
+function eventsToday(events: readonly Event[], now: number) {
+  const from = new Date(now); from.setHours(0, 0, 0, 0);
+  const to = new Date(from); to.setDate(to.getDate() + 1);
+  return occurrences(events, from.getTime(), to.getTime()).map((o) => ({ id: o.ev.id, title: o.ev.title, start: o.start, end: o.end, allDay: o.ev.allDay }));
+}
+
 /** The brief from the live stores. Shared with the WebMCP bridge
  *  (shell/webmcp.ts), so an outside agent sees exactly what the Desk shows. */
 export function currentBrief(now = Date.now()) {
@@ -37,6 +46,7 @@ export function currentBrief(now = Date.now()) {
     now, hour: d.getHours(), endOfDay: end.getTime(), tasks, doneColumns: doneIds(columns),
     jobs: useJobs.getState().jobs,
     files: Object.values(useVFS.getState().nodes).map((n) => ({ path: n.path, kind: n.kind, updatedAt: n.updatedAt, size: n.size })),
+    events: eventsToday(useAlarms.getState().events, now),
     unreadNotifications: useWM.getState().notifications.filter((n) => !n.read).length,
     focusMinutesToday: f.todayMinutes, focusStreakDays: f.streakDays,
   });
@@ -116,6 +126,8 @@ export default function Desk({}: AppProps) {
   const unread = useWM((s) => s.notifications.filter((n) => !n.read).length);
   const log = useFocus((s) => s.log);
   const tasks = useTasks((s) => s.tasks), columns = useTasks((s) => s.columns);
+  const events = useAlarms((s) => s.events);
+  const today = useMemo(() => eventsToday(events, now), [events, now]);
   const [epoch, setEpoch] = useState(0);
 
   const brief = useMemo(() => {
@@ -126,9 +138,9 @@ export default function Desk({}: AppProps) {
     return buildBrief({
       now, hour: d.getHours(), endOfDay: end.getTime(), tasks, doneColumns: doneIds(columns),
       jobs, files: Object.values(nodes).map((n) => ({ path: n.path, kind: n.kind, updatedAt: n.updatedAt, size: n.size })),
-      unreadNotifications: unread, focusMinutesToday: f.todayMinutes, focusStreakDays: f.streakDays,
+      events: today, unreadNotifications: unread, focusMinutesToday: f.todayMinutes, focusStreakDays: f.streakDays,
     });
-  }, [now, jobs, nodes, unread, log, tasks, columns, epoch]);
+  }, [now, jobs, nodes, unread, log, tasks, columns, today, epoch]);
 
   const act = (a: DeskAction) => {
     if (a.kind === "open") bus.emit("app:open", { appId: a.appId, args: a.args });
@@ -137,6 +149,8 @@ export default function Desk({}: AppProps) {
 
   return (
     <div className="h-full overflow-y-auto p-4" data-desk>
+     <div className="desk-cols">
+      <div className="min-w-0">
       <div className="mb-1 text-[20px] font-semibold">{brief.greeting}.</div>
       <div className="mb-3 text-[13px] text-[var(--muted)]">{brief.headline}</div>
 
@@ -159,6 +173,16 @@ export default function Desk({}: AppProps) {
         ))}
       </div>
 
+      {brief.items.length === 0 && (
+        <div className="os-card !p-4 text-[12.5px] text-[var(--os-muted)]">
+          A clear desk. Add a task or an event and it shows up here when it matters.
+        </div>
+      )}
+      </div>
+
+      <div className="min-w-0">
+      <Agenda today={today} now={now} />
+
       <PinnedPanels />
 
       <TimelineSearch />
@@ -170,6 +194,35 @@ export default function Desk({}: AppProps) {
       <p className="mt-3 text-[10.5px] text-[var(--muted)]">
         Claude Opus 5.5 here. I read what is on this device and nothing else; every line above comes from a real record, and where I cannot see, I say so.
       </p>
+      </div>
+     </div>
+    </div>
+  );
+}
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** Today as the Calendar app has it, and the two things people add most. */
+function Agenda({ today, now }: { today: ReturnType<typeof eventsToday>; now: number }) {
+  return (
+    <div data-desk-agenda>
+      <div className="mb-1 flex items-baseline gap-2">
+        <span className="os-label">{new Date(now).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</span>
+      </div>
+      <div className="os-card !p-1.5">
+        {today.map((e) => (
+          <button key={`${e.id}:${e.start}`} className={`desk-event ${e.end <= now ? "opacity-50" : ""}`} onClick={() => bus.emit("app:open", { appId: "calendar" })}>
+            <span className="w-16 shrink-0 tabular-nums text-[11px] text-[var(--os-muted)]">{e.allDay ? "All day" : clock(e.start)}</span>
+            <span className="min-w-0 flex-1 truncate">{e.title || "Untitled event"}</span>
+            {!e.allDay && e.start <= now && e.end > now && <span className="os-chip !py-0 text-[10px]">now</span>}
+          </button>
+        ))}
+        {today.length === 0 && <div className="px-2 py-2 text-[12px] text-[var(--os-muted)]">Nothing in the Calendar today.</div>}
+        <div className="flex gap-1.5 p-1">
+          <button className="os-btn !py-1 text-[11px]" onClick={() => bus.emit("app:open", { appId: "calendar" })}><Icon name="calendar" size={12} /> Calendar</button>
+          <button className="os-btn !py-1 text-[11px]" onClick={() => bus.emit("app:open", { appId: "tasks" })}><Icon name="tasks" size={12} /> Tasks</button>
+        </div>
+      </div>
     </div>
   );
 }

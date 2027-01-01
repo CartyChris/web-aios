@@ -11,7 +11,7 @@ import { Wallpaper } from "./Wallpaper";
 import { CommandPalette } from "./lazy-parts";
 import { cn } from "@/lib/cn";
 import { useViewport } from "@/lib/useViewport";
-import { Icon } from "./icons";
+import { Icon, tint } from "./icons";
 import { bus } from "@/kernel/bus";
 import { ContextMenuHost } from "./ContextMenu";
 import { LiveToasts } from "./LiveToasts";
@@ -221,7 +221,7 @@ export function MobileShell() {
                       width: 58, height: 58,
                       background: `linear-gradient(150deg, color-mix(in srgb, ${app.accent ?? "var(--accent)"} 38%, var(--panel-solid)), var(--panel-solid))`,
                       border: "1px solid var(--border)",
-                      color: app.accent ?? "var(--accent)",
+                      color: tint(app.accent),
                     }}
                   >
                     <Icon name={app.icon} size={28} />
@@ -270,7 +270,7 @@ export function MobileShell() {
                     width: 52, height: 52,
                     background: `linear-gradient(150deg, color-mix(in srgb, ${app.accent ?? "var(--accent)"} 38%, var(--panel-solid)), var(--panel-solid))`,
                     border: "1px solid var(--border)",
-                    color: app.accent ?? "var(--accent)",
+                    color: tint(app.accent),
                   }}
                 >
                   <Icon name={app.icon} size={26} />
@@ -323,7 +323,7 @@ export function MobileShell() {
                       onClick={() => { wm.restore(w.id); setView("app"); }}
                       aria-label={`Open ${w.title}`}
                       className="grid w-full place-items-center py-7"
-                      style={{ background: `color-mix(in srgb, ${app?.accent ?? "var(--accent)"} 16%, transparent)`, color: app?.accent ?? "var(--accent)" }}
+                      style={{ background: `color-mix(in srgb, ${app?.accent ?? "var(--accent)"} 16%, transparent)`, color: tint(app?.accent) }}
                     >
                       <Icon name={w.icon} size={36} />
                     </button>
@@ -347,40 +347,20 @@ export function MobileShell() {
       <ContextMenuHost />
       <LiveToasts compact />
 
-      {/* One-time notice: the full desktop is one rotation away. */}
-      {!settings.phoneTipSeen && (
-        <div
-          className="absolute inset-0 z-[10000] flex items-end justify-center px-4"
-          style={{
-            background: "color-mix(in srgb, var(--bg) 55%, transparent)",
-            // Clear of the Dynamic Island at the top and the home indicator below.
-            paddingTop: "calc(env(safe-area-inset-top, 0px) + 48px)",
-            paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)",
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="phone-tip-title"
-        >
-          <div className="glass os-card w-full max-w-sm p-4" style={{ borderRadius: 20 }}>
-            <div className="mb-2 flex items-center gap-2">
-              <Icon name="monitor" size={18} style={{ color: "var(--accent)" }} />
-              <span id="phone-tip-title" className="text-[14px] font-semibold">Want the full desktop?</span>
-            </div>
-            <p className="mb-3 text-[13px] leading-relaxed text-[var(--muted)]">
-              Turn your phone on its side for the full desktop experience — or switch to full desktop now.
-            </p>
-            <div className="flex flex-wrap justify-end gap-2">
+      {/* One-time notice: the full desktop is one rotation away. A card over the dock, not a
+          dialog over everything: it used to be in the way of the first app anyone opened. */}
+      {!settings.phoneTipSeen && view === "home" && (
+        <aside className="phone-tip glass" aria-labelledby="phone-tip-title">
+          <Icon name="monitor" size={18} style={{ color: "var(--accent)" }} className="mt-0.5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div id="phone-tip-title" className="text-[13.5px] font-semibold">Want the full desktop?</div>
+            <p className="mt-0.5 text-[12.5px] leading-snug text-[var(--os-muted)]">Turn your phone on its side, or switch now.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button className="os-btn !py-1.5 text-[12px]" data-variant="primary" onClick={() => { dismissTip(); goDesktop(); }}>Switch to full desktop</button>
               <button className="os-btn !py-1.5 text-[12px]" onClick={dismissTip}>Got it</button>
-              <button
-                className="os-btn !py-1.5 text-[12px]"
-                data-variant="primary"
-                onClick={() => { dismissTip(); goDesktop(); }}
-              >
-                Switch to full desktop
-              </button>
             </div>
           </div>
-        </div>
+        </aside>
       )}
 
       {/* Home indicator: a real affordance where the device has none. An

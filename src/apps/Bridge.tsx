@@ -96,7 +96,7 @@ export default function Bridge({ args }: AppProps) {
         <ErrorNote error={error} onDismiss={() => setError(null)} />
 
         {tab === "connect" && (
-          <div className="max-w-2xl">
+          <div className="mx-auto max-w-2xl">
             <div className={cn("os-card mb-3", online && "!border-[var(--ok)]")} data-bridge-status={b.status}>
               <div className="mb-2 flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full" style={{ background: dot, boxShadow: online ? "0 0 10px var(--ok)" : undefined }} />
@@ -109,10 +109,10 @@ export default function Bridge({ args }: AppProps) {
                   </>
                 ) : null}
               </div>
-              {b.problem && <p className="mb-2 text-[12px] leading-relaxed text-[var(--warn)]">{b.problem}</p>}
+              {b.problem && <p className="mb-2 text-[12px] leading-relaxed text-[var(--os-warn)]">{b.problem}</p>}
               {online && b.info && (
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
-                  <span className="text-[var(--muted)]">Version</span><span>{b.info.version}{b.info.version !== BRIDGE_VERSION && <span className="text-[var(--warn)]"> (this page knows {BRIDGE_VERSION})</span>}</span>
+                  <span className="text-[var(--muted)]">Version</span><span>{b.info.version}{b.info.version !== BRIDGE_VERSION && <span className="text-[var(--os-warn)]"> (this page knows {BRIDGE_VERSION})</span>}</span>
                   <span className="text-[var(--muted)]">Workspace</span><code className="truncate">{b.info.root}</code>
                   <span className="text-[var(--muted)]">Terminals</span><span>{b.info.pty === "python3" ? "real, resizable (python3)" : b.info.pty === "script" ? "fixed size (script)" : "not available here"}</span>
                   <span className="text-[var(--muted)]">Agents found</span><span>{b.info.agents?.length ? b.info.agents.map((a) => a.name).join(", ") : "none on PATH yet"}</span>
@@ -224,7 +224,7 @@ export default function Bridge({ args }: AppProps) {
         )}
 
         {tab === "daemon" && (
-          <div className="max-w-3xl">
+          <div className="mx-auto max-w-3xl">
             <p className="mb-3 text-[12px] leading-relaxed text-[var(--muted)]">
               One file, no npm packages: <code>node web-aios-bridge.mjs</code>. It prints a one-click pairing link. Closing
               its terminal ends the session and invalidates the token. <code>WEB_AIOS_BRIDGE_LAN=1</code> lets it reach

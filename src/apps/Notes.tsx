@@ -9,10 +9,12 @@ import { planTrash, planRename, uniquePath } from "@/lib/vfsops";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download, relTime } from "@/lib/format";
-import { Markdown, ErrorNote, Empty, Spinner } from "./_ui";
+import { Markdown, ErrorNote, Empty, Spinner, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { followFile } from "@/lib/vfs-merge";
+import { noteTemplates, type NoteTemplate } from "@/lib/note-templates";
+import { toggleTask } from "@/lib/markdown";
 import { judgeEdit, unwrapDocument, type EditorState } from "@/lib/ai-edit";
 import { freeName } from "@/lib/import-file";
 import { useSaveOnLeave, useWindowPath, keepBeside, HeldEditNote, type HeldEdit } from "./_edit";
@@ -108,6 +110,15 @@ export default function Notes({ win, args }: AppProps) {
     setPath(p);
   }, [vfs, flush]);
 
+  /** A note that starts with its headings. Today's is opened again rather than made twice. */
+  const fromTemplate = useCallback((t: NoteTemplate) => {
+    flush();
+    const p = t.id === "today" ? `/notes/${t.file}` : freeName(Object.keys(vfs.nodes), `/notes/${t.file}`);
+    if (!vfs.read(p)) vfs.write(p, t.text, { appId: "notes" });
+    setPath(p);
+  }, [vfs, flush]);
+  const templates = () => { const d = new Date(), two = (n: number) => String(n).padStart(2, "0"); return noteTemplates(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })); };
+
   const openLink = useCallback((title: string) => {
     const hit = resolveLink(title, notes);
     if (hit) { flush(); setPath(hit.path); return; }
@@ -162,7 +173,7 @@ export default function Notes({ win, args }: AppProps) {
     return registerContextTarget(el, ({ target }: TargetContext) => {
       const host = target.closest("[data-note-path]") as HTMLElement | null;
       const p = host?.dataset.notePath ?? (target.closest("[data-note-editor]") ? path : null);
-      if (!p) return { id: "notes-bg", entries: [{ id: "new", label: "New note", icon: "plus", run: create }] };
+      if (!p) return { id: "notes-bg", entries: [{ id: "new", label: "New note", icon: "plus", run: create }, ...templates().map((t) => ({ id: `new-${t.id}`, label: `New: ${t.name}`, icon: t.icon, run: () => fromTemplate(t) }))] };
       const n = vfs.read(p);
       if (!n) return null;
       return {
@@ -179,7 +190,7 @@ export default function Notes({ win, args }: AppProps) {
         ],
       };
     });
-  }, [vfs, path, draft, create, flush, renameNote, duplicateNote, summarize, trashNote]);
+  }, [vfs, path, draft, create, flush, fromTemplate, renameNote, duplicateNote, summarize, trashNote]);
 
   const improve = useCallback(async (instruction: string) => {
     if (!path || !draft.trim() || busy) return;
@@ -247,7 +258,7 @@ export default function Notes({ win, args }: AppProps) {
       <div className="flex min-w-0 flex-1 flex-col">
         {held && <div className="shrink-0 px-2.5 pt-2"><HeldEditNote edit={held} onDismiss={() => setHeld(null)} onKeep={(e) => { flush(); setPath(keepBeside(e, "notes", "Notes")); setHeld(null); }} /></div>}
         {!path ? (
-          <Empty icon="notes" title="No note open" body="Create one on the left. Notes are stored in the OS filesystem at /notes and are searchable from the command palette." />
+          <Empty icon="notes" title="No note open" body="Write in Markdown and read it beside you. Notes are kept in Files under /notes, and search finds every word." action={<Starters items={[{ label: "New note", icon: "plus", primary: true, run: create }, ...templates().map((t) => ({ label: t.name, icon: t.icon, run: () => fromTemplate(t) }))]} />} />
         ) : (
           <>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
@@ -279,7 +290,7 @@ export default function Notes({ win, args }: AppProps) {
                   />
                 )}
                 {mode !== "edit" && (
-                  <div className="h-full overflow-y-auto p-2.5"><Markdown text={previewText} /></div>
+                  <div className="h-full overflow-y-auto p-2.5"><Markdown text={previewText} onToggleTask={(n) => setDraft((d) => toggleTask(d, n))} /></div>
                 )}
               </div>
             </div>

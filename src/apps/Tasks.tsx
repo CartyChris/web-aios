@@ -192,7 +192,7 @@ export default function Tasks({ args, win }: AppProps) {
 
       <div className="flex shrink-0 flex-wrap items-center gap-1 px-2.5 pt-1.5" role="group" aria-label="Filter tasks">
         {(["all", "today", "upcoming", "overdue", "done"] as const).map((f) => (
-          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn("os-btn !px-2 !py-0.5 text-[10.5px]", filter === f && "!border-[var(--accent)] !bg-[var(--accent)]/16", f === "overdue" && counts.overdue > 0 && "!text-[var(--danger)]")}>
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)} className={cn("os-btn !px-2 !py-0.5 text-[10.5px]", filter === f && "!border-[var(--accent)] !bg-[var(--accent)]/16", f === "overdue" && counts.overdue > 0 && "!text-[var(--os-danger)]")}>
             {f[0].toUpperCase() + f.slice(1)} <span className="tabular-nums opacity-70">{counts[f]}</span>
           </button>
         ))}
@@ -282,7 +282,7 @@ export default function Tasks({ args, win }: AppProps) {
                         {t.due != null && (
                           <span
                             data-due-bucket={bucket}
-                            className={cn("flex items-center gap-0.5 rounded px-1", bucket === "overdue" ? "bg-[var(--danger)]/18 text-[var(--danger)]" : bucket === "today" ? "bg-[var(--warn)]/18" : "text-[var(--muted)]")}
+                            className={cn("flex items-center gap-0.5 rounded px-1", bucket === "overdue" ? "bg-[var(--danger)]/18 text-[var(--os-danger)]" : bucket === "today" ? "bg-[var(--warn)]/18" : "text-[var(--muted)]")}
                           >
                             <Icon name="clock" size={9} />{bucket === "overdue" ? "Overdue · " : ""}{formatDue(t.due, Boolean(t.dueHasTime), nowDate)}
                           </span>
@@ -359,7 +359,7 @@ function Words({ label, placeholder, read }: { label: string; placeholder: strin
   return (
     <span className="flex items-center gap-1">
       <input value={v} aria-label={label} aria-invalid={bad} placeholder={placeholder} className="os-input !w-40 !py-0.5 text-[11px]" onChange={(e) => { setV(e.target.value); setBad(false); }} onKeyDown={(e) => { if (e.key !== "Enter" || !v.trim()) return; if (read(v)) setV(""); else setBad(true); }} />
-      {bad && <span role="status" className="text-[var(--danger)]">Not understood</span>}
+      {bad && <span role="status" className="text-[var(--os-danger)]">Not understood</span>}
     </span>
   );
 }

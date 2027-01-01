@@ -135,15 +135,15 @@ function QuestionView({ name, q, a, discarded }: { name: string; q: Question; a:
       <div className="mb-1 flex items-center gap-2 text-[11px]">
         <span className="font-mono">{name}</span>
         <span className="text-[var(--muted)]">{q.type}</span>
-        {!a && <span className="text-[var(--danger,#f87171)]">no answer</span>}
+        {!a && <span className="text-[var(--os-danger)]">no answer</span>}
       </div>
       <div className="space-y-0.5">{rows.map((r) => <Bar key={r.label} {...r} />)}</div>
-      {discarded && discarded.length > 0 && <div className="mt-1 text-[11px] text-[var(--danger,#f87171)]">Discarded (not offered): {discarded.join(", ")}</div>}
+      {discarded && discarded.length > 0 && <div className="mt-1 text-[11px] text-[var(--os-danger)]">Discarded (not offered): {discarded.join(", ")}</div>}
     </div>
   );
 }
 
-const VERDICT_STYLE: Record<string, string> = { pass: "bg-emerald-500/20 text-emerald-300", approved: "bg-sky-500/20 text-sky-300", refused: "bg-amber-500/20 text-amber-300", denied: "bg-red-500/20 text-red-300" };
+const VERDICT_STYLE: Record<string, string> = { pass: "bg-[var(--ok)]/20 text-[var(--os-ok)]", approved: "bg-[var(--accent)]/20 text-[var(--text)]", refused: "bg-[var(--warn)]/20 text-[var(--os-warn)]", denied: "bg-[var(--danger)]/20 text-[var(--os-danger)]" };
 
 function StepView({ s }: { s: TraceStep }) {
   return (
@@ -158,7 +158,7 @@ function StepView({ s }: { s: TraceStep }) {
       <div className="grid gap-1.5 md:grid-cols-2">
         {Object.entries(s.questions).map(([name, q]) => <QuestionView key={name} name={name} q={q} a={s.answers[name]} discarded={s.discarded[name]} />)}
       </div>
-      {s.problems.length > 0 && <div className="mt-1 text-[11px] text-amber-300">{s.problems.join("; ")}</div>}
+      {s.problems.length > 0 && <div className="mt-1 text-[11px] text-[var(--os-warn)]">{s.problems.join("; ")}</div>}
       <div className="mt-1 text-[11px] text-[var(--muted)]">Gate: {s.gate.reason}{s.env ? ` · Environment: ${s.env.text}` : ""}</div>
     </div>
   );
@@ -167,11 +167,11 @@ function StepView({ s }: { s: TraceStep }) {
 function EscalationCard({ pending }: { pending: Pending }) {
   const h = pending.handoff;
   return (
-    <div className="rounded-lg border border-amber-400/60 bg-amber-400/10 p-2 text-[12px]">
+    <div className="rounded-lg border border-[var(--warn)]/60 bg-[var(--warn)]/10 p-2 text-[12px]">
       <div className="mb-1 flex items-center gap-2 font-semibold"><Icon name="warning" size={14} /> {h.refusals} refusals in a row: your decision</div>
       <div className="mb-2">Proposed <span className="font-mono">{h.decision.action} {JSON.stringify(h.decision.params)}</span>. {h.gate.reason}.</div>
       <div className="flex gap-2" data-human-only>
-        <button className="os-btn" onClick={() => pending.settle("approve")}>Approve</button>
+        <button className="os-btn" data-variant="primary" onClick={() => pending.settle("approve")}>Approve</button>
         <button className="os-btn" onClick={() => pending.settle("deny")}>Deny</button>
       </div>
     </div>
@@ -259,13 +259,13 @@ function HarnessTab(props: Shared) {
           <textarea className="os-input min-h-[52px] flex-1 text-[12px]" value={goal} onChange={(e) => setGoal(e.target.value)} aria-label="Goal" />
           {running
             ? <button className="os-btn" onClick={() => ctrl.current?.abort()}><Icon name="stop" size={12} className="mr-1 inline-block" />Stop</button>
-            : <button className="os-btn os-btn-primary" onClick={() => void run()} disabled={!goal.trim()}><Icon name="play" size={12} className="mr-1 inline-block" />Run</button>}
+            : <button className="os-btn" data-variant="primary" onClick={() => void run()} disabled={!goal.trim()}><Icon name="play" size={12} className="mr-1 inline-block" />Run</button>}
         </div>
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
           <ErrorNote error={error} onDismiss={() => setError(null)} />
           {pending && <EscalationCard pending={pending} />}
           {report && (
-            <div className={cn("rounded-lg border p-2 text-[12px]", report.status === "completed" ? "border-emerald-400/50" : "border-amber-400/50")}>
+            <div className={cn("rounded-lg border p-2 text-[12px]", report.status === "completed" ? "border-[var(--ok)]/50" : "border-[var(--warn)]/50")}>
               <span className="font-semibold">{report.status}</span> · {report.reason} · {report.steps.length} step(s) · ${report.costUsd.toFixed(6)}{report.steps.some((s) => s.costEstimated) ? " est." : ""}{report.priceUnknown ? " (price unknown, a cautious stand-in)" : ""}
               {report.handoff && <div className="mt-1 text-[11px] text-[var(--muted)]">Handed off with the full state, {Object.keys(report.handoff.questions).length} questions and their probabilities (see the last step).</div>}
             </div>
@@ -357,7 +357,7 @@ function RouterTab(props: Shared) {
           <div className="flex flex-col gap-1">
             {busy
               ? <button className="os-btn" onClick={() => ctrl.current?.abort()}><Icon name="stop" size={12} className="mr-1 inline-block" />Stop</button>
-              : <button className="os-btn os-btn-primary" onClick={() => void route()} disabled={!task.trim()}><Icon name="network" size={12} className="mr-1 inline-block" />Route</button>}
+              : <button className="os-btn" data-variant="primary" onClick={() => void route()} disabled={!task.trim()}><Icon name="network" size={12} className="mr-1 inline-block" />Route</button>}
             {plan && !busy && <button className="os-btn" onClick={() => void execute()} disabled={chosen.length === 0}><Icon name="play" size={12} className="mr-1 inline-block" />Run {chosen.length}</button>}
           </div>
         </div>
@@ -381,26 +381,26 @@ function RouterTab(props: Shared) {
                 <span>Primary {plan.primary.id} at {plan.primary.p.toFixed(2)}</span>
                 {plan.difficulty && <span>Difficulty {plan.difficulty.label} ({plan.difficulty.p.toFixed(2)})</span>}
                 <label className="flex items-center gap-1">Shape
-                  <select className="os-input !py-0.5 text-[11px]" value={shape} onChange={(e) => setShape(e.target.value as OutputShape)} disabled={busy} aria-label="Output shape">
+                  <select className="os-input !w-auto !py-0.5 text-[11px]" value={shape} onChange={(e) => setShape(e.target.value as OutputShape)} disabled={busy} aria-label="Output shape">
                     {(Object.keys(SHAPES) as OutputShape[]).map((s) => <option key={s} value={s}>{s}{s === plan.shape.shape ? ` (${plan.shape.p.toFixed(2)})` : ""}</option>)}
                   </select>
                 </label>
               </div>
-              {plan.fallback && <div className="mt-1 text-[11px] text-amber-300">{plan.fallback}</div>}
-              {Object.keys(plan.discarded).length > 0 && <div className="mt-1 text-[11px] text-[var(--danger,#f87171)]">Discarded (not offered): {Object.entries(plan.discarded).map(([q, v]) => `${q}: ${v.join(", ")}`).join("; ")}</div>}
-              {plan.problems.length > 0 && <div className="mt-1 text-[11px] text-amber-300">{plan.problems.join("; ")}</div>}
+              {plan.fallback && <div className="mt-1 text-[11px] text-[var(--os-warn)]">{plan.fallback}</div>}
+              {Object.keys(plan.discarded).length > 0 && <div className="mt-1 text-[11px] text-[var(--os-danger)]">Discarded (not offered): {Object.entries(plan.discarded).map(([q, v]) => `${q}: ${v.join(", ")}`).join("; ")}</div>}
+              {plan.problems.length > 0 && <div className="mt-1 text-[11px] text-[var(--os-warn)]">{plan.problems.join("; ")}</div>}
             </div>
           )}
           {(phase === "running" || phase === "combining") && <Spinner label={phase === "running" ? `Running ${chosen.length} harness(es), each a live job` : "Combining into one product"} />}
           {outputs.map((o) => (
             <details key={o.id} className="rounded-lg border border-[var(--border)] p-2" open={!o.ok}>
-              <summary className="cursor-pointer"><span className="font-semibold">{HARNESSES[o.id].name}</span> <span className={o.ok ? "text-emerald-300" : "text-amber-300"}>{o.ok ? "ok" : "not ok"}</span>{o.files?.length ? ` · ${o.files.length} file(s)` : ""}</summary>
+              <summary className="cursor-pointer"><span className="font-semibold">{HARNESSES[o.id].name}</span> <span className={o.ok ? "text-[var(--os-ok)]" : "text-[var(--os-warn)]"}>{o.ok ? "ok" : "not ok"}</span>{o.files?.length ? ` · ${o.files.length} file(s)` : ""}</summary>
               <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap text-[11px]">{o.text}</pre>
             </details>
           ))}
           {s1Steps.length > 0 && <div className="space-y-1">{[...s1Steps].reverse().map((s) => <StepView key={s.n} s={s} />)}</div>}
           {combined && (
-            <div className="rounded-lg border border-emerald-400/50 p-2">
+            <div className="rounded-lg border border-[var(--ok)]/50 p-2">
               <div className="mb-1 flex flex-wrap items-center gap-2">
                 <span className="font-semibold">Combined ({shape})</span>
                 <span className="text-[11px] text-[var(--muted)]">Saved {combined.plan.writes.length} file(s) · {combined.plan.primaryPath}</span>

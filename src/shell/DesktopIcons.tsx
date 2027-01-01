@@ -9,7 +9,7 @@ import { useUserApps } from "@/kernel/userapps";
 import { bus } from "@/kernel/bus";
 import { openFile } from "@/kernel/openfile";
 import { registerContextTarget, useCtxMenu, type TargetContext } from "@/kernel/ctxmenu";
-import { Icon } from "./icons";
+import { Icon, tint } from "./icons";
 import { cn } from "@/lib/cn";
 import { textStyleAt } from "@/lib/contrast";
 import { desktopOwnsKey, iconToward } from "@/lib/desktop-keys";
@@ -526,7 +526,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
             <Icon
               name={view?.icon ?? "ban"}
               size={26 * settings.iconSize}
-              style={{ color: view ? view.accent ?? "var(--accent)" : "var(--os-danger)" }}
+              style={{ color: view ? tint(view.accent) : "var(--os-danger)" }}
             />
             {renaming === item.id ? (
               <input

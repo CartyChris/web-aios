@@ -121,7 +121,7 @@ export default function Harness({}: AppProps) {
         <ErrorNote error={error} onDismiss={() => setError(null)} />
 
         {tab === "run" && (
-          <div className="max-w-3xl">
+          <div className="mx-auto max-w-3xl">
             <p className="mb-3 text-[12px] leading-relaxed text-[var(--muted)]">
               A ReAct loop: thought, action, observation, repeated until it finishes or hits a limit you set.
               Every model call and every tool call is a span, so the run leaves a receipt whether it works or not.
@@ -174,7 +174,7 @@ export default function Harness({}: AppProps) {
           store.runs.length === 0 ? (
             <Empty icon="report" title="No runs yet" body="Every run writes a receipt here and a full trace into Files under /harness/runs." />
           ) : (
-            <div className="max-w-3xl space-y-1.5">
+            <div className="mx-auto max-w-3xl space-y-1.5">
               <div className="mb-2 flex items-center gap-2">
                 <span className="os-label">Receipts</span>
                 <div className="flex-1" />
@@ -221,7 +221,7 @@ export default function Harness({}: AppProps) {
         )}
 
         {tab === "tools" && (
-          <div className="max-w-3xl">
+          <div className="mx-auto max-w-3xl">
             <p className="mb-3 text-[12px] leading-relaxed text-[var(--muted)]">
               A number that must never vary runs as fixed logic behind the agent, so the same question returns the
               same figure every time. The model does not improvise these — it calls them, and the call is in the trace.
@@ -245,7 +245,7 @@ export default function Harness({}: AppProps) {
         )}
 
         {tab === "done" && (
-          <div className="max-w-3xl">
+          <div className="mx-auto max-w-3xl">
             <p className="mb-3 text-[12px] leading-relaxed text-[var(--muted)]">
               Writing down what good looks like is the highest-leverage act in the whole system — everything else
               compounds on top of it. A definition with no criterion that can fail is rejected, because one that
@@ -353,7 +353,7 @@ function GoldenPanel() {
   };
 
   return (
-    <div className="max-w-3xl">
+    <div className="mx-auto max-w-3xl">
       <p className="mb-2.5 text-[12px] leading-relaxed text-[var(--muted)]">
         A fixed set of tasks to re-run after every change. Every task carries an anti-case — an objective its
         definition of done must NOT pass — because a check that passes on both is decoration, not a test. A suite is
@@ -553,7 +553,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
   };
 
   return (
-    <div className="max-w-3xl">
+    <div className="mx-auto max-w-3xl">
       <div className="os-card mb-3 !p-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -613,7 +613,7 @@ function TriggersPanel({ dods }: { dods: DefinitionOfDone[] }) {
           </button>
           {!check.ok && <span className="text-[11px] text-[var(--muted)]">{check.reasons[0]}</span>}
         </div>
-        {problem && <p className="mt-1.5 text-[11px] text-[var(--danger)]">{problem}</p>}
+        {problem && <p className="mt-1.5 text-[11px] text-[var(--os-danger)]">{problem}</p>}
       </div>
 
       {mine.length === 0 ? (
@@ -747,7 +747,7 @@ function PatternsPanel({ runs }: { runs: RunSummary[] }) {
   }
 
   return (
-    <div className="max-w-3xl">
+    <div className="mx-auto max-w-3xl">
       <p className="mb-3 text-[12px] leading-relaxed text-[var(--muted)]">
         Mined from {runs.length} runs. Only problems that recurred are shown — one bad run is an
         anecdote, and changing the harness for an anecdote is how it fills up with special cases.

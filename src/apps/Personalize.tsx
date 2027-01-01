@@ -816,7 +816,7 @@ function PetMaker() {
         </button>
         <ModelOverride id="petmaker" value={choice} onChange={setChoice} />
       </div>
-      {err && <p className="mt-1.5 text-[11px] text-[var(--danger)]">{err}</p>}
+      {err && <p className="mt-1.5 text-[11px] text-[var(--os-danger)]">{err}</p>}
       {custom.length > 0 && (
         <>
           <div className="os-label mb-1 mt-2.5">Made by you ({custom.length})</div>

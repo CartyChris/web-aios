@@ -16,6 +16,7 @@ import { relTime } from "@/lib/format";
 import { DiffTable } from "@/shell/DiffTable";
 import { Icon } from "@/shell/icons";
 import { CopyButton, Empty, ErrorNote, Field, Markdown, Spinner } from "./_ui";
+import { CodeArea } from "./_code";
 
 /* Code Studio on a whole project from GitHub: files, search, what changed, and questions to a
    model. The projects are in kernel/repos.ts, so two windows on one project show the same text. */
@@ -369,12 +370,15 @@ function Search({ all, onOpen }: { all: Array<[string, string]>; onOpen: (path: 
   );
 }
 
+const lineOf = (s: string, at: number) => s.slice(0, at).split("\n").length;
+
 function Editor({ path, text, jump, changed, busy, onText, onRename, onDelete, onEdit, onStop }: {
   path: string; text: string; jump: Jump | null; changed: boolean; busy: string | null;
   onText: (text: string) => void; onRename: () => void; onDelete: () => void; onEdit: (instruction: string) => Promise<boolean>; onStop: () => void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [instruction, setInstruction] = useState("");
+  const [at, setAt] = useState(1);
   // A text box only knows plain line ends. The file's own are put back on the way out.
   const shown = useMemo(() => text.replace(/\r\n?/g, "\n"), [text]);
   const latest = useRef(shown);
@@ -395,23 +399,16 @@ function Editor({ path, text, jump, changed, busy, onText, onRename, onDelete, o
         <button className={BTN} onClick={onRename}>Rename</button>
         <button className={BTN} onClick={onDelete}>Delete</button>
       </div>
-      <textarea
+      <CodeArea
         ref={box}
+        path={path}
         value={shown}
+        line={at}
         aria-label={`Editing ${path}`}
-        spellCheck={false}
-        autoCapitalize="none"
-        autoCorrect="off"
-        onChange={(e) => onText(keepLineEnds(text, e.target.value))}
-        onKeyDown={(e) => {
-          if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            e.preventDefault();
-            const el = e.currentTarget, { selectionStart: a, selectionEnd: b } = el;
-            onText(keepLineEnds(text, `${shown.slice(0, a)}  ${shown.slice(b)}`));
-            requestAnimationFrame(() => el.setSelectionRange(a + 2, a + 2));
-          } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void flushRepos(); }
-        }}
-        className="min-h-0 flex-1 resize-none bg-transparent p-2.5 font-[family-name:var(--font-mono)] text-[12px] leading-[1.55] outline-none"
+        onText={(t, el) => { onText(keepLineEnds(text, t)); setAt(lineOf(t, el.selectionStart)); }}
+        onSelect={(e) => setAt(lineOf(e.currentTarget.value, e.currentTarget.selectionStart))}
+        onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void flushRepos(); } }}
+        className="min-h-0 flex-1"
       />
       <form className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-[var(--border)] p-2" onSubmit={(e) => { e.preventDefault(); void edit(); }}>
         <input className="os-input min-w-[140px] flex-1 !py-1 text-[12px]" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Tell the model what to change in this file" aria-label="Instruction for an AI edit" />

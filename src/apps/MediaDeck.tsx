@@ -6,7 +6,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { uid } from "@/lib/format";
-import { Empty } from "./_ui";
+import { Empty, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { mergeUrls, newTracks, trackId, type DeckTrack as Track } from "@/lib/media-deck";
@@ -215,7 +215,7 @@ export default function MediaDeck({}: AppProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {!deck ? (
-          <Empty icon="mediadeck" title="No deck selected" body="Create a deck, then attach local audio or video files. Nothing is uploaded — files are read straight from your device." />
+          <Empty icon="mediadeck" title="No deck selected" body="Create a deck, then attach local audio or video files. Nothing is uploaded — files are read straight from your device." action={<Starters items={[{ label: "New deck", icon: "plus", primary: true, run: () => { store.addDeck(`Deck ${store.decks.length + 1}`); } }]} />} />
         ) : (
           <>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">

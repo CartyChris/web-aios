@@ -325,8 +325,8 @@ function ThemeCard({ theme, on, onToggle, onEdit }: {
 
       {/* Re-checked on every edit, so hand-editing a colour into an unreadable
           one is caught here rather than after it is applied. */}
-      {!gates.ok && <p className="mt-1 text-[10.5px] text-[var(--danger)]">Fails contrast: {gates.failures.join("; ")}</p>}
-      {gates.ok && !revalidated.ok && <p className="mt-1 text-[10.5px] text-[var(--danger)]">{revalidated.reason}</p>}
+      {!gates.ok && <p className="mt-1 text-[10.5px] text-[var(--os-danger)]">Fails contrast: {gates.failures.join("; ")}</p>}
+      {gates.ok && !revalidated.ok && <p className="mt-1 text-[10.5px] text-[var(--os-danger)]">{revalidated.reason}</p>}
     </div>
   );
 }

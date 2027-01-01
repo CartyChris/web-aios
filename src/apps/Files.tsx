@@ -18,7 +18,7 @@ import {
   TRASH, breadcrumbs, childrenOf, sortEntries, planMove, planRename, planTrash, planRestore, listTrash,
   uniquePath, previewKind, imageSrc, isTrashed, dirOf, joinPath, type DirEntry, type Plan, type SortKey,
 } from "@/lib/vfsops";
-import { Empty, ErrorNote, CopyButton, Markdown } from "./_ui";
+import { Empty, ErrorNote, CopyButton, Markdown, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { provenanceLabel } from "@/lib/provenance";
 import { Icon } from "@/shell/icons";
@@ -434,7 +434,7 @@ export default function Files({ args }: AppProps) {
               </div>
             )
           ) : all.length === 0 && entries.length === 0 ? (
-            <Empty icon="files" title="No files yet" body="Apps write here as you use them — chats, research briefs, plans, notes and code. You can also drag files in from your computer." />
+            <Empty icon="files" title="No files yet" body="Apps write here as you use them — chats, research briefs, plans, notes and code. You can also drag files in from your computer." action={<Starters items={[{ label: "Bring in files", icon: "download", primary: true, run: () => fileInput.current?.click() }, { label: "Write a note", icon: "notes", run: () => bus.emit("app:open", { appId: "notes" }) }, { label: "Write code", icon: "app", run: () => bus.emit("app:open", { appId: "ide" }) }]} />} />
           ) : filtered ? (
             <FileList nodes={filtered} sel={sel} onSelect={setSel} onOpen={openIn} />
           ) : view === "groups" ? (

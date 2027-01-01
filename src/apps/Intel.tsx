@@ -10,7 +10,7 @@ import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, relTime, download } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
-import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
+import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { useJobs, isActive } from "@/kernel/jobs";
@@ -388,6 +388,13 @@ function askAboutSignal(s: Signal) {
   });
 }
 
+/** Public feeds to begin with: nothing is added or fetched until one is pressed. */
+const FEEDS = [
+  { name: "CISA advisories", url: "https://www.cisa.gov/cybersecurity-advisories/all.xml" },
+  { name: "Hacker News", url: "https://news.ycombinator.com/rss" },
+  { name: "GitHub status", url: "https://www.githubstatus.com/history.rss" },
+];
+
 export default function Intel({ args }: AppProps) {
   const intel = useIntel();
   const vfs = useVFS();
@@ -586,6 +593,7 @@ export default function Intel({ args }: AppProps) {
               icon="intel"
               title={intel.signals.length ? "Nothing matches that filter" : "No signals yet"}
               body={intel.signals.length ? undefined : "Add a feed URL on the Feeds tab and pull it. Signals are extracted from the real page — nothing here is seeded demo data."}
+              action={intel.signals.length ? <Starters items={[{ label: "Clear the filter", run: () => { setQ(""); setSev("all"); } }]} /> : <Starters items={[{ label: intel.feeds.length ? "Go to my feeds" : "Add a feed", icon: "link", primary: true, run: () => setTab("feeds") }]} />}
             />
           ) : (
             <div className="space-y-1.5">
@@ -738,7 +746,7 @@ export default function Intel({ args }: AppProps) {
               </div>
             )}
             {intel.feeds.length === 0 ? (
-              <Empty icon="link" title="No feeds" body="Add a news page, a status page, an advisory list — anything the OS proxy can reach. Pulling it extracts structured signals." />
+              <Empty icon="link" title="No feeds" body="Add a news page, a status page, an advisory list — anything the OS proxy can reach. Pulling it extracts structured signals." action={<Starters items={FEEDS.map((f) => ({ label: f.name, run: () => intel.addFeed(f.name, f.url) }))} />} />
             ) : (
               <div className="space-y-1.5">
                 {intel.feeds.map((f) => (
@@ -901,7 +909,7 @@ function WatchCard({ watch: w, diff, feeds, now, open, busy, schedule, onToggle,
               {w.last.failed ? `, ${w.last.failed} failed` : ""}, {w.last.added} new row{w.last.added === 1 ? "" : "s"}, {w.last.updated} updated.
             </span>
           )}
-          {w.lastError && <span className="block break-words text-[var(--danger)]">{w.lastError}</span>}
+          {w.lastError && <span className="block break-words text-[var(--os-danger)]">{w.lastError}</span>}
         </div>
       )}
 

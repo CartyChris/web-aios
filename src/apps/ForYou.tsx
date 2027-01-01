@@ -26,7 +26,7 @@ import { extractCode, explainNoCode } from "@/lib/extract-code";
 import { WIDGET_KINDS } from "@/shell/Widgets";
 import { WIDGET_SYSTEM } from "@/apps/WidgetBuilder";
 import { ModelOverride, overrideOpts, type ModelChoice } from "@/shell/ModelOverride";
-import { CopyButton, Empty, ErrorNote, Spinner, Toggle } from "./_ui";
+import { CopyButton, Empty, ErrorNote, Spinner, Toggle, Starters } from "./_ui";
 import { Icon } from "@/shell/icons";
 
 /* The model in the top bar looks at what you have been doing here and
@@ -247,7 +247,7 @@ export default function ForYou({ win }: AppProps) {
         </button>
       </div>
       {interests.length === 0 ? (
-        <Empty icon="sparkles" title="Nothing yet" body="Search, build, write and read around the OS for a while — suggestions get better the more there is to go on." />
+        <Empty icon="sparkles" title="Nothing yet" body="Search, build, write and read around the OS for a while — suggestions get better the more there is to go on." action={<Starters items={[{ label: "Write a note", icon: "notes", run: () => bus.emit("app:open", { appId: "notes" }) }, { label: "Look something up", icon: "search", run: () => bus.emit("app:open", { appId: "browser" }) }, { label: "Build a widget", icon: "widgets", run: () => bus.emit("app:open", { appId: "widget-builder" }) }]} />} />
       ) : (
         <div className="mb-1.5 flex flex-wrap gap-1">
           {interests.map((i) => (

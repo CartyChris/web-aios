@@ -47,7 +47,7 @@ export function PageDialog({ page, onApply, onClose }: { page: PageSetup; onAppl
             </label>
           ))}
         </fieldset>
-        {wrong && <p className="text-[var(--danger)]" role="alert">Each margin must be from 0 to {Math.round(MAX_MARGIN * u.per * 100) / 100} {u.name}.</p>}
+        {wrong && <p className="text-[var(--os-danger)]" role="alert">Each margin must be from 0 to {Math.round(MAX_MARGIN * u.per * 100) / 100} {u.name}.</p>}
         {(["header", "footer"] as const).map((k) => (
           <div key={k} className="grid gap-1">
             <label className="grid gap-0.5"><span className="capitalize text-[var(--muted)]">{k}</span>

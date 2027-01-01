@@ -5,7 +5,7 @@ import { useVFS, notifySaved } from "@/kernel/vfs";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { download } from "@/lib/format";
-import { Markdown, CopyButton, ErrorNote, Empty, Spinner } from "./_ui";
+import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { relTime } from "@/lib/format";
@@ -211,7 +211,7 @@ export default function Labs({}: AppProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {!lab ? (
-          <Empty icon="labs" title="Pick a lab" body="Each lab asks the model for a specific, auditable artifact — a blueprint, a test matrix, a rollback plan — rather than an essay about one." />
+          <Empty icon="labs" title="Pick a lab" body="Each lab asks the model for a specific, auditable artifact — a blueprint, a test matrix, a rollback plan — rather than an essay about one." action={<Starters items={LABS.map((l) => ({ label: l.name, icon: l.icon, run: () => setLab(l) }))} />} />
         ) : (
           <>
             <div className="shrink-0 border-b border-[var(--border)] p-2.5">

@@ -196,7 +196,7 @@ function MenuLevel({
                 "os-menu-item mx-1 flex cursor-default items-center gap-2 rounded px-2 py-1 text-[12.5px]",
                 e.disabled ? "opacity-40" : "hover:bg-[var(--accent)]/18",
                 focus === i && !e.disabled && "bg-[var(--accent)]/22",
-                e.danger && !e.disabled && "text-[var(--danger)]",
+                e.danger && !e.disabled && "text-[var(--os-danger)]",
               )}
             >
               <span className="flex w-4 shrink-0 justify-center">

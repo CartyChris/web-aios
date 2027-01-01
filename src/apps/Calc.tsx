@@ -63,7 +63,7 @@ export default function Calc({}: AppProps) {
   // whole page, so typing in another app's textarea also typed into Calc.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
+      const t = e.target instanceof HTMLElement ? e.target : null;
       if (!rootRef.current || !t || !rootRef.current.contains(t)) return;
       if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;

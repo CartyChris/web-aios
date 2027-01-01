@@ -6,7 +6,7 @@ import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { relTime, download } from "@/lib/format";
-import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton } from "./_ui";
+import { Tabs, Empty, ErrorNote, Spinner, Markdown, CopyButton, Starters } from "./_ui";
 import { relevant } from "@/lib/recall";
 import { KINDS, type Memory } from "@/lib/vault";
 import { takeTags } from "@/lib/tasks";
@@ -45,6 +45,8 @@ export default function Vault({ args, win }: AppProps) {
     return [...out].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.ts - a.ts);
   }, [vault.memories, filter, q]);
 
+  const box = useRef<HTMLInputElement>(null);
+  const begin = (k: Memory["kind"], text: string) => { setKind(k); setInput(text); box.current?.focus(); };
   const capture = useCallback(() => {
     if (!input.trim()) return;
     // #tags are pulled out of the text so capture stays one keystroke.
@@ -168,6 +170,7 @@ Rules:
           <>
             <div className="mb-2 flex gap-1.5">
               <input
+                ref={box}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && capture()}
@@ -208,7 +211,7 @@ Rules:
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === "stream" && (
           filtered.length === 0 ? (
-            <Empty icon="vault" title="Nothing stored" body="Capture facts, preferences and events as you go. Reflect turns the raw stream into durable statements that recall searches first." />
+            <Empty icon="vault" title="Nothing stored" body="Capture facts, preferences and events as you go. Reflect turns the raw stream into durable statements that recall searches first." action={<Starters items={filter === "all" && !q ? [{ label: "How I like answers written", run: () => begin("preference", "I like answers that ") }, { label: "What I am working on", run: () => begin("fact", "I am working on ") }, { label: "Someone who matters", run: () => begin("fact", "is my  #people") }] : [{ label: "Show everything", run: () => { setFilter("all"); setQ(""); } }]} />} />
           ) : (
             <div ref={streamRef} className="space-y-1.5">
               {undo && (

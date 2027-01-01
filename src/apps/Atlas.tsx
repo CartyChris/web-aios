@@ -432,7 +432,7 @@ Requirements:
                   </div>
                   <a href={webUrl(s.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-[var(--accent)] underline">{s.url}</a>
                   {s.error ? (
-                    <div className="mt-1 text-[11px] text-[var(--danger)]">Failed: {s.error}</div>
+                    <div className="mt-1 text-[11px] text-[var(--os-danger)]">Failed: {s.error}</div>
                   ) : (
                     <div className="mt-1 text-[11px] text-[var(--muted)]">{s.bytes.toLocaleString()} chars extracted{s.text.length < s.bytes ? `, first ${s.text.length.toLocaleString()} kept` : ""} · {s.text.slice(0, 180).replace(/\s+/g, " ")}…</div>
                   )}
@@ -488,7 +488,7 @@ Requirements:
                   <div className="min-w-0 flex-1">
                     <div className="text-[12.5px] leading-relaxed">{c.text}</div>
                     <div className="mt-1 flex flex-wrap gap-1">
-                      {c.sourceIds.length === 0 && <span className="text-[10px] text-[var(--danger)]">no supporting source</span>}
+                      {c.sourceIds.length === 0 && <span className="text-[10px] text-[var(--os-danger)]">no supporting source</span>}
                       {c.sourceIds.map((sid) => {
                         const src = sources.find((s) => s.id === sid);
                         return (

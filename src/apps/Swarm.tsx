@@ -763,7 +763,7 @@ export default function Swarm({}: AppProps) {
                       {r?.output && <CopyButton text={r.output} label="Copy" className="!px-1.5 !py-0 !text-[10px]" />}
                     </div>
                     <div className="mb-2 text-[10.5px] leading-snug text-[var(--muted)]">{agent.role}</div>
-                    {r?.error && <div className="text-[11px] text-[var(--danger)]">{r.error}</div>}
+                    {r?.error && <div className="text-[11px] text-[var(--os-danger)]">{r.error}</div>}
                     {r?.output ? (
                       <div className="max-h-80 overflow-y-auto"><Markdown text={r.output} /></div>
                     ) : (

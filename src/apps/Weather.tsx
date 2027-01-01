@@ -7,7 +7,7 @@ import { followTabs } from "@/kernel/follow-tabs";
 import type { AppProps } from "@/kernel/types";
 import { compass, forecastUrl, readForecast, readPlaces, searchUrl, sunUp, type Forecast, type Place, type Sky } from "@/lib/weather";
 import { Icon } from "@/shell/icons";
-import { ErrorNote, Empty, Spinner } from "./_ui";
+import { ErrorNote, Empty, Spinner, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 
 /* Weather, from Open-Meteo: no key and no account. The place you pick is the only thing sent. */
@@ -58,11 +58,11 @@ export default function Weather(_: AppProps) {
   // Fresh every quarter hour while it is open and looked at.
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) setTurn((n) => n + 1); }, 900_000); return () => clearInterval(t); }, []);
 
-  const search = useCallback(async () => {
-    if (!find.trim()) return;
+  const look = useCallback(async (name: string) => {
+    if (!name.trim()) return;
     setBusy(true); setErr(null);
-    try { const r = await fetch(searchUrl(find.trim())); if (!r.ok) throw new Error(); setHits(readPlaces(await r.json())); } catch { setErr("The place search could not be reached."); } finally { setBusy(false); }
-  }, [find]);
+    try { const r = await fetch(searchUrl(name.trim())); if (!r.ok) throw new Error(); setHits(readPlaces(await r.json())); } catch { setErr("The place search could not be reached."); } finally { setBusy(false); }
+  }, []);
   const add = (p: Place) => { const i = places.findIndex((x) => x.lat === p.lat && x.lon === p.lon); set(i >= 0 ? { at: i } : { places: [...places, p], at: places.length }); setHits(null); setFind(""); };
   const locate = () => { setErr(null); navigator.geolocation?.getCurrentPosition((p) => add({ name: "My location", region: "", lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100 }), () => setErr("Location was not shared. Search for a place instead."), { maximumAge: 600_000, timeout: 10_000 }); };
   const T = (v: number) => `${Math.round(v)}°`;
@@ -72,7 +72,7 @@ export default function Weather(_: AppProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
-        <form className="flex min-w-40 flex-1 gap-1.5" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <form className="flex min-w-40 flex-1 gap-1.5" onSubmit={(e) => { e.preventDefault(); void look(find); }}>
           <input className="os-input min-w-0 flex-1 !py-1 text-[12px]" placeholder="Search for a place" aria-label="Search for a place" value={find} onChange={(e) => setFind(e.target.value)} />
           <button className="os-btn !py-1 text-[11.5px]" type="submit" disabled={busy}>Search</button>
         </form>
@@ -87,7 +87,7 @@ export default function Weather(_: AppProps) {
           <button className="py-1 pl-0.5 pr-2 opacity-60 hover:opacity-100" aria-label={`Remove ${p.name}`} onClick={() => set({ places: places.filter((_, k) => k !== i), at: Math.max(0, at > i || at === places.length - 1 ? at - 1 : at) })}><Icon name="close" size={9} /></button>
         </span>))}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
-        {!here ? <Empty icon="partly" title="Where are you?" body="Search for a place, or share your location." /> : !f ? (got?.key === key && got.err ? null : <div className="grid h-40 place-items-center"><Spinner label="Looking outside" /></div>) : (
+        {!here ? <Empty icon="partly" title="Where are you?" body="Search for a place, or share your location." action={<Starters items={[{ label: "Use my location", icon: "partly", primary: true, run: locate }, ...["Washington", "New York", "London", "Tokyo"].map((n) => ({ label: n, run: () => { setFind(n); void look(n); } }))]} />} /> : !f ? (got?.key === key && got.err ? null : <div className="grid h-40 place-items-center"><Spinner label="Looking outside" /></div>) : (
           <div className="weather-in mx-auto grid max-w-3xl gap-2.5">
             <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-[var(--radius)] p-4 text-white" style={{ background: `linear-gradient(160deg, ${f.isDay ? GLOW[f.sky] : "#17213f"}, ${f.isDay ? "#9cc6ea" : "#39457a"})` }}>
               <SkyArt sky={f.sky} day={f.isDay} size={112} />

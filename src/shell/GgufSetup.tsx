@@ -130,7 +130,7 @@ function ModelPanel({ entry, phone }: { entry: GgufEntry; phone: boolean }) {
 
   return (
     <div role="group" aria-label={`Settings for ${entry.name}`} className="mt-1.5 min-w-0 rounded-[calc(var(--radius)*0.5)] border border-[var(--border)] p-2" data-gguf-panel={entry.name}>
-      <div className={est.level === "ok" ? MUTED : "text-[10.5px] text-[var(--danger)]"} role={est.level === "ok" ? "status" : "alert"} data-gguf-memory={est.level}>
+      <div className={est.level === "ok" ? MUTED : "text-[10.5px] text-[var(--os-danger)]"} role={est.level === "ok" ? "status" : "alert"} data-gguf-memory={est.level}>
         {est.level === "ok" ? "" : "Warning. "}{est.text}
       </div>
       {args.notes.map((n) => <div key={n} className={`mt-1 ${MUTED}`}>{n}</div>)}
@@ -151,14 +151,14 @@ function ModelPanel({ entry, phone }: { entry: GgufEntry; phone: boolean }) {
           : live ? `Not loaded. Loading this model unloads ${live.name}.`
           : "Not loaded. Nothing loads until you press Load now or send a message with this model."}
       </div>
-      {waiting.length > 0 && <div className="mt-1 text-[10.5px] text-[var(--danger)]" role="status" data-gguf-waiting>{`Waiting for a reload: ${waiting.join("; ")}.`}</div>}
-      {msg && <div className={`mt-1 text-[10.5px] ${msg.bad ? "text-[var(--danger)]" : "text-[var(--muted)]"}`} role={msg.bad ? "alert" : "status"}>{msg.text}</div>}
+      {waiting.length > 0 && <div className="mt-1 text-[10.5px] text-[var(--os-danger)]" role="status" data-gguf-waiting>{`Waiting for a reload: ${waiting.join("; ")}.`}</div>}
+      {msg && <div className={`mt-1 text-[10.5px] ${msg.bad ? "text-[var(--os-danger)]" : "text-[var(--muted)]"}`} role={msg.bad ? "alert" : "status"}>{msg.text}</div>}
 
       {mine && (
         <div className="mt-2">
           <button className={BTN} disabled={working !== null} onClick={() => void runTest()}>{working === "test" ? "Running..." : "Test run"}</button>
           <div className={`mt-1 ${MUTED}`}>{`Sends "${TEST_PROMPT}" for at most ${TEST_TOKENS} tokens at temperature 0 and reports the engine's own speed figures. Nothing is saved.`}</div>
-          {test && <div className={`mt-1 text-[10.5px] ${test.ok ? "text-[var(--text)]" : "text-[var(--danger)]"}`} role="status" data-gguf-test={test.ok ? "ok" : "failed"}>{describeTestRun(test, mine.loadMs)}</div>}
+          {test && <div className={`mt-1 text-[10.5px] ${test.ok ? "text-[var(--text)]" : "text-[var(--os-danger)]"}`} role="status" data-gguf-test={test.ok ? "ok" : "failed"}>{describeTestRun(test, mine.loadMs)}</div>}
         </div>
       )}
 
@@ -238,7 +238,7 @@ export function GgufSetup() {
             {busy === null ? "Choose a .gguf file" : `Copying ${Math.round(busy * 100)}%`}
           </button>
           {busy !== null && <div className="mt-1 h-1 overflow-hidden rounded bg-[var(--border)]"><div className="h-full bg-[var(--accent)]" style={{ width: `${Math.round(busy * 100)}%` }} /></div>}
-          {note && <div className={`mt-1 ${note.bad ? "text-[var(--danger)]" : "text-[var(--muted)]"}`} role={note.bad ? "alert" : "status"}>{note.text}</div>}
+          {note && <div className={`mt-1 ${note.bad ? "text-[var(--os-danger)]" : "text-[var(--muted)]"}`} role={note.bad ? "alert" : "status"}>{note.text}</div>}
           {models && models.length > 0 && (
             <ul className="mt-1.5 grid gap-2">
               {models.map((m) => (

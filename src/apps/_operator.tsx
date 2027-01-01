@@ -22,8 +22,8 @@ export function OperatorSwitch({ compact }: { compact?: boolean }) {
         <span className="flex-1">Agents may use this desktop</span>
         {on && <span className="h-2 w-2 rounded-full" style={{ background: connected ? "var(--ok)" : "var(--warn)" }} title={connected ? "Listening" : "Connecting"} />}
       </label>
-      {!ready && <p className="mt-1 text-[11px] text-[var(--warn)]">Needs bridge 2.1; yours is {version ?? "not answering"}. Download it again on the Bridge app&apos;s Daemon tab.</p>}
-      {problem && <p className="mt-1 text-[11px] text-[var(--warn)]">{problem}</p>}
+      {!ready && <p className="mt-1 text-[11px] text-[var(--os-warn)]">Needs bridge 2.1; yours is {version ?? "not answering"}. Download it again on the Bridge app&apos;s Daemon tab.</p>}
+      {problem && <p className="mt-1 text-[11px] text-[var(--os-warn)]">{problem}</p>}
       {compact ? (
         on && <p className="mt-1 text-[10.5px] leading-snug text-[var(--muted)]">Claude Code and Codex started here from now on can see and operate it. They ask first.</p>
       ) : (

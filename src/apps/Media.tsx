@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppProps } from "@/kernel/types";
 import { abCycle, abNext, clampRate, keyAction, mediaKind, notePosition, readPositions, resumeAt, type AbLoop } from "@/lib/mediactl";
-import { Empty, ErrorNote } from "./_ui";
+import { Empty, ErrorNote, Starters } from "./_ui";
+import { bus } from "@/kernel/bus";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 
@@ -63,6 +64,7 @@ export default function Media({}: AppProps) {
     audioCtxRef.current = null;
   }, []);
 
+  const pickRef = useRef<HTMLInputElement>(null);
   const load = useCallback((files: File[]) => {
     const media = files.filter((f) => mediaKind(f.name, f.type));
     setError(files.length > media.length ? (media.length ? `${files.length - media.length} of ${files.length} files are not audio or video, so they were left out.` : "That is not an audio or video file.") : null);
@@ -204,7 +206,7 @@ export default function Media({}: AppProps) {
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">
         <label className="os-btn !py-1 text-[11px]">
           Open files
-          <input type="file" accept="audio/*,video/*" multiple hidden onChange={(e) => { const files: File[] = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) load(files); }} />
+          <input ref={pickRef} type="file" accept="audio/*,video/*" multiple hidden onChange={(e) => { const files: File[] = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) load(files); }} />
         </label>
         {queue.length > 1 && (
           <>
@@ -236,7 +238,7 @@ export default function Media({}: AppProps) {
 
       <ErrorNote error={error} onDismiss={() => setError(null)} />
       {!src ? (
-        <Empty icon="media" title="No media loaded" body="Open audio or video files, or drag several into this window to play them as a queue. Files stay on your device — nothing is uploaded. Each file resumes where you left it." />
+        <Empty icon="media" title="No media loaded" body="Open audio or video files, or drag several into this window to play them as a queue. Files stay on your device — nothing is uploaded. Each file resumes where you left it." action={<Starters items={[{ label: "Open files", icon: "folder", primary: true, run: () => pickRef.current?.click() }, { label: "Make a beat", icon: "media", run: () => bus.emit("app:open", { appId: "beats" }) }]} />} />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 p-2.5">
           {isVideo ? (

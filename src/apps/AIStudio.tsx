@@ -573,7 +573,7 @@ function ConsoleStrip({ entries, errors, warns, open, setOpen, busy, onFix, onAu
           <Icon name={open ? "chevronDown" : "chevronRight"} size={10} />
           <span className="font-medium">Console</span>
         </button>
-        <span className={cn("os-chip !px-1.5 !py-0 !text-[9.5px] tabular-nums", errors > 0 && "!border-[var(--danger)] !text-[var(--danger)]")}>{errors} error{errors === 1 ? "" : "s"}</span>
+        <span className={cn("os-chip !px-1.5 !py-0 !text-[9.5px] tabular-nums", errors > 0 && "!border-[var(--danger)] !text-[var(--os-danger)]")}>{errors} error{errors === 1 ? "" : "s"}</span>
         <span className="os-chip !px-1.5 !py-0 !text-[9.5px] tabular-nums">{warns} warning{warns === 1 ? "" : "s"}</span>
         <span className="text-[var(--muted)] tabular-nums">{entries.length} line{entries.length === 1 ? "" : "s"}</span>
         <div className="flex-1" />

@@ -112,6 +112,8 @@
   --os-warn: var(--warn);
   --os-ok: var(--ok);
   --os-danger: var(--danger);
+  /* How much of an app's own colour its glyph keeps; the rest is black. */
+  --os-tint: 100%;
 }
 /* On a light theme the fill colours read 1.7 to 2.7:1 as text; darkened they clear 4.5:1
    on bg, bg2, the solid panel and their own tinted boxes. The shell sets data-scheme from
@@ -120,6 +122,7 @@
   --os-warn: color-mix(in srgb, var(--warn) 38%, black);
   --os-ok: color-mix(in srgb, var(--ok) 38%, black);
   --os-danger: color-mix(in srgb, var(--danger) 46%, black);
+  --os-tint: 60%;
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --os-dur-1: 0ms; --os-dur-2: 0ms; --os-dur-3: 0ms; }
@@ -260,6 +263,7 @@ html, body {
 ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); background-clip: padding-box; }
 
 input, textarea, select, button { font: inherit; color: inherit; }
+input { accent-color: var(--accent); }
 :focus-visible { outline: var(--os-focus-ring); outline-offset: var(--os-focus-offset); }
 ::placeholder { color: var(--os-muted); opacity: 1; }
 
@@ -765,3 +769,106 @@ select.os-input:not([multiple], [size]) {
 @keyframes aios-dot { 0%, 70%, 100% { opacity: 0.25; } 35% { opacity: 1; } }
 .motion-off .aios-dots i { animation: none; opacity: 0.7; }
 @media (pointer: coarse) { .aios-chat-tool, .aios-chat-model, .aios-steps-head { min-height: var(--os-touch); } .aios-chat-tool { min-width: 36px; } .aios-send { min-height: var(--os-touch); min-width: 40px; } }
+
+/* ── Desk ──────────────────────────────────────────────────────────────────── */
+[data-desk] { container-type: inline-size; }
+.desk-cols { display: grid; gap: 20px; max-width: 1100px; margin: 0 auto; }
+@container (min-width: 720px) { .desk-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.desk-event { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; text-align: left; font-size: 12.5px; border-radius: calc(var(--radius) * 0.5); }
+.desk-event:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+
+/* ── Phone: the one-time card about the full desktop ───────────────────────── */
+.phone-tip { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); z-index: 60; display: flex; gap: 10px; padding: 12px 14px; border-radius: 18px; box-shadow: var(--os-elev-3); }
+
+/* ── All windows at once ───────────────────────────────────────────────────── */
+/* Under the windows (z 10 and up), over the widgets: the windows themselves stay live. */
+.overview-scrim { position: fixed; inset: 0; z-index: 9; background: color-mix(in srgb, var(--bg) 62%, transparent); animation: os-pulse-in 180ms ease-out; }
+@keyframes os-pulse-in { from { opacity: 0; } }
+.overview-strip { position: fixed; z-index: 9600; left: 0; right: 0; top: calc(var(--os-top) + 8px); display: flex; justify-content: center; gap: 12px; padding: 0 16px; overflow-x: auto; }
+.overview-desktop { display: grid; gap: 4px; justify-items: center; flex: none; font-size: 11.5px; color: var(--os-muted); }
+.overview-desktop[aria-current] { color: var(--text); font-weight: 600; }
+.overview-map { position: relative; display: block; overflow: hidden; border-radius: 8px; border: 2px solid var(--border); background: color-mix(in srgb, var(--panel-solid) 72%, transparent); }
+.overview-desktop:hover .overview-map { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.overview-desktop[aria-current] .overview-map, .overview-over .overview-map { border-color: var(--accent); }
+.overview-over .overview-map { background: color-mix(in srgb, var(--accent) 22%, var(--panel-solid)); }
+.overview-map > span { position: absolute; display: grid; place-items: center; overflow: hidden; border-radius: 3px; color: var(--text); background: color-mix(in srgb, var(--text) 13%, var(--panel-solid)); border: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.overview-add { align-self: flex-start; display: grid; place-items: center; flex: none; width: 54px; height: 74px; border: 2px dashed var(--border); border-radius: 8px; color: var(--os-muted); }
+.overview-add:hover { color: var(--text); border-color: var(--accent); }
+.overview-slot { position: fixed; z-index: 9550; }
+.overview-pick { position: absolute; inset: -4px; border-radius: 12px; outline: 3px solid transparent; outline-offset: 0; cursor: pointer; transition: outline-color 120ms; }
+.overview-slot:hover .overview-pick { outline-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.overview-pick:focus-visible, .overview-slot[data-focused] .overview-pick:focus { outline-color: var(--accent); }
+.overview-close { position: absolute; top: -10px; left: -10px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: var(--text); background: var(--panel-solid); border: 1px solid var(--border); box-shadow: var(--os-elev-2); opacity: 0; }
+.overview-slot:hover .overview-close, .overview-slot:focus-within .overview-close { opacity: 1; }
+.overview-close:hover { background: var(--danger); color: #1b0507; }
+.overview-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); max-width: 100%; display: flex; align-items: center; gap: 6px; margin-top: 7px; padding: 2px 9px; border-radius: 99px; font-size: 12px; background: color-mix(in srgb, var(--panel-solid) 86%, transparent); pointer-events: none; white-space: nowrap; }
+.overview-none { position: fixed; z-index: 9550; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; padding: 20px 28px; border-radius: var(--radius); background: color-mix(in srgb, var(--panel-solid) 88%, transparent); border: 1px solid var(--border); pointer-events: none; }
+.overview-away { position: fixed; z-index: 9600; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; max-width: 92vw; overflow-x: auto; }
+@media (pointer: coarse) { .overview-close { opacity: 1; width: 36px; height: 36px; } }
+
+/* ── Going from window to window ───────────────────────────────────────────── */
+.switcher-hud { position: fixed; z-index: 9900; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: min(92vw, 860px); padding: 12px; border-radius: calc(var(--radius) * 1.3); box-shadow: var(--os-elev-4); pointer-events: none; }
+.switcher-item { display: grid; justify-items: center; gap: 7px; width: 104px; padding: 12px 8px 9px; border-radius: var(--radius); font-size: 11.5px; text-align: center; border: 2px solid transparent; }
+.switcher-item > span:last-child { max-width: 100%; }
+.switcher-item[data-on] { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); }
+
+/* ── Snapping ──────────────────────────────────────────────────────────────── */
+.snap-menu { position: fixed; z-index: 9950; display: flex; gap: 10px; padding: 12px; border-radius: var(--radius); box-shadow: var(--os-elev-3); animation: os-pulse-in 120ms ease-out; }
+.snap-set { position: relative; flex: none; }
+.snap-set button { position: absolute; padding: 1.5px; }
+.snap-set i { display: block; width: 100%; height: 100%; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--text) 32%, transparent); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.snap-set button:hover i, .snap-set button:focus-visible i { background: var(--accent); border-color: var(--accent); }
+.snap-preview { position: fixed; z-index: 9940; pointer-events: none; border-radius: var(--radius); border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.snap-rest { position: fixed; z-index: 8950; display: grid; place-items: center; padding: 20px; animation: os-pulse-in 160ms ease-out; background: color-mix(in srgb, var(--bg) 38%, transparent); }
+.snap-rest-list { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.snap-rest-item { display: grid; justify-items: center; align-content: center; gap: 9px; width: 148px; height: 104px; padding: 10px; border-radius: var(--radius); font-size: 12.5px; }
+.snap-rest-item > span { max-width: 100%; }
+.snap-rest-item:hover, .snap-rest-item:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel-solid)); }
+
+/* ── Quick settings and today ──────────────────────────────────────────────── */
+.quick-tile { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 6px 9px; text-align: left; font-size: 12px; border-radius: calc(var(--radius) * 0.75); border: 1px solid var(--border); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.quick-dot { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.quick-tile[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 17%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.quick-tile[aria-pressed="true"] .quick-dot { background: var(--accent); color: var(--on-accent); }
+.quick-accent { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); }
+.quick-accent[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.day-row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 27px; padding: 2px 4px; text-align: left; font-size: 12px; border-radius: calc(var(--radius) * 0.45); }
+.day-row:hover { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.month-day { position: relative; aspect-ratio: 1; display: grid; place-items: center; font-size: 12px; border-radius: 50%; font-variant-numeric: tabular-nums; }
+.month-day:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.month-day[data-out] { color: var(--os-muted); opacity: 0.6; }
+.month-day[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.month-day[data-today] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.month-day[data-busy]::after { content: ""; position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.ask-widget { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 13px; }
+.ask-widget::placeholder { color: var(--os-muted); }
+
+/* ── Empty screens ─────────────────────────────────────────────────────────── */
+.empty-art { display: grid; place-items: center; width: 60px; height: 60px; margin: 0 auto 12px; border-radius: 19px; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent); }
+.starter { white-space: normal; text-align: left; font-size: 12px; line-height: 1.3; max-width: 100%; }
+
+/* ── DeepSeek Harness: its six settings, and the line that sums them up ────── */
+.dsh-controls { flex: none; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+.dsh-controls > summary { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 10px; cursor: pointer; color: var(--os-muted); list-style: none; }
+.dsh-controls > summary::-webkit-details-marker { display: none; }
+.dsh-controls > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(-45deg); transition: transform var(--os-dur-1); }
+.dsh-controls[open] > summary::before { transform: rotate(45deg); }
+.dsh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 8px; padding: 0 10px 9px; }
+.dsh-grid label > span { display: block; margin-bottom: 2px; font-size: 10.5px; color: var(--os-muted); }
+
+/* ── Code, coloured and numbered under a plain text box ────────────────────── */
+/* Everything that decides where a letter lands is in .code-text, which both layers wear. */
+.code-area { position: relative; overflow: hidden; background: color-mix(in srgb, var(--bg) 30%, transparent); }
+.code-text { margin: 0; padding: 10px 10px 40px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; letter-spacing: 0; tab-size: 2; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; font-variant-ligatures: none; text-align: left; }
+.code-lit .code-text { padding-left: 50px; }
+.code-box { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; outline: none; background: transparent; caret-color: var(--text); }
+.code-lit .code-box { color: transparent; }
+.code-lit .code-box::selection { background: color-mix(in srgb, var(--accent) 34%, transparent); color: transparent; }
+.code-lit .code-box::placeholder { color: var(--os-muted); }
+.code-under { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.code-under > div { counter-reset: line; transform-origin: 0 0; will-change: transform; }
+.code-under > div > div { position: relative; counter-increment: line; }
+.code-under > div > div::before { content: counter(line); position: absolute; left: -50px; width: 38px; text-align: right; font-size: 10.5px; color: var(--os-muted); opacity: 0.75; }
+.code-under .now { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: -50px 0 0 color-mix(in srgb, var(--accent) 8%, transparent); }
+.code-under .now::before { opacity: 1; color: var(--text); }

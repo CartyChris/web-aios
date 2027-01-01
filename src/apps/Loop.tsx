@@ -16,7 +16,7 @@ import { ModelRefreshButton } from "@/shell/ModelRefresh";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { costLabel } from "@/lib/ai-cost";
-import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider } from "./_ui";
+import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider, Starters } from "./_ui";
 import { cn } from "@/lib/cn";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -262,8 +262,7 @@ export default function Loop({ win }: AppProps) {
           <Empty
             icon="loop"
             title="No run yet"
-            body="Each iteration plans one step, carries it out, then hands the result to a separate verifier that sees only the objective and the output. A failed verification becomes context for the next attempt — the loop cannot mark its own homework. Every run ends with a result, labelled with how far to trust it."
-          />
+            body="Each iteration plans one step, carries it out, then hands the result to a separate verifier that sees only the objective and the output. A failed verification becomes context for the next attempt — the loop cannot mark its own homework. Every run ends with a result, labelled with how far to trust it." action={<Starters items={[{ o: "Write a one-page HTML tip calculator with a dark theme", d: "One file, no errors in the console, splits a bill between 1 and 12 people" }, { o: "Write a product page for a reusable water bottle", d: "Under 250 words, three benefits, one clear call to action, no superlatives" }, { o: "Write a JavaScript function that parses ISO 8601 durations, with tests", d: "Handles weeks, fractions and invalid input; every test passes" }].map((x) => ({ label: x.o, run: () => { setObjective(x.o); setDod(x.d); } }))} />} />
         )}
 
         {result && src && (
