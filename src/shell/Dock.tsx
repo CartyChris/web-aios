@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useWM } from "@/kernel/wm";
 import { useSettings } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
@@ -10,6 +10,8 @@ import { JobMark } from "./JobMark";
 import { useViewport } from "@/lib/useViewport";
 import { useJobs } from "@/kernel/jobs";
 import { badges, type Badge } from "@/lib/job-badges";
+import { DockPeek } from "./lazy-parts";
+import type { PeekAt } from "./DockPeek";
 
 /** Below this width the minimized-windows tray is folded into the dock:
  *  drawn separately above it, it read as a second, smaller dock on phones. */
@@ -27,7 +29,25 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
   const narrow = vp.w < NARROW_DOCK;
   const jobs = useJobs((s) => s.jobs), marks = badges(jobs);
 
+  // The windows of an app, listed when the mouse rests on its icon.
+  const [list, setList] = useState<PeekAt | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stay = useCallback(() => clearTimeout(timer.current), []);
+  const closeList = useCallback(() => { clearTimeout(timer.current); setList(null); }, []);
+  const leaveList = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(() => setList(null), 220); }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   if (dockPosition === "hidden") return null;
+  /** Worth a list: more than the one window you can already see. */
+  const many = (id: string) => {
+    const of = wm.windows.filter((w) => w.appId === id);
+    return of.length > 1 || of.some((w) => w.state === "minimized" || (!w.pinned && w.workspace !== wm.activeWorkspace));
+  };
+  const listFor = (id: string, name: string, el: HTMLElement, keys?: boolean) => {
+    const r = el.getBoundingClientRect(), bar = barRef.current?.getBoundingClientRect() ?? r, side = dockPosition;
+    const mid = Math.min(Math.max(r.x + r.width / 2, 155), vp.w - 155);
+    setList({ appId: id, name, side, keys, x: side === "left" ? bar.right + 8 : side === "right" ? bar.left - 8 : mid, y: side === "bottom" ? bar.top - 8 : side === "top" ? bar.bottom + 8 : r.y + r.height / 2 });
+  };
   const minimized = narrow ? wm.windows.filter((w) => w.state === "minimized" && (w.pinned || w.workspace === wm.activeWorkspace)) : [];
 
   const vertical = dockPosition === "left" || dockPosition === "right";
@@ -130,14 +150,23 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
               showLabel={dockLabels}
               vertical={vertical}
               data-app-id={id}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "mouse" || e.buttons) return;
+                clearTimeout(timer.current);
+                const el = e.currentTarget, wait = list ? 60 : 380;
+                timer.current = setTimeout(() => (many(id) ? listFor(id, app.name, el) : setList(null)), wait);
+              }}
+              onPointerLeave={leaveList}
+              onKeyDown={(e) => { if (e.key === (dockPosition === "top" ? "ArrowDown" : "ArrowUp") && many(id)) { e.preventDefault(); listFor(id, app.name, e.currentTarget, true); } }}
               draggable
-              onDragStart={() => (dragIndex.current = i)}
+              onDragStart={() => { dragIndex.current = i; closeList(); }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {
                 if (dragIndex.current !== null && dragIndex.current !== i) reorderDock(dragIndex.current, i);
                 dragIndex.current = null;
               }}
               onClick={() => {
+                closeList();
                 // Only windows you can actually SEE from here. Filtering on
                 // appId alone restored a window sitting on another workspace,
                 // so the tile lit up and nothing appeared — the same mistake
@@ -183,6 +212,7 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
           </>
         )}
       </div>
+      {list && <DockPeek at={list} onClose={closeList} onStay={stay} onLeave={leaveList} />}
     </div>
   );
 }

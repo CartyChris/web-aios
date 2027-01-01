@@ -295,6 +295,7 @@ function desktopSection(target: HTMLElement, e: MouseEvent): MenuSection[] {
         { separator: true },
         { id: "tidy", label: "Tidy desktop icons", icon: "grid", run: () => useSettings.getState().tidyDesktop() },
         { id: "snapGrid", label: "Snap icons to grid", checked: s.snapIconsToGrid, run: () => useSettings.getState().set("snapIconsToGrid", !s.snapIconsToGrid) },
+        { id: "allWindows", label: "All windows and desktops", icon: "layout", run: () => bus.emit("shell:overview") },
         { id: "showDesk", label: "Show desktop", icon: "minimize", run: () => useWM.getState().minimizeAll() },
         { separator: true },
         { id: "motion", label: "Animations", checked: s.motion, run: () => useSettings.getState().set("motion", !s.motion) },

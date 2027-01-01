@@ -8,7 +8,12 @@ import { goTo } from "@/kernel/jobs";
 import { openFile } from "@/kernel/openfile";
 import { findFiles, isLoose, rankCommands } from "@/lib/palette-search";
 import { KIND_LABELS, type Excerpt, type Hit } from "@/lib/search-all";
-import { useSettings } from "@/kernel/settings";
+import { resolveTheme, useSettings } from "@/kernel/settings";
+import { chooseShell } from "@/lib/shell-mode";
+import { chordKeys } from "@/lib/keyhelp";
+import { useViewport } from "@/lib/useViewport";
+import { toggleScheme } from "./QuickSettings";
+import { isMacLike } from "./ShortcutSheet";
 import { useVFS } from "@/kernel/vfs";
 import { WALLPAPERS } from "@/kernel/themes";
 import { useCustomThemes, allThemes } from "@/kernel/customthemes";
@@ -79,6 +84,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   // getState(), so the subscription has to be explicit.
   const generatedThemes = useCustomThemes((s) => s.themes);
   const scenes = useScenes((s) => s.scenes);
+  const phone = chooseShell(settings.phoneMode, useViewport()) === "mobile";
   const commands = useMemo<Command[]>(() => {
     const out: Command[] = [];
 
@@ -169,6 +175,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         run: () => useScenes.getState().save(`Scene ${new Date().toLocaleString()}`),
       },
       { id: "sys.shortcuts", label: "Show keyboard shortcuts", hint: "? anywhere, or the cheat-sheet binding", group: "System", icon: "keyboard", run: () => bus.emit("shortcuts:open") },
+      { id: "set.scheme", label: resolveTheme(settings).dark ? "Switch to light" : "Switch to dark", hint: "Goes back to the theme of that kind you used last", group: "Appearance", icon: "half", run: toggleScheme },
+      { id: "set.dnd", label: `Do not disturb: turn ${settings.dnd ? "off" : "on"}`, hint: "Notices wait in the bell", group: "System", icon: "bell", run: () => settings.set("dnd", !settings.dnd) },
+      // The phone has its own app switcher, and no top bar to open these from.
+      ...(phone ? [] : [
+        { id: "wm.overview", label: "All windows and desktops", hint: chordKeys(settings.keybinds["window.overview"] ?? "", isMacLike()).join(" ") || undefined, group: "Window", icon: "layout", run: () => bus.emit("shell:overview") },
+        { id: "sys.quick", label: "Quick settings", group: "System", icon: "settings", run: () => bus.emit("shell:quick-settings") },
+      ]),
       { id: "wm.tile", label: "Tile all windows", group: "Window", run: () => wm.tileAll() },
       { id: "wm.cascade", label: "Cascade all windows", group: "Window", run: () => wm.cascadeAll() },
       { id: "wm.minAll", label: "Show desktop (minimize all)", group: "Window", run: () => wm.minimizeAll() },
@@ -202,7 +215,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     }
 
     return out;
-  }, [wm, settings, vfs, q, generatedThemes, scenes]);
+  }, [wm, settings, vfs, q, generatedThemes, scenes, phone]);
 
   const searching = q.trim().length > 1 && inside?.q !== q;
   const results = useMemo<Row[]>(() => {

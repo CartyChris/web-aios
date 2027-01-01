@@ -121,3 +121,36 @@ test("quick settings change the desktop at once, and today shows what the Calend
   await p.shot("desk-today");
   assert.deepEqual(p.errors, []);
 });
+
+test("the dock lists an app's windows, wherever they are", LIMIT, async (t) => {
+  const { p } = await desk(t, ["notes"]);
+  await p.run(() => {
+    const wm = window.__aios.stores.wm.getState(), s = window.__aios.stores.settings.getState();
+    if (!s.dockApps.includes("notes")) s.set("dockApps", [...s.dockApps, "notes"]);
+    const first = wm.windows[0], second = wm.open("notes", { title: "Second notes", icon: first.icon, size: { w: 500, h: 400 } });
+    wm.sendToWorkspace(second, 3);
+  });
+  const icon = '[data-dock] [data-app-id="notes"]';
+  await p.until("the icon", (s) => !!document.querySelector(s), [icon]);
+  const at = await middle(p, icon);
+  await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y - 200 });
+  await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+  await p.until("both windows listed", () => document.querySelectorAll(".dock-peek [data-go]").length === 2);
+  await says(p, ".dock-peek", /desktop 3/);
+  await p.pause(200);
+  await p.shot("dock-windows");
+  // Into the list, without it closing on the way.
+  const row = await p.run(() => { const r = [...document.querySelectorAll(".dock-peek [data-go]")].find((x) => /desktop 3/.test(x.textContent)).getBoundingClientRect(); return { x: r.x + 40, y: r.y + r.height / 2 }; });
+  await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y });
+  await p.pause(400);
+  for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, x: row.x, y: row.y, button: "left", clickCount: 1 });
+  await p.until("desktop 3", () => window.__aios.stores.wm.getState().activeWorkspace === 3);
+  await p.until("the list to go", () => !document.querySelector(".dock-peek"));
+  // The same with the keyboard: up from the icon, and Escape goes back to it.
+  await p.run((s) => document.querySelector(s).focus(), icon);
+  await p.key("ArrowUp");
+  await p.until("the cursor in the list", () => document.activeElement?.closest(".dock-peek") !== null);
+  await p.key("Escape");
+  await p.until("the cursor on the icon", (s) => document.activeElement === document.querySelector(s) && !document.querySelector(".dock-peek"), [icon]);
+  assert.deepEqual(p.errors, []);
+});

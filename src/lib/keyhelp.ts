@@ -94,6 +94,7 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
   { where: "Anywhere", keys: "mod+alt+1", what: "Apply tiling layout 1 (1 to 7)" },
   { where: "Anywhere", keys: "mod+shift+`", what: "Cycle windows backwards" },
   { where: "Anywhere", keys: "shift+f10", what: "Open the context menu for the focused item (or the Menu key)" },
+  { where: "Dock", keys: "up", what: "List an app's windows, from its icon; resting the mouse on it does too" },
   { where: "Menus", keys: "up / down / home / end", what: "Move through a context menu; type a letter to jump" },
   { where: "Menus", keys: "escape", what: "Close a menu or dialog" },
   { where: "Terminal", keys: "up / down", what: "Walk command history (kept across reloads)" },

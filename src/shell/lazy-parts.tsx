@@ -15,6 +15,7 @@ import type { Overview as OverviewFn } from "./Overview";
 import type { SwitcherHud as SwitcherHudFn } from "./SwitcherHud";
 import type { SnapRest as SnapRestFn } from "./SnapMenu";
 import type { QuickSettings as QuickSettingsFn } from "./QuickSettings";
+import type { DockPeek as DockPeekFn } from "./DockPeek";
 import type { PinPicker as PinPickerFn } from "./PinPicker";
 import type { TodayPanel as TodayPanelFn } from "./today";
 
@@ -55,6 +56,7 @@ export const SnapRest = lazyPart<ComponentProps<typeof SnapRestFn>>(() => import
 export const QuickSettings = lazyPart<ComponentProps<typeof QuickSettingsFn>>(() => import("./QuickSettings").then((m) => ({ default: m.QuickSettings })));
 export const TodayPanel = lazyPart<ComponentProps<typeof TodayPanelFn>>(() => import("./today").then((m) => ({ default: m.TodayPanel })));
 
+export const DockPeek = lazyPart<ComponentProps<typeof DockPeekFn>>(() => import("./DockPeek").then((m) => ({ default: m.DockPeek })));
 export const PhoneToday = lazyPart<object>(() => import("./today").then((m) => ({ default: m.PhoneToday })));
 
 const Pin = lazyPart<ComponentProps<typeof PinPickerFn>>(() => import("./PinPicker").then((m) => ({ default: m.PinPicker })));
@@ -83,6 +85,6 @@ export function PetLayer() {
 export const PRELOAD_DELAY_MS = 4000;
 export function preloadShellParts(): () => void {
   let stop = () => {};
-  const t = setTimeout(() => { stop = whenIdle(() => { for (const p of [Palette.preload, LauncherPart.preload, Sheet.preload, ModelPicker.preload, Overview.preload, SwitcherHud.preload, QuickSettings.preload, TodayPanel.preload, preloadAiosChat]) void p().catch(() => {}); }); }, PRELOAD_DELAY_MS);
+  const t = setTimeout(() => { stop = whenIdle(() => { for (const p of [Palette.preload, LauncherPart.preload, Sheet.preload, ModelPicker.preload, Overview.preload, SwitcherHud.preload, DockPeek.preload, QuickSettings.preload, TodayPanel.preload, preloadAiosChat]) void p().catch(() => {}); }); }, PRELOAD_DELAY_MS);
   return () => { clearTimeout(t); stop(); };
 }
