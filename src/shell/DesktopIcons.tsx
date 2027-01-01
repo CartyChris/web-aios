@@ -176,7 +176,7 @@ export function DesktopIcons({ topInset }: { topInset: number }) {
         entries: [
           { id: "open", label: count > 1 ? `Open ${count} items` : "Open", icon: "app",
             run: () => activate(ids) },
-          { id: "rename", label: "Rename", icon: "name", disabled: count > 1, run: () => setRenaming(hit) },
+          { id: "rename", label: "Rename", icon: "wand", disabled: count > 1, run: () => setRenaming(hit) },
           { id: "remove", label: count > 1 ? `Remove ${count} from desktop` : "Remove from desktop", icon: "trash", danger: true,
             run: () => { useSettings.getState().removeDesktopItems(ids); setSelected([]); } },
           ...clean,

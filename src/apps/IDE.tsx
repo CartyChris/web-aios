@@ -38,7 +38,7 @@ interface Snapshot { id: string; path: string; content: string; label: string; t
 
 const SAMPLES: { label: string; icon: string; file: string; pane?: "preview" | "console"; text: string }[] = [
   {
-    label: "Web page", icon: "globe", file: "page.html", pane: "preview",
+    label: "Web page", icon: "browser", file: "page.html", pane: "preview",
     text: `<!doctype html>
 <meta charset="utf-8">
 <title>Hello</title>

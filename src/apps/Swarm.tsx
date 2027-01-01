@@ -12,6 +12,8 @@ import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { costLabel } from "@/lib/ai-cost";
 import { Markdown, CopyButton, ErrorNote, Tabs, Slider, Toggle } from "./_ui";
+import { LookFirst } from "./_look";
+import { foundLine, readLooks } from "@/lib/gather";
 import {
   floorFor, judgeSwarm, validateSwarmDod, profilesForFormation, bidRequestFor, rankAgents, skillsFor,
   type SwarmSnapshot,
@@ -261,6 +263,7 @@ export default function Swarm({}: AppProps) {
   const [agents, setAgents] = useState<Agent[]>(() => materialise(FORMATIONS[0]));
   const [runs, setRuns] = useState<Record<string, AgentRun>>({});
   const [synthesis, setSynthesis] = useState("");
+  const [gathered, setGathered] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [concurrency, setConcurrency] = useState(3);
@@ -368,6 +371,19 @@ export default function Swarm({}: AppProps) {
     const results: Array<{ agent: Agent; text: string }> = [];
     let stoppedForBudget = false;
 
+    // Looked up once, before the first wave, so that every agent argues from the same facts.
+    let asked = question;
+    setGathered("");
+    const looks = readLooks(settings.ai.lookFirst);
+    if (looks.length) {
+      setGathered("Looking things up...");
+      try {
+        const g = await (await import("@/kernel/gather")).gather(question, looks, ctrl.signal);
+        if (g.text) asked = `${question}\n\n---\n${g.text}\n---`;
+        setGathered(foundLine(g));
+      } catch { setGathered(""); setBusy(false); abortRef.current = null; return; }
+    }
+
     // Waves, not one flat pool. Everything inside a wave runs concurrently;
     // the next wave starts when the one before it finishes, which is what
     // lets an agent read another agent's work. A roster where nothing depends
@@ -413,7 +429,7 @@ export default function Swarm({}: AppProps) {
       // the supervisor's notes and everything the run has produced so far.
       const mode: ContextMode = agent.contextMode ?? defaultContext;
       const ctx = buildAgentContext({
-        mode, question, supervisor: supervisorNotes, declaredBlock: inherited,
+        mode, question: asked, supervisor: supervisorNotes, declaredBlock: inherited,
         allPrior: prior.slice(), declaredIds: agent.dependsOn,
       });
       setRuns((r) => ({ ...r, [agent.id]: { ...r[agent.id], agentId: agent.id, status: "running", output: "", contextMode: mode, inheritedChars: ctx.inheritedChars } }));
@@ -476,7 +492,7 @@ export default function Swarm({}: AppProps) {
       if (doSynthesis && results.length > 1 && !ctrl.signal.aborted) {
         const transcript = results.map((r) => `### ${r.agent.name}\n_Brief: ${r.agent.role}_\n\n${r.text}`).join("\n\n---\n\n");
         const res = await ask({
-          messages: [{ role: "user", content: `Question:\n${question}\n\n---\n\nAgent responses:\n\n${transcript}` }],
+          messages: [{ role: "user", content: `Question:\n${asked}\n\n---\n\nAgent responses:\n\n${transcript}` }],
           system: SYNTH_PROMPT,
           maxTokens: 2000,
           signal: ctrl.signal,
@@ -629,6 +645,8 @@ export default function Swarm({}: AppProps) {
               rows={3}
               className="os-input mb-2 resize-none"
             />
+            <LookFirst className="mb-2" />
+            {gathered && <p className="mb-2 text-[11.5px] text-[var(--os-muted)]" role="status">{gathered}</p>}
             <div className="flex flex-wrap items-center gap-1.5">
               {busy ? (
                 <button className="os-btn" onClick={() => abortRef.current?.abort()}>◼ Stop swarm</button>

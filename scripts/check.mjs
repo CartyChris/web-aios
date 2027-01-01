@@ -67,7 +67,7 @@ const lineAt = (src, index) => src.slice(0, index).split("\n").length;
       if (!known.has(m[1])) problems.push(`${rel(f)}:${lineAt(src, m.index)} — <Icon name="${m[1]}"> is not in the icon set`);
     }
     // Registry and catalogue entries name their glyph as a bare string.
-    for (const m of src.matchAll(/^\s*icon:\s*["']([^"']+)["']/gm)) {
+    for (const m of src.matchAll(/(?:^\s*|[{,]\s*)icon:\s*["']([^"']+)["']/gm)) {
       if (!m[1]) continue;
       checked++;
       if (!known.has(m[1])) problems.push(`${rel(f)}:${lineAt(src, m.index)} — icon: "${m[1]}" is not in the icon set`);

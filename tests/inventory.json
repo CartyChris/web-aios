@@ -216,6 +216,7 @@
   "baseUrls",
   "budgetUsd",
   "keys",
+  "lookFirst",
   "maxTokens",
   "model",
   "provider",

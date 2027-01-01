@@ -21,6 +21,7 @@ import {
   MAX_AGENT_STEPS, trimScreens, agentSystemPrompt, parseAgentReply, needsApproval, describeCall, resultLimit, usedScreen,
   buildIcs, eventsFromArgs, mailtoLink, slug, clip, parsePanel, webSendPrompt, CONTEXT_MARK, DENIED, type Panel,
 } from "@/lib/aios-agent";
+import { toolWords } from "@/lib/tool-words";
 import { isDayTool } from "@/lib/day-tool-spec";
 import { liveAnswer } from "@/shell/aios-live";
 import { visibleText } from "@/lib/private-gate";
@@ -515,7 +516,7 @@ export async function runAiosAgent(prompt: string, context?: { label: string; te
       }
       onScreen ||= isOperatorTool(parsed.tool);
       const what = await callQuestion(parsed.tool, parsed.args);
-      say({ role: "tool", text: what === parsed.tool ? `Running ${what}` : what });
+      say({ role: "tool", text: what === parsed.tool ? visibleText(toolWords(parsed.tool, parsed.args)) : what });
       checkpoint(step, { tool: parsed.tool, args: parsed.args, what });
       let result: ToolResult;
       // A read-only web call can still carry data out (webSendPrompt): then it asks too.

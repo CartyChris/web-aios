@@ -13,6 +13,7 @@ import {
   heldElsewhere, packLoopCheckpoint, parseLoopBeat, parseLoopCheckpoint, withBeat, MAX_LOOP_CHECKPOINT,
   type LoopBeat, type LoopCheckpoint, type LoopInputs,
 } from "@/lib/loop-resume";
+import { foundLine, readLooks } from "@/lib/gather";
 import { uid } from "@/lib/format";
 import { costLabel } from "@/lib/ai-cost";
 
@@ -211,8 +212,16 @@ async function run(inputs: LoopInputs, offered: LoopCheckpoint | null, windowId?
 
   let stopped = false;
   try {
+    const looks = offered ? [] : readLooks(useSettings.getState().ai.lookFirst);
+    if (looks.length) {
+      set({ phase: "Looking things up" });
+      const { gather } = await import("./gather");
+      const g = await gather(inputs.objective, looks, ctrl.signal);
+      inputs = { ...inputs, material: g.text };
+      set({ inputs, note: foundLine(g) });
+    }
     const res = await runAgentLoop({
-      objective: inputs.objective,
+      objective: inputs.objective, material: inputs.material,
       maxIters: inputs.maxIters,
       priceCapUsd: inputs.priceCapUsd,
       judge: judge.model ? { provider, model: judge.model, plansFirst: judge.plansFirst, finalPass: judge.finalPass } : undefined,

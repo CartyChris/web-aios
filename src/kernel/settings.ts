@@ -163,6 +163,8 @@ export interface AISettings {
   backups: Array<{ provider: string; model: string }>;
   /** Whether what is in the Memory Vault goes along with a question, in every app that speaks as the assistant. */
   useMemories: boolean;
+  /** Where an agent without tools looks before it starts: web, files, memories. Empty: nowhere. */
+  lookFirst: string[];
   streaming: boolean;
   /** Hard ceiling so a runaway swarm cannot silently burn a budget. */
   budgetUsd: number;
@@ -291,6 +293,7 @@ const DEFAULTS: Settings = {
     webAccess: true,
     backups: [],
     useMemories: false,
+    lookFirst: [],
   },
 };
 

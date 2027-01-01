@@ -9,6 +9,10 @@ import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { Markdown, CopyButton, ErrorNote, Tabs, Empty, Spinner, Starters } from "./_ui";
+import { useSettings } from "@/kernel/settings";
+import { bus } from "@/kernel/bus";
+import { LookFirst } from "./_look";
+import { foundLine, readLooks } from "@/lib/gather";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
 import { useJobs } from "@/kernel/jobs";
@@ -49,6 +53,8 @@ export interface Stage {
 export interface Plan {
   id: string;
   goal: string;
+  /** What was looked up before planning: every stage reads it. */
+  material?: string;
   stages: Stage[];
   createdAt: number;
   updatedAt: number;
@@ -57,7 +63,7 @@ export interface Plan {
 interface DeepWorkState {
   plans: Plan[];
   activeId: string | null;
-  newPlan: (goal: string) => string;
+  newPlan: (goal: string, material?: string) => string;
   removePlan: (id: string) => void;
   setActive: (id: string) => void;
   setStages: (planId: string, stages: Stage[]) => void;
@@ -87,10 +93,10 @@ export const useDeepWork = create<DeepWorkState>()(
       interrupted: 0,
       clearInterrupted: () => set({ interrupted: 0 }),
 
-      newPlan: (goal) => {
+      newPlan: (goal, material) => {
         const id = uid("plan");
         set((s) => ({
-          plans: [{ id, goal, stages: [], createdAt: Date.now(), updatedAt: Date.now() }, ...s.plans],
+          plans: [{ id, goal, ...(material ? { material } : {}), stages: [], createdAt: Date.now(), updatedAt: Date.now() }, ...s.plans],
           activeId: id,
         }));
         return id;
@@ -227,10 +233,19 @@ export default function DeepWork({}: AppProps) {
     setBusy("Planning…");
     setError(null);
     try {
-      const res = await ask({ messages: [{ role: "user", content: g }], system: PLAN_PROMPT, maxTokens: 2200 });
+      const looks = readLooks(useSettings.getState().ai.lookFirst);
+      let material = "";
+      if (looks.length) {
+        setBusy("Looking things up…");
+        const found = await (await import("@/kernel/gather")).gather(g, looks);
+        material = found.text;
+        bus.emit("notify", { title: foundLine(found), kind: "info" });
+        setBusy("Planning…");
+      }
+      const res = await ask({ messages: [{ role: "user", content: material ? `${g}\n\n---\n${material}\n---` : g }], system: PLAN_PROMPT, maxTokens: 2200 });
       const parsed = extractArray(res.text);
       if (!parsed) throw new Error("The model did not return parseable JSON. Try again, or write the stages by hand.");
-      const planId = dw.newPlan(g);
+      const planId = dw.newPlan(g, material);
       dw.setStages(
         planId,
         parsed.map((raw, i) => ({
@@ -279,7 +294,7 @@ export default function DeepWork({}: AppProps) {
         const res = await ask({
           messages: [{
             role: "user",
-            content: `Overall goal: ${plan.goal}\n\n${prior ? `Completed stages:\n${prior}\n\n` : ""}Current stage: ${stage.title}\nIntent: ${stage.intent}\n\nThis stage must satisfy:\n${gateText || "(no gates defined)"}\n\nProduce the stage's output.`,
+            content: `Overall goal: ${plan.goal}\n\n${plan.material ? `---\n${plan.material}\n---\n\n` : ""}${prior ? `Completed stages:\n${prior}\n\n` : ""}Current stage: ${stage.title}\nIntent: ${stage.intent}\n\nThis stage must satisfy:\n${gateText || "(no gates defined)"}\n\nProduce the stage's output.`,
           }],
           system: "You execute one stage of a plan. Produce the actual artifact this stage calls for — not a description of it. At the end, state plainly for each gate whether the work satisfies it and what the observable evidence is. If a gate cannot be satisfied, say so rather than claiming success.",
           maxTokens: STAGE_MAX_TOKENS,
@@ -383,6 +398,7 @@ export default function DeepWork({}: AppProps) {
             rows={3}
             className="os-input mb-1.5 resize-none text-[12px]"
           />
+          <LookFirst className="mb-1.5" />
           <button className="os-btn w-full !py-1 text-[11px]" data-variant="primary" onClick={generate} disabled={!goal.trim() || !!busy}>
             {busy === "Planning…" ? "Planning…" : "Generate plan"}
           </button>

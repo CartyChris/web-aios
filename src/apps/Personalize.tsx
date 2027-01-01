@@ -403,6 +403,7 @@ export default function Personalize({ win, args }: AppProps) {
               {pick("Interface sounds", c.uiSounds, UI_SOUNDS, (v) => setC({ uiSounds: v }))}
               {c.uiSounds !== "off" && <Slider label="Sound volume" value={c.uiVolume} min={0} max={1} step={0.05} onChange={(v) => setC({ uiVolume: v })} format={(v) => `${Math.round(v * 100)}%`} />}
               <div className="os-card mt-3 !p-2.5">
+                <Toggle label="Match the device" checked={s.followSystemTheme} onChange={(v) => { s.set("followSystemTheme", v); if (v) setC({ autoTheme: { ...c.autoTheme, on: false } }); }} hint="Light when this device is light, dark when it is dark." />
                 <Toggle label="Switch theme for day and night" checked={c.autoTheme.on} onChange={(v) => setC({ autoTheme: { ...c.autoTheme, on: v, ...(v && c.autoTheme.day === c.autoTheme.night ? { day: s.themeId } : {}) } })} hint="Checked every minute, using this device's clock." />
                 {c.autoTheme.on && (
                   <div className="mt-2 grid gap-1.5 text-[11.5px] sm:grid-cols-2">
@@ -477,6 +478,7 @@ export default function Personalize({ win, args }: AppProps) {
               </div>
               <div className="mt-3">
                 <Toggle label="Edge snapping" checked={s.snapEnabled} onChange={(v) => s.set("snapEnabled", v)} hint="Drag a window to a screen edge to tile it." />
+                <Toggle label="Offer the other half" checked={s.snapAssist} onChange={(v) => s.set("snapAssist", v)} hint="After a window is snapped, the others are offered for the space beside it." />
                 <Toggle label="Focus follows mouse" checked={s.focusFollowsMouse} onChange={(v) => s.set("focusFollowsMouse", v)} />
                 <Toggle label="Top bar" checked={s.topBarVisible} onChange={(v) => s.set("topBarVisible", v)} />
                 <Toggle label="Desktop icons" checked={s.showDesktopIcons} onChange={(v) => s.set("showDesktopIcons", v)} />

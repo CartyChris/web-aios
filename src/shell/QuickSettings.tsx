@@ -22,7 +22,7 @@ export function QuickSettings({ onClose }: { onClose: () => void }) {
   const go = (appId: string, args?: Record<string, unknown>) => { bus.emit("app:open", { appId, args }); onClose(); };
   const tiles: Array<{ id: string; icon: string; label: string; on: boolean; run: () => void; note?: string }> = [
     { id: "dark", icon: "half", label: "Dark", on: dark, run: toggleScheme },
-    { id: "auto", icon: "monitor", label: "Match device", on: s.followSystemTheme, run: () => s.set("followSystemTheme", !s.followSystemTheme) },
+    { id: "auto", icon: "monitor", label: "Match device", on: s.followSystemTheme, run: () => s.patch({ followSystemTheme: !s.followSystemTheme, ...(s.followSystemTheme ? {} : { customize: { ...s.customize, autoTheme: { ...s.customize.autoTheme, on: false } } }) }) },
     { id: "dnd", icon: "bell", label: "Do not disturb", on: s.dnd, run: () => s.set("dnd", !s.dnd) },
     { id: "web", icon: "network", label: "AI web access", on: s.ai.webAccess, run: () => s.setAI("webAccess", !s.ai.webAccess) },
     { id: "motion", icon: "sparkles", label: "Animations", on: s.motion, run: () => s.set("motion", !s.motion) },

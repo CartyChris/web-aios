@@ -17,6 +17,7 @@ import type { AppProps } from "@/kernel/types";
 import { uid, download } from "@/lib/format";
 import { costLabel } from "@/lib/ai-cost";
 import { Markdown, CopyButton, ErrorNote, Empty, Spinner, Slider, Starters } from "./_ui";
+import { LookFirst } from "./_look";
 import { cn } from "@/lib/cn";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -162,6 +163,7 @@ export default function Loop({ win }: AppProps) {
           className="os-input mb-2 resize-y text-[11.5px]"
           aria-label="Definition of done"
         />
+        <LookFirst className="mb-2" />
         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
           <label className="flex items-center gap-1.5" title="If the judges pass a result before the last round, stop there. Off runs every round, each improving on the last passing version.">
             <input type="checkbox" checked={prefs.stopOnPass} onChange={(e) => prefs.set({ stopOnPass: e.target.checked })} /> Stop when the definition of done is met

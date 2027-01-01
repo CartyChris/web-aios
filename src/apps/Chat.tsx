@@ -467,7 +467,7 @@ export default function Chat({ args, win }: AppProps) {
         { id: "copy", label: "Copy message", icon: "copy", run: () => { void navigator.clipboard?.writeText(turn.content).catch(() => {}); } },
       ];
       if (turn.role === "assistant") entries.push({ id: "regen", label: "Regenerate", icon: "refresh", disabled: b, run: () => regen(turn.id) });
-      if (turn.role === "user") entries.push({ id: "edit", label: "Edit and resend", icon: "name", disabled: b, run: () => setEditing({ id: turn.id, text: turn.content }) });
+      if (turn.role === "user") entries.push({ id: "edit", label: "Edit and resend", icon: "wand", disabled: b, run: () => setEditing({ id: turn.id, text: turn.content }) });
       entries.push({ id: "branch", label: "Branch from here", icon: "layers", run: () => br(turn.id) });
       return { id: "chat", entries };
     });

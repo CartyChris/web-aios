@@ -41,6 +41,10 @@ export async function startModel(t, rules) {
     asked: [],
     /** The model each request named, as it arrived here. */
     names: [],
+    /** What each request said, whole. */
+    bodies: [],
+    /** Given a request, a [status, words] to refuse it with, or nothing to let it through. */
+    refuse: null,
     delay: 0,
     /** Given the last message, whether to keep the answer back until release(). */
     hold: null,
@@ -64,7 +68,9 @@ export async function startModel(t, rules) {
     for await (const c of req) body += c;
     const asks = req.method === "POST" ? JSON.parse(body) : null;
     if (asks) {
-      model.names.push(asks.model);
+      model.names.push(asks.model); model.bodies.push(asks);
+      const no = model.refuse?.(asks);
+      if (no) { res.writeHead(no[0], { "content-type": "application/json", "access-control-allow-origin": "*" }); res.end(JSON.stringify({ error: { message: no[1] } })); return; }
       if (model.delay) await new Promise((r) => setTimeout(r, model.delay));
       if (!res.destroyed && model.hold?.(asks.messages.at(-1).content)) {
         await new Promise((go) => {
