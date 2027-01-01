@@ -158,6 +158,11 @@ export interface AISettings {
   temperature: number;
   maxTokens: number;
   systemPrompt: string;
+  /** Asked in this order when the model above does not answer. Empty until someone fills it: what
+   *  is asked goes to these providers too. */
+  backups: Array<{ provider: string; model: string }>;
+  /** Whether what is in the Memory Vault goes along with a question, in every app that speaks as the assistant. */
+  useMemories: boolean;
   streaming: boolean;
   /** Hard ceiling so a runaway swarm cannot silently burn a budget. */
   budgetUsd: number;
@@ -284,6 +289,8 @@ const DEFAULTS: Settings = {
     budgetUsd: 10,
     spentUsd: 0,
     webAccess: true,
+    backups: [],
+    useMemories: false,
   },
 };
 

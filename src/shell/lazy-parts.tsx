@@ -53,6 +53,8 @@ export const SnapRest = lazyPart<ComponentProps<typeof SnapRestFn>>(() => import
 export const QuickSettings = lazyPart<ComponentProps<typeof QuickSettingsFn>>(() => import("./QuickSettings").then((m) => ({ default: m.QuickSettings })));
 export const TodayPanel = lazyPart<ComponentProps<typeof TodayPanelFn>>(() => import("./today").then((m) => ({ default: m.TodayPanel })));
 
+export const PhoneToday = lazyPart<object>(() => import("./today").then((m) => ({ default: m.PhoneToday })));
+
 export const CommandPalette = Palette;
 export const Launcher = LauncherPart;
 export const ShortcutSheet = Sheet;

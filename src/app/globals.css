@@ -872,3 +872,8 @@ select.os-input:not([multiple], [size]) {
 .code-under > div > div::before { content: counter(line); position: absolute; left: -50px; width: 38px; text-align: right; font-size: 10.5px; color: var(--os-muted); opacity: 0.75; }
 .code-under .now { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: -50px 0 0 color-mix(in srgb, var(--accent) 8%, transparent); }
 .code-under .now::before { opacity: 1; color: var(--text); }
+
+/* ── What an app's icon says about its work ────────────────────────────────── */
+.job-needs { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; display: grid; place-items: center; padding: 0 4px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--warn); color: #201400; border: 2px solid var(--panel-solid); box-sizing: content-box; }
+.job-busy { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; background: var(--panel-solid); animation: os-spin 1.1s linear infinite; }
+.motion-off .job-busy { animation: none; border-right-color: var(--accent); }

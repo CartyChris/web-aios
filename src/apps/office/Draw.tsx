@@ -305,7 +305,7 @@ export default function Draw({ args, win }: AppProps) {
             {connectFrom && byId.get(connectFrom) && (() => { const s = byId.get(connectFrom)!; return <rect x={s.x - 4} y={s.y - 4} width={s.w + 8} height={s.h + 8} fill="none" stroke="#10b981" strokeWidth={2 / view.z} pointerEvents="none" />; })()}
           </svg>
           {tool === "connector" && <div className="pointer-events-none absolute left-2 top-2 rounded bg-black/60 px-2 py-0.5 text-[11px] text-white">{connectFrom ? "Now click the shape to connect to" : "Click the first shape"}</div>}
-          {!shapes.length && <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[13px] text-black/50">Pick a tool and drag on the canvas, or ask the assistant for a diagram.</div>}
+          {!shapes.length && <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-10 text-center text-[13px] text-black/55">Pick a tool and drag on the canvas, or ask the assistant for a diagram.</div>}
           {editingText && byId.get(editingText) && (
             <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 gap-1 rounded border border-[var(--border)] p-1 shadow-xl" style={{ background: "var(--panel-solid)" }}>
               <textarea autoFocus className="os-input w-64 text-[12px]" defaultValue={byId.get(editingText)!.text ?? ""} aria-label="Shape text"

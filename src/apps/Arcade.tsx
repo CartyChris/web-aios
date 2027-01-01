@@ -603,7 +603,7 @@ function Secrets() {
       <div className="mb-3 flex items-center gap-2">
         <Icon name="trophy" size={16} style={{ color: "var(--accent)" }} />
         <span className="text-[13px] font-medium">{found} of {EGGS.length} found</span>
-        <div className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-black/25">
+        <div className="h-1.5 min-w-24 flex-1 overflow-hidden rounded-full bg-[var(--os-wash-3)]">
           <div className="h-full rounded-full transition-all" style={{ width: `${(found / EGGS.length) * 100}%`, background: "var(--accent)" }} />
         </div>
         {found > 0 && <button className="os-btn !py-0.5 text-[10.5px]" onClick={() => eggs.reset()}>Forget them</button>}

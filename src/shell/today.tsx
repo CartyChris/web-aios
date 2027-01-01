@@ -101,6 +101,19 @@ export function TodayWidget() {
   );
 }
 
+/** The day on a phone's first page, under the apps: what is next, and a question to ask. */
+export function PhoneToday() {
+  const now = useNow(60_000);
+  const day = useMemo(() => startOf(new Date(now)), [now]);
+  return (
+    <div className="glass mt-5 grid gap-1.5 rounded-[20px] p-3" data-phone-today>
+      <div className="flex items-center text-[13px] font-semibold"><span className="flex-1">{day.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}</span><button className="px-1 text-[12px] font-normal text-[var(--os-muted)]" onClick={() => open("desk")}>Desk</button></div>
+      <DayList day={day} now={now} max={2} empty="Nothing planned today." />
+      <div className="h-10 border-t border-[var(--border)] pt-1.5"><AskWidget /></div>
+    </div>
+  );
+}
+
 /** A question for AIOS Chat, from the desktop. */
 export function AskWidget() {
   const [q, setQ] = useState("");

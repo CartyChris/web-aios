@@ -330,7 +330,7 @@ export default function Chat({ args, win }: AppProps) {
       });
       chat.addTurn(threadId, {
         id: assistantId, role: "assistant", content: res.text, reasoning: res.reasoning || streamRef.current.reasoning || undefined,
-        model: usedModel, ms: res.ms, ...used, ts: Date.now(),
+        model: res.answeredBy?.model ?? usedModel, ms: res.ms, ...used, ts: Date.now(),
       });
     } catch (e) {
       if ((e as Error).name === "AbortError") {
@@ -876,6 +876,7 @@ function TurnView({ turn, streaming, busy, found, onRetry, onRegenerate, onEdit,
             {turn.ms !== undefined && <span>{(turn.ms / 1000).toFixed(1)}s</span>}
             {turn.costUsd !== undefined && turn.costUsd > 0 && <span>{costLabel({ costUsd: turn.costUsd, priceKnown: !turn.priceUnknown })}</span>}
             <CopyButton text={turn.content} label="Copy" className="!px-1.5 !py-0 !text-[10px]" />
+            <button className="os-btn !px-1.5 !py-0 !text-[10px]" title="Keep the start of this message in Memory Vault" onClick={() => void remember(turn.content)}>Remember</button>
             {onRetry && <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={onRetry} disabled={busy}>Resend</button>}
             {onEdit && <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={onEdit} disabled={busy}>Edit</button>}
             {onRegenerate && <button className="os-btn !px-1.5 !py-0 !text-[10px]" onClick={onRegenerate} disabled={busy}>Regenerate</button>}
@@ -891,4 +892,13 @@ function TurnView({ turn, streaming, busy, found, onRetry, onRegenerate, onEdit,
 export function threadToMarkdown(thread: Thread, personas: Persona[]): string {
   const persona = personas.find((p) => p.id === thread.personaId);
   return threadMarkdown(thread, { persona: persona?.name ?? thread.personaId, exportedAt: new Date().toISOString(), model: thread.model });
+}
+
+/** Keep a message as a memory. The vault is loaded only now. */
+async function remember(text: string) {
+  const { useVault } = await import("@/kernel/vault");
+  const kept = text.replace(/\s+/g, " ").trim().slice(0, 400);
+  if (!kept) return;
+  const id = useVault.getState().add({ text: kept, kind: "note", tags: ["chat"] });
+  bus.emit("notify", { title: "Kept in Memory Vault", body: kept.slice(0, 120), kind: "success", target: { appId: "vault", args: { id } } });
 }

@@ -212,6 +212,7 @@
   "windowOpacity"
  ],
  "AI settings": [
+  "backups",
   "baseUrls",
   "budgetUsd",
   "keys",
@@ -222,6 +223,7 @@
   "streaming",
   "systemPrompt",
   "temperature",
+  "useMemories",
   "webAccess"
  ],
  "window commands": [

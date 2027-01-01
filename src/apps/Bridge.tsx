@@ -137,7 +137,7 @@ export default function Bridge({ args }: AppProps) {
                   <li>
                     <div className="mb-1"><b>1.</b> In a terminal on this computer (Node 18 or later), run:</div>
                     <div className="flex items-center gap-1.5">
-                      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded bg-black/30 px-2 py-1 text-[11px]" data-install-cmd>{installCmd}</code>
+                      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded bg-[var(--os-wash-2)] px-2 py-1 text-[11px]" data-install-cmd>{installCmd}</code>
                       <CopyButton text={installCmd} label="Copy" />
                     </div>
                     <div className="mt-1 text-[11px] text-[var(--muted)]">Windows PowerShell: <code>{winCmd}</code> (terminals need macOS or Linux).</div>

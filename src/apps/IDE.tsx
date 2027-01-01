@@ -495,7 +495,7 @@ function FileStudio({ win, args, onProject }: AppProps & { onProject: () => void
         </div>
 
         {!active ? (
-          <Empty icon="app" title="No file open" body="Pick a file on the left, or start one here. Everything is kept in Files, where Notes and the Terminal see it too." action={<Starters items={[...SAMPLES.map((x) => ({ label: x.label, icon: x.icon, run: () => sample(x) })), { label: "Open from GitHub", icon: "link", run: onProject }]} />} />
+          <Empty icon="ide" title="No file open" body="Open a file from the list, or start one here. Everything is kept in Files, where Notes and the Terminal see it too." action={<Starters items={[...SAMPLES.map((x) => ({ label: x.label, icon: x.icon, run: () => sample(x) })), { label: "Open from GitHub", icon: "link", run: onProject }]} />} />
         ) : (
           <>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-1.5">

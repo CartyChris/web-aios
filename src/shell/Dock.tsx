@@ -6,7 +6,10 @@ import { useSettings } from "@/kernel/settings";
 import { getApp } from "@/kernel/registry";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/shell/icons";
+import { JobMark } from "./JobMark";
 import { useViewport } from "@/lib/useViewport";
+import { useJobs } from "@/kernel/jobs";
+import { badges, type Badge } from "@/lib/job-badges";
 
 /** Below this width the minimized-windows tray is folded into the dock:
  *  drawn separately above it, it read as a second, smaller dock on phones. */
@@ -22,6 +25,7 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
   const barRef = useRef<HTMLDivElement>(null);
   const vp = useViewport();
   const narrow = vp.w < NARROW_DOCK;
+  const jobs = useJobs((s) => s.jobs), marks = badges(jobs);
 
   if (dockPosition === "hidden") return null;
   const minimized = narrow ? wm.windows.filter((w) => w.state === "minimized" && (w.pinned || w.workspace === wm.activeWorkspace)) : [];
@@ -33,7 +37,8 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
   const running = new Set(
     wm.windows.filter((w) => w.pinned || w.workspace === wm.activeWorkspace).map((w) => w.appId),
   );
-  const hiddenAway = dockAutohide && !peek;
+  // Something that waits for an answer is worth showing the dock for.
+  const hiddenAway = dockAutohide && !peek && ![...marks.values()].some((b) => b.needs);
 
   // Magnification follows the pointer itself, not "which icon is hovered", and is written
   // straight to the elements: a re-render of the dock per pointer move is what made it steppy.
@@ -115,6 +120,7 @@ export function Dock({ onLauncher }: { onLauncher: () => void }) {
               icon={app.icon}
               accent={app.accent}
               running={running.has(id)}
+              badge={marks.get(id)}
               active={wm.windows.some((w) => w.appId === id && w.id === wm.focused)}
               // A dot per workspace this app is open on, so "it is running,
               // just not here" is visible rather than puzzling.
@@ -189,17 +195,18 @@ interface DockButtonProps extends React.HTMLAttributes<HTMLButtonElement> {
   active: boolean;
   /** Open on another workspace, not this one. */
   elsewhere?: boolean;
+  badge?: Badge;
   showLabel: boolean;
   vertical: boolean;
   draggable?: boolean;
 }
 
-function DockButton({ label, icon, accent, running, active, elsewhere, showLabel, vertical, ...rest }: DockButtonProps) {
+function DockButton({ label, icon, accent, running, active, elsewhere, badge, showLabel, vertical, ...rest }: DockButtonProps) {
   return (
     <button
       {...rest}
       title={label}
-      aria-label={label}
+      aria-label={badge?.needs ? `${label}, ${badge.needs} waiting for you` : badge?.busy ? `${label}, working` : label}
       className="group relative grid shrink-0 place-items-center rounded-[var(--os-icon-radius,calc(var(--radius)*0.8))] transition-transform active:brightness-125"
       style={{
         width: "var(--dock-size)",
@@ -214,6 +221,7 @@ function DockButton({ label, icon, accent, running, active, elsewhere, showLabel
       }}
     >
       <Icon name={icon} size={24} style={{ width: "calc(var(--dock-size) * 0.46)", height: "calc(var(--dock-size) * 0.46)" }} />
+      <JobMark badge={badge} />
       {showLabel && <span className="mt-0.5 max-w-full truncate px-1 text-[11px] text-[var(--muted)]">{label}</span>}
       {running && (
         <span

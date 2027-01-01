@@ -37,7 +37,7 @@ export function OperatorSwitch({ compact }: { compact?: boolean }) {
             <div className="mt-2">
               <p className="mb-1">Started from the Agent Console, Claude Code and Codex are connected for you. Elsewhere, add it once per pairing, with the token the bridge printed:</p>
               <div className="flex items-start gap-1.5">
-                <code className="min-w-0 flex-1 break-all rounded bg-black/25 p-2 text-[11px]">{add}</code>
+                <code className="min-w-0 flex-1 break-all rounded bg-[var(--os-wash-2)] p-2 text-[11px]">{add}</code>
                 <button className="os-btn !py-1 text-[11px]" onClick={() => { void navigator.clipboard.writeText(add).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}><Icon name={copied ? "check" : "copy"} size={12} /> {copied ? "Copied" : "Copy"}</button>
               </div>
             </div>

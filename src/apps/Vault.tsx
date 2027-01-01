@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVault } from "@/kernel/vault";
+import { useSettings } from "@/kernel/settings";
 import { bus } from "@/kernel/bus";
 import { ask } from "@/lib/useAI";
 import type { AppProps } from "@/kernel/types";
@@ -45,6 +46,7 @@ export default function Vault({ args, win }: AppProps) {
     return [...out].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.ts - a.ts);
   }, [vault.memories, filter, q]);
 
+  const uses = useSettings((s) => Boolean(s.ai.useMemories));
   const box = useRef<HTMLInputElement>(null);
   const begin = (k: Memory["kind"], text: string) => { setKind(k); setInput(text); box.current?.focus(); };
   const capture = useCallback(() => {
@@ -182,6 +184,10 @@ Rules:
               </select>
               <button className="os-btn !py-1 text-[11px]" onClick={capture} disabled={!input.trim()}>Capture</button>
             </div>
+            <label className="mb-2 flex items-center gap-2 text-[12px]" title="What fits a question goes along with it, to the provider you ask">
+              <input type="checkbox" checked={uses} onChange={(e) => useSettings.getState().setAI("useMemories", e.target.checked)} />
+              Let every assistant use these when they fit the question
+            </label>
             <div className="flex flex-wrap items-center gap-1.5">
               {["all", ...KINDS].map((k) => (
                 <button key={k} onClick={() => setFilter(k)} className={cn("os-btn !px-2 !py-0.5 text-[10.5px]", filter === k && "!border-[var(--accent)] !bg-[var(--accent)]/16")}>

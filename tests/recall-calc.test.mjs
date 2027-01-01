@@ -1,7 +1,7 @@
 /* What the vault shows a model, and Calc in languages that write 1.234,5. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { relevant } from "../.test-build/recall.js";
+import { memoryNote, relevant } from "../.test-build/recall.js";
 import { evaluate, plainCommas, shownNumber, typedNumber } from "../.test-build/calc.js";
 
 const NOW = Date.UTC(2026, 11, 1), mem = (text, o = {}) => ({ text, kind: "note", tags: [], ts: NOW, ...o });
@@ -32,4 +32,16 @@ test("calc: commas are read the way the language writes them", () => {
   assert.equal(evaluate("1,5*2", "de-DE"), 3); assert.equal(evaluate("1.234,5+1", "de-DE"), 1235.5); assert.equal(evaluate("1.5*2", "de-DE"), 3);
   assert.equal(evaluate("1,234+1", "en-US"), 1235); assert.equal(plainCommas("1,234,567", "en-US"), "1234567"); assert.throws(() => evaluate("1,5", "en-US"));
   assert.equal(evaluate("2^3^2", "en-US"), 512); assert.equal(evaluate("(1+2)×3−4÷2", "en-US"), 7); assert.throws(() => evaluate("1/0"));
+});
+
+test("what goes along with a question: pinned first, preferences, what it is about, and no more than fits", () => {
+  const m = (text, o = {}) => ({ text, kind: "note", tags: [], ts: 0, ...o });
+  const all = [m("The dentist is on Main Street", { kind: "event" }), m("I like short answers", { kind: "preference" }), m("My dog is called Otto", { pinned: true }), m("Buy oats"), m("The train to Porto leaves at nine")];
+  const note = memoryNote(all, "When does my train leave?", 0), lines = note.split("\n").slice(1);
+  assert.deepEqual(lines.slice(0, 1), ["- My dog is called Otto"]);
+  assert.deepEqual([...lines.slice(1)].sort(), ["- I like short answers", "- The train to Porto leaves at nine"]);
+  assert.equal(memoryNote([], "x", 0), "");
+  assert.equal(memoryNote([m("nothing to do with it")], "trains", 0), "");
+  const long = memoryNote(Array.from({ length: 50 }, (_, i) => m(`${i} ${"word ".repeat(30)}`, { pinned: true })), "", 0, 500);
+  assert.ok(long.split("\n").slice(1).join("\n").length <= 500 && long.split("\n").length > 2);
 });

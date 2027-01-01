@@ -19,6 +19,7 @@ const stubs = {
   "./ondevice": stub("export async function* promptOnDevice(){yield 'ok'}"),
   zustand: stub("export const create=()=>(f)=>{let s=f(()=>{},()=>s);const u=()=>s;u.getState=()=>s;u.setState=(p)=>{s={...s,...(typeof p==='function'?p(s):p)}};globalThis.__ask.unpriced=u;return u}"),
   "zustand/middleware": stub("export const persist=(f)=>f,createJSONStorage=()=>null"),
+  "@/kernel/memory-note": stub("export const noteFor=(q)=>`KNOWN for ${q}`"),
   "./follow-tabs": stub("export const followTabs=()=>{}"),
 };
 register(stub(`
@@ -197,4 +198,72 @@ test("an error that was answered, and a stop, are never held", { skip }, async (
   globalThis.fetch = hanging(ac.signal, { delta: "word" });
   await assert.rejects(ask({ ...q, signal: ac.signal, onDelta: () => ac.abort() }), { name: "AbortError" });
   assert.ok(Date.now() - began < 1000);
+});
+
+/* ── When a model does not answer ─────────────────────────────────────────── */
+
+/** Each call to fetch gets the next of these; the models asked are kept. */
+const inTurn = (...replies) => { const models = []; globalThis.fetch = async (_u, i) => { models.push(JSON.parse(i.body).model); return relay(1, ...(replies[models.length - 1] ?? replies.at(-1)))(); }; return models; };
+const no = (error) => [{ error }];
+
+test("a busy provider is asked again, and the answer is the same as any other", { skip }, async () => {
+  const models = inTurn(no("529 overloaded_error"), done);
+  const r = await ask(q);
+  assert.equal(r.text, "a fine answer");
+  assert.equal(r.answeredBy, undefined);
+  assert.deepEqual(models, ["gpt-6-sol", "gpt-6-sol"]);
+  assert.equal(st.ai.spentUsd, 0.3, "the refused try was free");
+});
+
+test("a backup answers when the model cannot, says so once, and only if one was chosen", { skip }, async () => {
+  st.ai.backups = [{ provider: "anthropic", model: "claude-x" }, { provider: "openai", model: "gpt-6-sol" }];
+  const models = inTurn(no("402 insufficient_quota"), done);
+  const r = await ask(q); await ask(q);
+  assert.deepEqual(r.answeredBy, { provider: "anthropic", model: "claude-x" });
+  assert.deepEqual(models, ["gpt-6-sol", "claude-x", "gpt-6-sol"]);
+  const news = spans.filter((x) => /answered instead/.test(x.title ?? ""));
+  assert.equal(news.length, 1);
+  assert.match(news[0].body, /out of credit/);
+  st.ai.backups = [];
+  inTurn(no("402 insufficient_quota"));
+  await assert.rejects(ask(q), /insufficient_quota/);
+});
+
+test("no other model is asked for one that was named, a wrong request, a spent budget, or an answer that began", { skip }, async () => {
+  st.ai.backups = [{ provider: "anthropic", model: "claude-x" }];
+  let models = inTurn(no("401 bad key"), done);
+  await assert.rejects(ask({ ...q, model: "gpt-5.2" }), /bad key/);
+  assert.deepEqual(models, ["gpt-5.2"]);
+  models = inTurn(no("400 messages: at least one message is required"), done);
+  await assert.rejects(ask(q), /at least one/);
+  assert.equal(models.length, 1);
+  models = inTurn([{ delta: "It was " }, { error: "overloaded" }], done);
+  await assert.rejects(ask(q), /overloaded/);
+  assert.equal(models.length, 1);
+  st.ai.spentUsd = 10;
+  models = inTurn(done);
+  await assert.rejects(ask(q), /AI budget/);
+  assert.equal(models.length, 0);
+});
+
+test("when nobody answers, the error is the chosen model's, and Stop ends the waiting", { skip }, async () => {
+  st.ai.backups = [{ provider: "anthropic", model: "claude-x" }];
+  inTurn(no("model_not_found: gpt-6-sol"), no("401 no such key"));
+  await assert.rejects(ask(q), /gpt-6-sol/);
+  const ac = new AbortController(), models = inTurn(no("503 unavailable"));
+  setTimeout(() => ac.abort(), 60);
+  const t = performance.now();
+  await assert.rejects(ask({ ...q, signal: ac.signal }), { name: "AbortError" });
+  assert.ok(performance.now() - t < 500);
+  assert.equal(models.length, 1);
+});
+
+test("memories go along only when they were allowed, and never where the prompt is sent as given", { skip }, async () => {
+  const systems = [];
+  globalThis.fetch = async (_u, i) => { systems.push(JSON.parse(i.body).messages.find((m) => m.role === "system")?.content ?? ""); return relay(1, ...done)(); };
+  await ask({ ...q, system: "S" });
+  st.ai.useMemories = true;
+  await ask({ ...q, system: "S" });
+  await ask({ ...q, system: "S", persona: false });
+  assert.deepEqual(systems, ["S", "S\n\nKNOWN for q", "S"]);
 });

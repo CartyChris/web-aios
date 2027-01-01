@@ -57,7 +57,11 @@ export function Overview({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!first.current) return;
     first.current = false;
-    root.current?.querySelector<HTMLElement>(`[data-slot="${CSS.escape(useWM.getState().focused ?? "")}"], [data-slot], [data-desktop][aria-current]`)?.focus();
+    // One after the other: a list of selectors finds whichever comes first on the page, which is the strip.
+    for (const s of [`[data-slot="${CSS.escape(useWM.getState().focused ?? "")}"]`, "[data-slot]", "[data-desktop][aria-current]"]) {
+      const el = root.current?.querySelector<HTMLElement>(s);
+      if (el) { el.focus(); break; }
+    }
   }, [slots]);
 
   const pick = (id: string) => { wm.restore(id); onClose(); };
